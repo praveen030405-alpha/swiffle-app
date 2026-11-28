@@ -1,5 +1,7 @@
 package com.swiffle.app.ui.settings
 
+import com.swiffle.app.theme.ClaudeSans
+import com.swiffle.app.theme.ClaudeSerif
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -403,56 +405,13 @@ private fun MainSettingsHub(
         }
     }
 
-    // 4-Color Gemini Aurora Gradient Brush for Avatar Halo
-    val geminiAuroraBrush = remember {
-        Brush.sweepGradient(
-            colors = listOf(
-                Color(0xFF4285F4), // Google Blue
-                Color(0xFF9B51E0), // Gemini Violet
-                Color(0xFFEA4335), // Google Red
-                Color(0xFFFBBC05), // Google Yellow
-                Color(0xFF34A853), // Google Green
-                Color(0xFF4285F4)  // Close loop
-            )
-        )
-    }
-
-    // Constantly Flowing Multi-colored Gemini Aurora Animated Brush for Upgrade to Plus Border
-    val infiniteTransition = rememberInfiniteTransition(label = "GeminiAuroraBorderTransition")
-    val borderRotationAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "GeminiBorderRotation"
-    )
-    val flowingGeminiBorderBrush = remember(borderRotationAngle) {
-        val angleRad = Math.toRadians(borderRotationAngle.toDouble())
-        val cos = kotlin.math.cos(angleRad).toFloat()
-        val sin = kotlin.math.sin(angleRad).toFloat()
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF4285F4), // Blue
-                Color(0xFF9B51E0), // Violet
-                Color(0xFFEA4335), // Red
-                Color(0xFFFBBC05), // Yellow
-                Color(0xFF34A853), // Green
-                Color(0xFF4285F4)  // Loop
-            ),
-            start = androidx.compose.ui.geometry.Offset(500f * (1f - cos), 500f * (1f - sin)),
-            end = androidx.compose.ui.geometry.Offset(500f * (1f + cos), 500f * (1f + sin))
-        )
-    }
-
     val isDark = ThemeManager.isDarkThemeActive()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
+    val winUiCanvas = if (isDark) Color(0xFF141518) else Color.White
     val winUiCard = if (isDark) Color(0xFF0C0C0C) else Color(0xFFFFFFFF)
     val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
-    val fluentCobalt = Color(0xFF0078D4)
+    val fluentCobalt = if (isDark) Color(0xFFAACBFF) else Color(0xFF174687)
 
     var searchQuery by remember { mutableStateOf("") }
 
@@ -499,7 +458,7 @@ private fun MainSettingsHub(
                 ) {
                     Surface(
                         onClick = onBack,
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = Color.Transparent,
                         modifier = Modifier.size(36.dp)
                     ) {
@@ -515,9 +474,9 @@ private fun MainSettingsHub(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Settings",
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSerif,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
+                        fontSize = 30.sp,
                         color = textPrimary
                     )
                 }
@@ -529,7 +488,7 @@ private fun MainSettingsHub(
                     shape = CircleShape,
                     color = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
                     border = BorderStroke(1.dp, if (isDark) Color(0x33FFFFFF) else Color(0x18000000)),
-                    shadowElevation = 3.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
@@ -551,7 +510,7 @@ private fun MainSettingsHub(
                             if (searchQuery.isEmpty()) {
                                 Text(
                                     text = "Find a setting",
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontSize = 14.sp,
                                     color = textMuted
                                 )
@@ -561,7 +520,7 @@ private fun MainSettingsHub(
                                 onValueChange = { searchQuery = it },
                                 singleLine = true,
                                 textStyle = TextStyle(
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontSize = 14.sp,
                                     color = textPrimary
                                 ),
@@ -609,7 +568,7 @@ private fun MainSettingsHub(
                 ) {
                     Text(
                         text = "SEARCH RESULTS (${filteredSettings.size})",
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSans,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                         letterSpacing = 0.8.sp,
@@ -636,7 +595,7 @@ private fun MainSettingsHub(
                         }
                     } else {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = winUiCard,
                             border = BorderStroke(1.dp, winUiBorder),
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
@@ -656,7 +615,7 @@ private fun MainSettingsHub(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = "No settings found for \"$searchQuery\"",
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.5.sp,
                                     color = textPrimary
@@ -664,7 +623,7 @@ private fun MainSettingsHub(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Try searching for a different keyword or category.",
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontSize = 12.5.sp,
                                     color = textMuted,
                                     textAlign = TextAlign.Center
@@ -677,24 +636,24 @@ private fun MainSettingsHub(
             } else {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 600.dp)
+                    .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
 
             // ── HERO ACCOUNT IDENTITY CARD (WinUI 3 Account Banner) ──────────
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = winUiCard,
                 border = BorderStroke(1.dp, winUiBorder),
-                shadowElevation = 1.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // WinUI 3 "Free Tier" Pill in Top-Right Corner
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = fluentCobalt.copy(alpha = 0.12f),
                         border = BorderStroke(1.dp, fluentCobalt.copy(alpha = 0.35f)),
                         modifier = Modifier
@@ -714,7 +673,7 @@ private fun MainSettingsHub(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "Free Tier",
-                                fontFamily = GoogleSans,
+                                fontFamily = ClaudeSans,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
                                 color = fluentCobalt
@@ -735,7 +694,7 @@ private fun MainSettingsHub(
                         Box(
                             modifier = Modifier
                                 .size(76.dp)
-                                .border(width = 2.8.dp, brush = geminiAuroraBrush, shape = CircleShape)
+                                .border(width = 1.dp, color = winUiBorder, shape = CircleShape)
                                 .padding(4.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primaryContainer)
@@ -771,7 +730,7 @@ private fun MainSettingsHub(
                                 }
                                 Text(
                                     text = initial,
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 28.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -784,7 +743,7 @@ private fun MainSettingsHub(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primary,
-                                shadowElevation = 3.dp,
+                                shadowElevation = 0.dp,
                                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.surfaceContainerLow),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -811,7 +770,7 @@ private fun MainSettingsHub(
                     // User Display Name in Google Sans 20sp Bold (No pencil icon)
                     Text(
                         text = userName,
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSerif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -831,7 +790,7 @@ private fun MainSettingsHub(
                     // Email Subtitle in Muted Typography
                     Text(
                         text = userEmail ?: "Local Workspace (Guest)",
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSans,
                         fontSize = 13.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -865,7 +824,7 @@ private fun MainSettingsHub(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Profile is managed by your Google Account and cannot be edited here.",
-                                    fontFamily = GoogleSans,
+                                    fontFamily = ClaudeSans,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.inverseOnSurface
                                 )
@@ -878,9 +837,9 @@ private fun MainSettingsHub(
                     // "Upgrade to Plus" WinUI 3 Tonal Button with Flowing Multi-colored Gemini Border
                     Surface(
                         onClick = { onNavigate(SettingsRoute.Subscriptions) },
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (isDark) Color(0xFF141414) else Color(0xFFF9F9F9),
-                        border = BorderStroke(1.2.dp, flowingGeminiBorderBrush),
+                        border = BorderStroke(1.dp, winUiBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -899,7 +858,7 @@ private fun MainSettingsHub(
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Upgrade to Plus",
-                                fontFamily = GoogleSans,
+                                fontFamily = ClaudeSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp,
                                 color = textPrimary
@@ -914,12 +873,11 @@ private fun MainSettingsHub(
 
             // ── GROUP 1: SYSTEM & GENERAL ──────────────────────────────────────
             Text(
-                text = "SYSTEM & PREFERENCES",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = fluentCobalt,
+                text = "System & preferences",
+                fontFamily = ClaudeSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                color = textPrimary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
             SettingsGroupCard {
@@ -947,12 +905,11 @@ private fun MainSettingsHub(
 
             // ── GROUP 2: INTELLIGENCE & CLOUD ECOSYSTEM ────────────────────────
             Text(
-                text = "INTELLIGENCE & SERVICES",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = fluentCobalt,
+                text = "Intelligence & services",
+                fontFamily = ClaudeSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                color = textPrimary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
             // Live AI Rate, Usage & Limits Summary Card
@@ -960,7 +917,7 @@ private fun MainSettingsHub(
                 liveUsageSnapshot.dailyTokenQuota.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
             Surface(
                 onClick = { onNavigate(SettingsRoute.UsageLimits) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = winUiCard,
                 border = BorderStroke(1.dp, winUiBorder),
                 modifier = Modifier
@@ -979,14 +936,14 @@ private fun MainSettingsHub(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = liveUsageSnapshot.activeModelDisplayName,
-                                fontFamily = GoogleSans,
+                                fontFamily = ClaudeSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp,
                                 color = textPrimary
                             )
                             Text(
                                 text = liveUsageSnapshot.activeProviderLabel,
-                                fontFamily = GoogleSans,
+                                fontFamily = ClaudeSans,
                                 fontSize = 12.sp,
                                 color = textMuted
                             )
@@ -1024,13 +981,13 @@ private fun MainSettingsHub(
                     ) {
                         Text(
                             text = "${numberFmt.format(liveUsageSnapshot.totalTokensToday)} / ${numberFmt.format(liveUsageSnapshot.dailyTokenQuota)} tok",
-                            fontFamily = GoogleSans,
+                            fontFamily = ClaudeSans,
                             fontSize = 11.5.sp,
                             color = textMuted
                         )
                         Text(
                             text = "${liveUsageSnapshot.currentRpd}/${liveUsageSnapshot.rpdLimit} RPD • ${numberFmt.format(liveUsageSnapshot.currentTpm)}/${numberFmt.format(liveUsageSnapshot.tpmLimit)} TPM",
-                            fontFamily = GoogleSans,
+                            fontFamily = ClaudeSans,
                             fontSize = 11.5.sp,
                             color = textMuted
                         )
@@ -1073,12 +1030,11 @@ private fun MainSettingsHub(
 
             // ── GROUP 3: SUPPORT & INFORMATION ─────────────────────────────────
             Text(
-                text = "ABOUT & SUPPORT",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = fluentCobalt,
+                text = "About & support",
+                fontFamily = ClaudeSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                color = textPrimary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
             SettingsGroupCard {
@@ -1099,11 +1055,10 @@ private fun MainSettingsHub(
 
             // ── GROUP 4: SESSION CONTROL (RED LOG OUT) ─────────────────────────
             Text(
-                text = "SESSION",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
+                text = "Session",
+                fontFamily = ClaudeSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
@@ -1136,7 +1091,7 @@ private fun MainSettingsHub(
                         Spacer(modifier = Modifier.width(14.dp))
                         Text(
                             text = "Log Out",
-                            fontFamily = GoogleSans,
+                            fontFamily = ClaudeSans,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp,
                             color = MaterialTheme.colorScheme.error
@@ -1157,18 +1112,7 @@ private fun MainSettingsHub(
  */
 @Composable
 private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
-    val isDark = ThemeManager.isDarkThemeActive()
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isDark) Color(0xFF0C0C0C) else Color(0xFFFFFFFF),
-        border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            content()
-        }
-    }
+    Column(modifier = Modifier.fillMaxWidth(), content = content)
 }
 
 /**
@@ -1198,9 +1142,7 @@ private fun SettingsItemRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isDark) Color(0xFF161616) else Color(0xFFF2F2F2)),
+                    .size(30.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1223,7 +1165,7 @@ private fun SettingsItemRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontFamily = GoogleSans,
+                    fontFamily = ClaudeSerif,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
@@ -1231,7 +1173,7 @@ private fun SettingsItemRow(
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSans,
                         fontSize = 12.sp,
                         color = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E),
                         maxLines = subtitleMaxLines,
@@ -1254,8 +1196,8 @@ private fun SettingsItemDivider() {
     val isDark = ThemeManager.isDarkThemeActive()
     HorizontalDivider(
         modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-        color = if (isDark) Color(0x18FFFFFF) else Color(0x0A000000),
-        thickness = 1.dp
+        color = if (isDark) Color(0xFF42454B) else Color(0xFFDADDE1),
+        thickness = 0.5.dp
     )
 }
 
@@ -1282,9 +1224,7 @@ private fun SettingsSwitchRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isDark) Color(0xFF161616) else Color(0xFFF2F2F2)),
+                    .size(30.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1307,14 +1247,14 @@ private fun SettingsSwitchRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontFamily = GoogleSans,
+                    fontFamily = ClaudeSerif,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
                 )
                 Text(
                     text = subtitle,
-                    fontFamily = GoogleSans,
+                    fontFamily = ClaudeSans,
                     fontSize = 12.sp,
                     color = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
                 )
@@ -1323,7 +1263,7 @@ private fun SettingsSwitchRow(
             WinUiToggleSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                activeColor = Color(0xFF0078D4),
+                activeColor = if (isDark) Color(0xFFAACBFF) else Color(0xFF174687),
                 isDark = isDark
             )
         }
@@ -1340,7 +1280,7 @@ fun SettingsSubpageShell(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = ThemeManager.isDarkThemeActive()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
+    val winUiCanvas = if (isDark) Color(0xFF141518) else Color.White
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
     val scrollState = rememberScrollState()
@@ -1361,7 +1301,7 @@ fun SettingsSubpageShell(
                 ) {
                     Surface(
                         onClick = onBack,
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = Color.Transparent,
                         modifier = Modifier.size(34.dp)
                     ) {
@@ -1377,9 +1317,9 @@ fun SettingsSubpageShell(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = title,
-                        fontFamily = GoogleSans,
+                        fontFamily = ClaudeSerif,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        fontSize = 24.sp,
                         color = textPrimary
                     )
                 }
@@ -1400,8 +1340,8 @@ fun SettingsSubpageShell(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 600.dp)
+                    .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {

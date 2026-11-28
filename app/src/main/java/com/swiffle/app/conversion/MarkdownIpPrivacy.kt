@@ -2,7 +2,6 @@ package com.swiffle.app.conversion
 
 /** Literal IP addresses only. Parsing does not perform network or DNS lookups. */
 internal object MarkdownIpPrivacy {
-    const val marker = "[IP removed]"
     private const val octet = "(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]?[0-9])"
     private const val v4 = "$octet(?:\\.$octet){3}"
     private const val h = "[0-9A-Fa-f]{1,4}"
@@ -18,10 +17,15 @@ internal object MarkdownIpPrivacy {
         add("(?:(?:$h:){0,5}$h)?::$h")
         add("(?:(?:$h:){0,6}$h)?::")
     }.joinToString("|")
-    private val pattern = Regex("(?:(?<![a-zA-Z0-9:])(?:$ipv6)(?:%[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*)?(?![a-zA-Z0-9:])|(?<![0-9])$v4(?![0-9]|\\.[0-9]))")
+    private val literal = "(?:(?<![a-zA-Z0-9:])(?:$ipv6)(?:%[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*)?(?![a-zA-Z0-9:])|(?<![0-9])$v4(?![0-9]|\\.[0-9]))"
+    private val label = """(?i:\b(?:IP(?:v[46])?(?:[ \t]+address)?)[ \t]*(?:[:=–-][ \t]*)?)"""
+    private val previousMarker = """\[IP removed\]"""
+    private val address = "(?:$previousMarker|$literal)"
+    private val ipUrl = """https?://(?:\[$address\]|$address)(?::\d+)?(?:[/#?][^\s|)<>\]]*)?"""
+    private val pattern = Regex("(?:$label)?(?:$ipUrl|$address)", RegexOption.IGNORE_CASE)
     fun redact(text: String): String {
-        if ('.' !in text && ':' !in text) return text
-        return pattern.replace(text, marker)
+        if ('.' !in text && ':' !in text && '[' !in text) return text
+        return pattern.replace(text, "")
     }
     // Preserve token identities while masking matches that span several PDF glyphs.
     fun redactPieces(parts: List<String>): List<String> {
@@ -36,7 +40,6 @@ internal object MarkdownIpPrivacy {
                 for (c in part) {
                     val range = match?.range
                     if (range == null || offset !in range) append(c)
-                    else if (offset == range.first) append(marker)
                     if (range != null && offset == range.last) match = if (matches.hasNext()) matches.next() else null
                     offset++
                 }

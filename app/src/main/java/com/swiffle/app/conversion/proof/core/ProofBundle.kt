@@ -42,7 +42,7 @@ data class Cell(
 private fun Cell.forMarkdown(): Cell {
     val clean = MarkdownIpPrivacy::redact
     val pieces = MarkdownIpPrivacy.redactPieces(tokens.map { it.text })
-    return copy(id = clean(id), sourceRegion = clean(sourceRegion), section = clean(section),
+    return copy(id = clean(id), sourceRegion = clean(sourceRegion).ifBlank { "Worksheet" }, section = clean(section),
         rowLabel = clean(rowLabel), columnKey = clean(columnKey), valueRaw = valueRaw?.let(clean),
         valueTyped = if (type == CellType.TEXT || type == CellType.ERROR) valueTyped?.let(clean) else valueTyped,
         displayText = clean(displayText), formula = formula?.let(clean), cachedValue = cachedValue?.let(clean),

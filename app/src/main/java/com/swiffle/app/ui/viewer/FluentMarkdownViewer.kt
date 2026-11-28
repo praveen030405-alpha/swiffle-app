@@ -91,7 +91,13 @@ fun FluentMarkdownViewer(
                 val inputStream = context.contentResolver.openInputStream(uri)
                     ?: error("Cannot open markdown stream")
                 val text = inputStream.bufferedReader().use { it.readText() }
-                val parsed = parseMarkdown(text)
+                val displayed = if (text.contains("[IP removed]", ignoreCase = true)) {
+                    text.lineSequence().joinToString("\n") { line ->
+                        if (line.contains("[IP removed]", ignoreCase = true))
+                            com.swiffle.app.conversion.MarkdownIpPrivacy.redact(line) else line
+                    }
+                } else text
+                val parsed = parseMarkdown(displayed)
                 withContext(Dispatchers.Main) {
                     blocks = parsed
                     isLoading = false
