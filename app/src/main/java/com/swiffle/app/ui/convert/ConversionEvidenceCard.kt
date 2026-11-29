@@ -32,6 +32,7 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
     var preview by remember { mutableStateOf("") }
     var shortened by remember { mutableStateOf(false) }
     var previewTab by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableStateOf<Uri?>(null) }
     var filename by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -76,8 +77,9 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
             finally { busy = false }
         }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch {
+    fun convert(uri: Uri) {
+        if (busy) return
+        scope.launch {
             busy = true
             result?.deleteRecursively()
             result = null
@@ -124,16 +126,40 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
             finally { stage?.deleteRecursively(); busy = false }
         }
     }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && !excelOnly) convert(uri)
+        if (uri != null && excelOnly) {
+            result?.deleteRecursively()
+            result = null
+            preview = ""
+            selected = uri
+            filename = "Selected workbook"
+            status = "Ready to convert"
+            scope.launch {
+                val name = withContext(Dispatchers.IO) {
+                    runCatching { ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+                        if(it.moveToFirst()) it.getString(0) else null
+                    } }.getOrNull()
+                }
+                if(selected == uri && !name.isNullOrBlank()) filename = name
+            }
+        }
+    }
     if (excelOnly) {
         val accent = if (tokens.isDark) androidx.compose.ui.graphics.Color(0xFFB89BFF) else androidx.compose.ui.graphics.Color(0xFF6B46C1)
         ObsidianGlassPanel(tokens, accent) {
-            MarkdownSourcePicker(tokens, accent, FluentIcons.DocumentExcel, "Convert a workbook to Markdown",
+            MarkdownSourcePicker(tokens, accent, FluentIcons.DocumentExcel, if (selected == null) "Convert a workbook to Markdown" else filename,
                 "Export worksheet names, cell addresses, stored values and formulas from an XLSX or CSV file.",
-                if (result == null) "Select workbook" else "Choose another workbook", "excel_md_pick_btn", null, !busy) {
+                if (selected == null) "Select workbook" else "Choose another workbook", "excel_md_pick_btn", null, !busy) {
                 pick.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/csv","text/comma-separated-values"))
             }
         }
-        if (busy || result != null || !status.startsWith("Choose an XLSX")) {
+        if (selected != null && result == null && !busy) {
+            ObsidianPrimaryActionButton("Convert to Markdown", Icons.Rounded.AutoAwesome, tokens, "excel_md_convert") {
+                selected?.let { convert(it) }
+            }
+        }
+        if (busy || result != null || (selected != null && status != "Ready to convert")) {
             ObsidianGlassPanel(tokens, tokens.accentRose) {
                 Text(filename.ifBlank { "Workbook conversion" },fontFamily = ClaudeSerif,fontSize = 19.sp,color = tokens.textPrimary)
                 Spacer(Modifier.height(8.dp))
@@ -141,7 +167,7 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
                 Text(status,fontFamily = ClaudeSans,fontSize = 13.sp,color = tokens.textSecondary)
                 if (result != null && !busy) {
                     Spacer(Modifier.height(16.dp))
-                    ObsidianPrimaryActionButton("Save Markdown",Icons.Rounded.Save,tokens,"excel_md_save") { markdown.launch("Swiffle-workbook.md") }
+                    ObsidianPrimaryActionButton("Save Markdown",Icons.Rounded.Save,tokens,"excel_md_save") { markdown.launch(filename.substringBeforeLast('.',filename).ifBlank { "Workbook" } + ".md") }
                     Spacer(Modifier.height(8.dp))
                     GlassActionButton("Verify and export evidence",Icons.Rounded.FolderOpen,tokens,"excel_md_evidence",Modifier.fillMaxWidth()) { save.launch("Swiffle-evidence.zip") }
                 }
