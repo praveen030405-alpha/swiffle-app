@@ -157,7 +157,7 @@ fun rememberHomeTokens(isDark: Boolean): HomeThemeTokens {
         if (isDark) {
             HomeThemeTokens(
                 isDark = true,
-                bgVoid = Color.Transparent,
+                bgVoid = Color.Black,
                 cardTop = Color(0xFF131318),
                 cardBottom = Color(0xFF09090D),
                 surfaceElevatedTop = Color(0xFF17171E),

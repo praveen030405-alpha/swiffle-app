@@ -5,10 +5,11 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
+    <path android:fillColor="#DE3163" android:pathData="M24,4h60q20,0 20,20v60q0,20 -20,20H24q-20,0 -20,-20V24q0,-20 20,-20z"/>
     <!-- 1. Upper-Left Wing Ledge (Soft Blush Ivory - primary.100 #FCE0E8) -->
     <path
-        android:fillColor="#FCE0E8"
-        android:strokeColor="#DE3163"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
@@ -17,7 +18,7 @@
     <!-- 2. Main Sunlit Forward Wing (Pure Silk White #FFFFFF) -->
     <path
         android:fillColor="#FFFFFF"
-        android:strokeColor="#DE3163"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
@@ -25,8 +26,8 @@
 
     <!-- 3. Central Sculpted Wing Plane (Warm Rose-Champagne - primary.200 #DE3163) -->
     <path
-        android:fillColor="#DE3163"
-        android:strokeColor="#DE3163"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
@@ -34,8 +35,8 @@
 
     <!-- 4. Right Stabilizer Facet (Luminous Rose-Maroon - primary.300 #F27A9C) -->
     <path
-        android:fillColor="#F27A9C"
-        android:strokeColor="#DE3163"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
@@ -43,13 +44,13 @@
 
     <!-- 5. Deep Inner Origami Crease Shadow (Rich Maroon - primary.500 #B12450) -->
     <path
-        android:fillColor="#B12450"
+        android:fillColor="#FFFFFF"
         android:pathData="M 46,55 L 66,61 L 55,69 Z" />
 
     <!-- 6. Lower Sweeping Tail Facet (Warm Porcelain - primary.50 #FFF3F7) -->
     <path
-        android:fillColor="#FFF3F7"
-        android:strokeColor="#DE3163"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"

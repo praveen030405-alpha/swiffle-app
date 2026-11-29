@@ -101,8 +101,8 @@ import com.swiffle.app.ui.components.GoogleSignInButton
 import com.swiffle.app.ui.components.M3ConnectedLoadingToSuccessTick
 import com.swiffle.app.ui.components.M3ExpressiveMorphingShapeLoader
 import com.swiffle.app.ui.components.MaroonAccentRose
-import com.swiffle.app.ui.components.MaroonBlushSecondary
-import com.swiffle.app.ui.components.MaroonIvoryText
+
+
 import com.swiffle.app.ui.components.OnboardingHaptics
 import com.swiffle.app.ui.components.OnboardingImageMemoryManager
 import com.swiffle.app.ui.components.OnboardingPagerMemoryEffect
@@ -217,7 +217,7 @@ fun OnboardingScreen(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = Color.Transparent
+        containerColor = Color.Black
     ) { _ ->
         Box(
             modifier = Modifier
@@ -228,13 +228,6 @@ fun OnboardingScreen(
                     scaleY = exitScale
                 }
         ) {
-            // Slow-moving radial gradient ambient pulse creating layered depth over the #000000 Dark Void
-            DarkVoidAmbientLightPulse(
-                activeStageIndex = currentStage.index,
-                activeSubStepIndex = activeTourSubStep,
-                transitionDepthProgress = tourDepthProgress
-            )
-
             StageZeroAuthGate(
                 currentStage = currentStage,
                 onStageChange = { currentStage = it },
@@ -443,38 +436,6 @@ private fun GlassWhitePrimaryPillButton(
 
     val pillShape = RoundedCornerShape(999.dp)
 
-    val glassFillBrush = remember(isPressed) {
-        Brush.linearGradient(
-            colors = if (isPressed) {
-                listOf(
-                    Color.White.copy(alpha = 0.34f),
-                    Color(0xFFFFF5F2).copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.17f)
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.26f),
-                    Color(0xFFFFF5F2).copy(alpha = 0.17f),
-                    Color.White.copy(alpha = 0.12f)
-                )
-            },
-            start = Offset(0f, 0f),
-            end = Offset(700f, 200f)
-        )
-    }
-
-    val glassBorderBrush = remember {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.58f),
-                Color(0xFFFCE0E8).copy(alpha = 0.32f),
-                Color.White.copy(alpha = 0.16f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(700f, 200f)
-        )
-    }
-
     Box(
         modifier = modifier
             .height(54.dp)
@@ -484,8 +445,7 @@ private fun GlassWhitePrimaryPillButton(
                 alpha = if (enabled) 1f else 0.50f
             }
             .clip(pillShape)
-            .background(glassFillBrush)
-            .border(width = 1.2.dp, brush = glassBorderBrush, shape = pillShape)
+            .background(if (isPressed) Color(0xFFA41D47) else Color(0xFFC12553))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -493,21 +453,6 @@ private fun GlassWhitePrimaryPillButton(
                 onClick = onClick
             )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(26.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.11f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -674,7 +619,7 @@ private fun AuthSanctuaryGateway(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_internet_globe),
                         contentDescription = "Select language",
-                        tint = MaroonIvoryText,
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -684,13 +629,13 @@ private fun AuthSanctuaryGateway(
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
-                        color = MaroonIvoryText
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = MaroonBlushSecondary,
+                        tint = Color(0xFFC8C8CD),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -788,13 +733,13 @@ private fun AuthSanctuaryGateway(
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaroonIvoryText else MaroonBlushSecondary
+                                    color = if (isSelected) Color.White else Color(0xFFC8C8CD)
                                 )
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Selected",
-                                        tint = MaroonIvoryText,
+                                        tint = Color.White,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -828,7 +773,7 @@ private fun AuthSanctuaryGateway(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 42.sp,
                 lineHeight = 50.sp,
-                color = MaroonIvoryText,
+                color = Color.White,
                 textAlign = TextAlign.Center,
                 letterSpacing = (-0.4).sp
             )
@@ -836,11 +781,11 @@ private fun AuthSanctuaryGateway(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Speed, clarity, and intelligence in every page.",
+                text = "Read, annotate and convert your documents in one workspace.",
                 fontFamily = ClaudeSans,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
-                color = MaroonBlushSecondary,
+                color = Color(0xFFC8C8CD),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp)
             )
@@ -869,13 +814,13 @@ private fun AuthSanctuaryGateway(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                     lineHeight = 22.sp,
-                    color = MaroonIvoryText
+                    color = Color.White
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = null,
-                    tint = MaroonIvoryText,
+                    tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -891,7 +836,7 @@ private fun AuthSanctuaryGateway(
                 Icon(
                     imageVector = Icons.Outlined.Person,
                     contentDescription = null,
-                    tint = MaroonIvoryText,
+                    tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -901,7 +846,7 @@ private fun AuthSanctuaryGateway(
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
-                    color = MaroonIvoryText
+                    color = Color.White
                 )
             }
         }
@@ -1063,7 +1008,7 @@ private fun AuthStudioCredentialScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Go back",
-                            tint = MaroonIvoryText,
+                            tint = Color.White,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1102,7 +1047,7 @@ private fun AuthStudioCredentialScreen(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 32.sp,
                         lineHeight = 39.sp,
-                        color = MaroonIvoryText,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                         letterSpacing = (-0.3).sp
                     )
@@ -1117,7 +1062,7 @@ private fun AuthStudioCredentialScreen(
                         fontFamily = ClaudeSans,
                         fontSize = 14.5.sp,
                         lineHeight = 21.sp,
-                        color = MaroonBlushSecondary,
+                        color = Color(0xFFC8C8CD),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -1261,7 +1206,7 @@ private fun AuthStudioCredentialScreen(
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
                                     fontWeight = if (!isSignUpMode) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (!isSignUpMode) MaroonIvoryText else MaroonBlushSecondary.copy(alpha = 0.78f)
+                                    color = if (!isSignUpMode) Color.White else Color(0xFFC8C8CD).copy(alpha = 0.78f)
                                 )
                             }
 
@@ -1290,7 +1235,7 @@ private fun AuthStudioCredentialScreen(
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
                                     fontWeight = if (isSignUpMode) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSignUpMode) MaroonIvoryText else MaroonBlushSecondary.copy(alpha = 0.78f)
+                                    color = if (isSignUpMode) Color.White else Color(0xFFC8C8CD).copy(alpha = 0.78f)
                                 )
                             }
                         }
@@ -1318,7 +1263,7 @@ private fun AuthStudioCredentialScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.Person,
                                         contentDescription = null,
-                                        tint = if (nameError != null) Color(0xFFFF6B6B) else MaroonBlushSecondary,
+                                        tint = if (nameError != null) Color(0xFFFF6B6B) else Color(0xFFC8C8CD),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
@@ -1348,7 +1293,7 @@ private fun AuthStudioCredentialScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_material_email),
                                 contentDescription = null,
-                                tint = if (emailError != null) Color(0xFFFF6B6B) else MaroonBlushSecondary,
+                                tint = if (emailError != null) Color(0xFFFF6B6B) else Color(0xFFC8C8CD),
                                 modifier = Modifier.size(20.dp)
                             )
                         },
@@ -1388,7 +1333,7 @@ private fun AuthStudioCredentialScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_material_lock),
                                 contentDescription = null,
-                                tint = if (passwordError != null) Color(0xFFFF6B6B) else MaroonBlushSecondary,
+                                tint = if (passwordError != null) Color(0xFFFF6B6B) else Color(0xFFC8C8CD),
                                 modifier = Modifier.size(20.dp)
                             )
                         },
@@ -1397,7 +1342,7 @@ private fun AuthStudioCredentialScreen(
                                 Icon(
                                     imageVector = if (isPasswordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                     contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
-                                    tint = if (passwordError != null) Color(0xFFFF6B6B) else MaroonBlushSecondary,
+                                    tint = if (passwordError != null) Color(0xFFFF6B6B) else Color(0xFFC8C8CD),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1450,7 +1395,7 @@ private fun AuthStudioCredentialScreen(
                                 fontFamily = ClaudeSans,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
-                                color = MaroonBlushSecondary,
+                                color = Color(0xFFC8C8CD),
                                 modifier = Modifier.align(Alignment.End)
                             )
                         }
@@ -1507,7 +1452,7 @@ private fun AuthStudioCredentialScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = "Checked",
-                                            tint = MaroonIvoryText,
+                                            tint = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -1518,7 +1463,7 @@ private fun AuthStudioCredentialScreen(
                                     fontFamily = ClaudeSans,
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
-                                    color = MaroonBlushSecondary
+                                    color = Color(0xFFC8C8CD)
                                 )
                             }
 
@@ -1528,7 +1473,7 @@ private fun AuthStudioCredentialScreen(
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaroonIvoryText,
+                                color = Color.White,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
@@ -1567,7 +1512,7 @@ private fun AuthStudioCredentialScreen(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 16.sp,
                             lineHeight = 22.sp,
-                            color = MaroonIvoryText
+                            color = Color.White
                         )
                     }
 
@@ -1589,7 +1534,7 @@ private fun AuthStudioCredentialScreen(
                             fontFamily = ClaudeSans,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
-                            color = MaroonBlushSecondary
+                            color = Color(0xFFC8C8CD)
                         )
                         Box(
                             modifier = Modifier
@@ -1631,7 +1576,7 @@ private fun AuthStudioCredentialScreen(
                         Icon(
                             imageVector = Icons.Outlined.Person,
                             contentDescription = null,
-                            tint = MaroonIvoryText,
+                            tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1640,7 +1585,7 @@ private fun AuthStudioCredentialScreen(
                             fontFamily = ClaudeSans,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.5.sp,
-                            color = MaroonIvoryText
+                            color = Color.White
                         )
                     }
                 }
@@ -1823,7 +1768,7 @@ private fun InteractiveFeatureTourScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Previous step",
-                            tint = MaroonIvoryText,
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1835,7 +1780,7 @@ private fun InteractiveFeatureTourScreen(
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     letterSpacing = 1.4.sp,
-                    color = MaroonBlushSecondary.copy(alpha = 0.78f),
+                    color = Color(0xFFC8C8CD).copy(alpha = 0.78f),
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
 
@@ -1853,7 +1798,7 @@ private fun InteractiveFeatureTourScreen(
                         fontFamily = ClaudeSans,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        color = MaroonBlushSecondary.copy(alpha = 0.85f)
+                        color = Color(0xFFC8C8CD).copy(alpha = 0.85f)
                     )
                 }
             }
@@ -1964,7 +1909,7 @@ private fun InteractiveFeatureTourScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 29.sp,
                                     lineHeight = 35.sp,
-                                    color = MaroonIvoryText,
+                                    color = Color.White,
                                     letterSpacing = (-0.4).sp
                                 )
 
@@ -1975,7 +1920,7 @@ private fun InteractiveFeatureTourScreen(
                                     fontFamily = ClaudeSans,
                                     fontSize = 15.sp,
                                     lineHeight = 22.sp,
-                                    color = MaroonBlushSecondary.copy(alpha = 0.86f)
+                                    color = Color(0xFFC8C8CD).copy(alpha = 0.86f)
                                 )
                             }
 
@@ -2131,13 +2076,13 @@ private fun InteractiveFeatureTourScreen(
                                 fontFamily = ClaudeSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.5.sp,
-                                color = MaroonIvoryText
+                                color = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
-                                tint = MaroonIvoryText,
+                                tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -2169,7 +2114,7 @@ private fun InlineCapabilityHighlight(
             fontFamily = ClaudeSans,
             fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
-            color = MaroonIvoryText.copy(alpha = 0.88f),
+            color = Color.White.copy(alpha = 0.88f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2213,7 +2158,7 @@ private fun SwipeCircularProgressOrb(
 
             drawArc(
                 brush = Brush.linearGradient(
-                    colors = listOf(MaroonAccentRose, MaroonIvoryText)
+                    colors = listOf(MaroonAccentRose, Color.White)
                 ),
                 startAngle = -90f,
                 sweepAngle = 360f * progress.coerceIn(0f, 1f),
@@ -2229,7 +2174,7 @@ private fun SwipeCircularProgressOrb(
             fontFamily = ClaudeSans,
             fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp,
-            color = MaroonIvoryText.copy(alpha = 0.92f),
+            color = Color.White.copy(alpha = 0.92f),
             style = TextStyle(fontFeatureSettings = "tnum")
         )
     }
@@ -2282,7 +2227,7 @@ private fun CircularSwipeProgressBadge(
 
                 drawArc(
                     brush = Brush.linearGradient(
-                        colors = listOf(MaroonAccentRose, MaroonIvoryText)
+                        colors = listOf(MaroonAccentRose, Color.White)
                     ),
                     startAngle = -90f,
                     sweepAngle = 360f * progress.coerceIn(0f, 1f),
@@ -2298,7 +2243,7 @@ private fun CircularSwipeProgressBadge(
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.5.sp,
-                color = MaroonIvoryText.copy(alpha = 0.88f),
+                color = Color.White.copy(alpha = 0.88f),
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -2382,14 +2327,14 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.5.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.82f)
+                color = Color(0xFFC8C8CD).copy(alpha = 0.82f)
             )
             Text(
                 text = "Page 04",
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.55f),
+                color = Color(0xFFC8C8CD).copy(alpha = 0.55f),
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -2415,7 +2360,7 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                 fontFamily = ClaudeSerif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp,
-                color = MaroonIvoryText
+                color = Color.White
             )
 
             Text(
@@ -2423,7 +2368,7 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                 fontFamily = ClaudeSans,
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.85f)
+                color = Color(0xFFC8C8CD).copy(alpha = 0.85f)
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -2455,7 +2400,7 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                     fontFamily = ClaudeSans,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.5.sp,
-                    color = MaroonIvoryText
+                    color = Color.White
                 )
             }
         }
@@ -2492,7 +2437,7 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                     fontFamily = ClaudeSans,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = MaroonBlushSecondary.copy(alpha = 0.78f)
+                    color = Color(0xFFC8C8CD).copy(alpha = 0.78f)
                 )
             }
             Text(
@@ -2500,7 +2445,7 @@ private fun EditorialCardDocumentEditing(progress: Float) {
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.55f)
+                color = Color(0xFFC8C8CD).copy(alpha = 0.55f)
             )
         }
     }
@@ -2539,7 +2484,7 @@ private fun EditorialCardPrivateClarity(progress: Float) {
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.5.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.82f)
+                color = Color(0xFFC8C8CD).copy(alpha = 0.82f)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2556,7 +2501,7 @@ private fun EditorialCardPrivateClarity(progress: Float) {
                     fontFamily = ClaudeSans,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = MaroonBlushSecondary.copy(alpha = 0.75f)
+                    color = Color(0xFFC8C8CD).copy(alpha = 0.75f)
                 )
             }
         }
@@ -2606,7 +2551,7 @@ private fun EditorialCardPrivateClarity(progress: Float) {
                             fontFamily = ClaudeSans,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
-                            color = if (isSelected) MaroonIvoryText else MaroonIvoryText.copy(alpha = 0.78f),
+                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.78f),
                             maxLines = 1
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -2614,7 +2559,7 @@ private fun EditorialCardPrivateClarity(progress: Float) {
                             text = summary,
                             fontFamily = ClaudeSans,
                             fontSize = 11.5.sp,
-                            color = MaroonBlushSecondary.copy(alpha = if (isSelected) 0.85f else 0.58f),
+                            color = Color(0xFFC8C8CD).copy(alpha = if (isSelected) 0.85f else 0.58f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2636,7 +2581,7 @@ private fun EditorialCardPrivateClarity(progress: Float) {
                             fontFamily = ClaudeSans,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
-                            color = if (isSelected) MaroonIvoryText else MaroonBlushSecondary.copy(alpha = 0.75f),
+                            color = if (isSelected) Color.White else Color(0xFFC8C8CD).copy(alpha = 0.75f),
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
@@ -2681,7 +2626,7 @@ private fun EditorialCardOrganizedTables(progress: Float) {
                 fontFamily = ClaudeSans,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.5.sp,
-                color = MaroonBlushSecondary.copy(alpha = 0.82f)
+                color = Color(0xFFC8C8CD).copy(alpha = 0.82f)
             )
             Text(
                 text = "Verified Figures",
@@ -2733,7 +2678,7 @@ private fun EditorialCardOrganizedTables(progress: Float) {
                         fontFamily = ClaudeSans,
                         fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isHeader) MaroonBlushSecondary.copy(alpha = 0.72f) else MaroonIvoryText,
+                        color = if (isHeader) Color(0xFFC8C8CD).copy(alpha = 0.72f) else Color.White,
                         modifier = Modifier.weight(1.3f)
                     )
                     Text(
@@ -2741,7 +2686,7 @@ private fun EditorialCardOrganizedTables(progress: Float) {
                         fontFamily = ClaudeSans,
                         fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isHeader) MaroonBlushSecondary.copy(alpha = 0.72f) else MaroonBlushSecondary,
+                        color = if (isHeader) Color(0xFFC8C8CD).copy(alpha = 0.72f) else Color(0xFFC8C8CD),
                         textAlign = TextAlign.End,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier.weight(0.9f)
@@ -2751,7 +2696,7 @@ private fun EditorialCardOrganizedTables(progress: Float) {
                         fontFamily = ClaudeSans,
                         fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isTotal && highlightTotal) MaroonIvoryText else if (isHeader) MaroonBlushSecondary.copy(alpha = 0.72f) else MaroonIvoryText.copy(alpha = 0.90f),
+                        color = if (isTotal && highlightTotal) Color.White else if (isHeader) Color(0xFFC8C8CD).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f),
                         textAlign = TextAlign.End,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier.weight(1f)
@@ -2868,7 +2813,7 @@ private fun WorkspaceLoadingAndAllSetScreen(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 34.sp,
                     lineHeight = 42.sp,
-                    color = MaroonIvoryText,
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                     letterSpacing = (-0.3).sp
                 )
@@ -2917,7 +2862,7 @@ private fun WorkspaceLoadingAndAllSetScreen(
                         fontFamily = ClaudeSans,
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.5.sp,
-                        color = if (isReady) MaroonIvoryText else MaroonBlushSecondary
+                        color = if (isReady) Color.White else Color(0xFFC8C8CD)
                     )
                 }
             }
@@ -2949,13 +2894,13 @@ private fun WorkspaceLoadingAndAllSetScreen(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                     lineHeight = 22.sp,
-                    color = MaroonIvoryText
+                    color = Color.White
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = null,
-                    tint = MaroonIvoryText,
+                    tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -2988,7 +2933,7 @@ private fun M3MaroonLabeledTextField(
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
             lineHeight = 20.sp,
-            color = if (isError) Color(0xFFFF6B6B) else MaroonIvoryText
+            color = if (isError) Color(0xFFFF6B6B) else Color.White
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -3002,14 +2947,14 @@ private fun M3MaroonLabeledTextField(
                     fontFamily = ClaudeSans,
                     fontSize = 15.sp,
                     lineHeight = 22.sp,
-                    color = MaroonBlushSecondary.copy(alpha = 0.55f)
+                    color = Color(0xFFC8C8CD).copy(alpha = 0.55f)
                 )
             },
             textStyle = TextStyle(
                 fontFamily = ClaudeSans,
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
-                color = MaroonIvoryText
+                color = Color.White
             ),
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
@@ -3026,10 +2971,10 @@ private fun M3MaroonLabeledTextField(
                 focusedBorderColor = Color.White.copy(alpha = 0.55f),
                 unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
                 errorBorderColor = Color(0xFFFF6B6B),
-                focusedTextColor = MaroonIvoryText,
-                unfocusedTextColor = MaroonIvoryText,
-                errorTextColor = MaroonIvoryText,
-                cursorColor = MaroonIvoryText,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                errorTextColor = Color.White,
+                cursorColor = Color.White,
                 errorCursorColor = Color(0xFFFF6B6B)
             ),
             modifier = Modifier.fillMaxWidth()

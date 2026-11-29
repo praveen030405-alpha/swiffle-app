@@ -335,7 +335,7 @@ fun PdfOpeningPill(
         getDocumentOpeningTitle(documentTitle, documentUri)
     }
 
-    DocumentTransitionPill(titleText, "High-resolution vector canvas", isDark, modifier, 850)
+    DocumentTransitionPill(titleText, null, isDark, modifier, 850)
 }
 
 @Composable
@@ -369,7 +369,7 @@ fun PdfClosingPill(
 @Composable
 private fun DocumentTransitionPill(
     titleText: String,
-    subtitle: String,
+    subtitle: String?,
     isDark: Boolean,
     modifier: Modifier,
     pulseDuration: Int
@@ -427,14 +427,16 @@ private fun DocumentTransitionPill(
                             alpha = pulseAlpha.value
                         }
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        color = foreground.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                        fontFamily = ClaudeSans
-                    )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            color = foreground.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFamily = ClaudeSans
+                        )
+                    }
                 }
             }
         }

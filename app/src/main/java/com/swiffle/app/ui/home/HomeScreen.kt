@@ -101,7 +101,7 @@ import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.PdfCanvasScreen
 import com.swiffle.app.ui.canvas.PdfPreloader
-import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
+import androidx.compose.ui.draw.blur
 import com.swiffle.app.ui.viewer.UniversalDocumentViewerScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -412,15 +412,7 @@ fun HomeScreen(
     }
 
     fun openDocument(uri: Uri, name: String) {
-        val extension = name.substringAfterLast('.', "").lowercase()
-        if (extension in listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")) {
-            selectedPdfData = uri to name
-        } else {
-            val viewer = Intent(context, com.swiffle.app.ui.canvas.PdfViewerActivity::class.java)
-                .setDataAndType(uri, "application/pdf")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(viewer)
-        }
+        selectedPdfData = uri to name
     }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -483,35 +475,18 @@ fun HomeScreen(
         coroutineScope.launch { drawerState.close() }
     }
 
-    AnimatedContent(
-        targetState = selectedPdfData,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.bgVoid),
-        transitionSpec = {
-            if (targetState != null) {
-                SwiffleMotion.horizontalForward()
-            } else {
-                SwiffleMotion.horizontalBackward()
-            }
-        },
-        label = "pdf_canvas_transition"
-    ) { activePdf ->
-        if (activePdf != null) {
-            UniversalDocumentViewerScreen(
-                uri = activePdf.first,
-                fileName = activePdf.second,
-                onBack = {
-                    selectedPdfData = null
-                    onConsumeExternalPdf()
-                }
-            )
-        } else {
+    val document = selectedPdfData
+    val isPdf = document != null && document.second.substringAfterLast('.', "").lowercase() !in
+        listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")
+    var opening by remember(document) { mutableStateOf(isPdf) }
+    Box(Modifier.fillMaxSize().background(tokens.bgVoid)) {
+        if (document == null || opening) {
             val starredCount = remember(recentFiles, starredUris) {
                 recentFiles.count { starredUris.contains(it.uri.toString()) }
             }
 
             ModalNavigationDrawer(
+                modifier = if (opening) Modifier.blur(24.dp) else Modifier,
                 drawerState = drawerState,
                 gesturesEnabled = true,
                 scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.65f else 0.36f),
@@ -553,17 +528,6 @@ fun HomeScreen(
                 }
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Ambient radial light pulse matching Onboarding's Dark Void depth
-                    if (tokens.isDark) {
-                        val depthProgress = ((pagerState.currentPage + pagerState.currentPageOffsetFraction) /
-                            (tabs.size - 1).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-                        DarkVoidAmbientLightPulse(
-                            activeStageIndex = selectedTab,
-                            activeSubStepIndex = selectedTab,
-                            transitionDepthProgress = depthProgress
-                        )
-                    }
-
                     val density = LocalDensity.current
                     val imeInsets = WindowInsets.ime
                     val navigationBarInsets = WindowInsets.navigationBars
@@ -932,6 +896,15 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (document != null) {
+            val close = { selectedPdfData = null; onConsumeExternalPdf(); Unit }
+            if (isPdf) {
+                PdfCanvasScreen(pdfUri = document.first, pdfTitle = document.second, onBack = close,
+                    transparentOpening = true, onOpeningChanged = { opening = it })
+            } else {
+                UniversalDocumentViewerScreen(uri = document.first, fileName = document.second, onBack = close)
             }
         }
     }

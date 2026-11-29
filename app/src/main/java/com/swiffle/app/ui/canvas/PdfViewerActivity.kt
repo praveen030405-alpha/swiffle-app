@@ -34,6 +34,7 @@ class PdfViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setOpeningBlur(true)
 
         // Asynchronously ensure NativeEngine is loaded without stalling frame 0
         NativeEngine.load()
@@ -68,11 +69,13 @@ class PdfViewerActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
         val flag = android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
         if (opening) {
+            window.setBackgroundBlurRadius((32 * resources.displayMetrics.density).toInt())
             window.addFlags(flag)
             window.attributes = window.attributes.apply {
                 setBlurBehindRadius((24 * resources.displayMetrics.density).toInt())
             }
         } else {
+            window.setBackgroundBlurRadius(0)
             window.clearFlags(flag)
         }
     }

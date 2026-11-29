@@ -1115,6 +1115,7 @@ fun PdfCanvasScreen(
     onBack: () -> Unit,
 
     isExternalWindow: Boolean = false,
+    transparentOpening: Boolean = isExternalWindow,
     onOpeningChanged: (Boolean) -> Unit = {}
 
 ) {
@@ -1416,30 +1417,6 @@ fun PdfCanvasScreen(
         onDispose { onOpeningChanged(false) }
     }
 
-
-
-
-    // Manage backdrop blur for 3rd-party apps opening window (WhatsApp, Chrome, Files, etc.)
-
-    LaunchedEffect(isExternalWindow, pageCount) {
-
-        if (isExternalWindow && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-
-            val activity = (context as? android.app.Activity)
-
-            if (pageCount == 0) {
-
-                activity?.window?.setBackgroundBlurRadius(80)
-
-            } else {
-
-                activity?.window?.setBackgroundBlurRadius(0)
-
-            }
-
-        }
-
-    }
 
 
 
@@ -4047,7 +4024,7 @@ fun PdfCanvasScreen(
 
         val decay = androidx.compose.animation.rememberSplineBasedDecay<Float>()
 
-    val canvasContainerBg = if (isExternalWindow && pageCount == 0) Color.Transparent else canvasBg
+    val canvasContainerBg = if (transparentOpening && pageCount == 0) Color.Transparent else canvasBg
 
 
 
