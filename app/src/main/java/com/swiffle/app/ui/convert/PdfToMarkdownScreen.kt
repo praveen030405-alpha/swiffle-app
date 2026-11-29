@@ -1213,6 +1213,13 @@ private fun MarkdownPreviewCard(
     tokens: HomeThemeTokens,
     onSelectTab: (Int) -> Unit
 ) {
+    MarkdownPreviewPanel(result.previewMarkdown,
+        if (result.isPreviewTruncated) "Preview shortened. The export includes all ${result.totalPagesConverted} pages." else null,
+        selectedTab, tokens, onSelectTab)
+}
+
+@Composable
+internal fun MarkdownPreviewPanel(text: String, notice: String?, selectedTab: Int, tokens: HomeThemeTokens, onSelectTab: (Int) -> Unit) {
     ObsidianGlassPanel(tokens = tokens, accentTint = null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1255,7 +1262,7 @@ private fun MarkdownPreviewCard(
             }
         }
 
-        if (result.isPreviewTruncated) {
+        if (notice != null) {
             Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
@@ -1266,7 +1273,7 @@ private fun MarkdownPreviewCard(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "Large document preview capped for 60fps UI performance. Download or Save As exports all ${result.totalPagesConverted} pages (${PdfToolsEngine.formatBytes(result.fileSizeBytes)}).",
+                    text = notice,
                     fontFamily = ClaudeSans,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
@@ -1281,7 +1288,7 @@ private fun MarkdownPreviewCard(
 
         if (selectedTab == 0) {
             RichMarkdownBody(
-                text = result.previewMarkdown,
+                text = text,
                 isDark = tokens.isDark,
                 textPrimary = tokens.textPrimary
             )
@@ -1298,7 +1305,7 @@ private fun MarkdownPreviewCard(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = result.previewMarkdown,
+                    text = text,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

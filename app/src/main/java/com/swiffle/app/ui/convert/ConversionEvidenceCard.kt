@@ -29,6 +29,9 @@ import java.util.zip.ZipOutputStream
 @Composable
 internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
     val tokens = rememberHomeTokens(ThemeManager.isDarkThemeActive())
+    var preview by remember { mutableStateOf("") }
+    var shortened by remember { mutableStateOf(false) }
+    var previewTab by remember { mutableIntStateOf(0) }
     var filename by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -46,13 +49,8 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
                 val bundle = File(dir,"bundle")
                 VerifyBundle.checkBundle(bundle,File(dir,"source"))
                 requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { out ->
-                    out.appendLine("| Sheet | Cell | Display value | Type | Formula |")
-                    out.appendLine("| --- | --- | --- | --- | --- |")
-                    File(bundle,"data/cells.ndjson").forEachLine { line ->
-                        val cell = kotlinx.serialization.json.Json.decodeFromString<com.swiffle.app.conversion.proof.core.Cell>(line)
-                        val fields = listOf(cell.sourceRegion,cell.location,cell.displayText,cell.type.name,cell.formula.orEmpty())
-                        out.appendLine(fields.joinToString(" | ", "| ", " |") { it.replace("|","\\\\|").replace("\r"," ").replace("\n"," ") })
-                    }
+                    out.appendLine(workbookHeader)
+                    File(bundle,"data/cells.ndjson").forEachLine { out.appendLine(workbookRow(it)) }
                 }
             }; status = "Markdown saved." } catch(e: Exception) { status = e.message ?: "Export failed" } finally { busy = false }
         }
@@ -83,6 +81,7 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
             busy = true
             result?.deleteRecursively()
             result = null
+            preview = ""; previewTab = 0
             status = "Reading local document…"
             var stage: File? = null
             try {
@@ -101,6 +100,19 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
                     val cert = SwiffleConverter.convert(ctx,source,dir,name,ctx.contentResolver.getType(uri)) { count ->
                         job.ensureActive()
                         if (count % 500L == 0L) scope.launch { status = "Inspecting source row or position " + count }
+                    }
+                    if (excelOnly) {
+                        val sample = StringBuilder(workbookHeader)
+                        var clipped = false
+                        File(dir,"bundle/data/cells.ndjson").useLines { lines ->
+                            var count = 0
+                            for (line in lines) {
+                                val row = workbookRow(line)
+                                if (++count > 25 || sample.length + row.length > 12000) { clipped = true; break }
+                                sample.append('\n').append(row)
+                            }
+                        }
+                        withContext(Dispatchers.Main) { preview = sample.toString(); shortened = clipped }
                     }
                     "Round trip passed for " + cert.shards.sumOf { it.cells } + " extracted records. Source fidelity unverified. Merkle root " + cert.merkleRoot
                 }
@@ -135,6 +147,9 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
                 }
             }
         }
+        if (result != null && preview.isNotEmpty()) MarkdownPreviewPanel(preview,
+            if (shortened) "Preview shortened. Save Markdown exports the full workbook." else null,
+            previewTab, tokens) { previewTab = it }
         return
     }
     Text(if (excelOnly) "Excel to Markdown" else "Conversion evidence preview",style = MaterialTheme.typography.titleMedium)
@@ -152,4 +167,12 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
 internal fun ExcelToMarkdownStudio(onBack: () -> Unit) {
     val tokens = rememberHomeTokens(ThemeManager.isDarkThemeActive())
     MarkdownStudio(tokens, onBack, excelOnly = true) { ConversionEvidenceCard(excelOnly = true) }
+}
+
+private const val workbookHeader = "| Sheet | Cell | Display value | Type | Formula |\n| --- | --- | --- | --- | --- |"
+
+private fun workbookRow(line: String): String {
+    val cell = kotlinx.serialization.json.Json.decodeFromString<com.swiffle.app.conversion.proof.core.Cell>(line)
+    val fields = listOf(cell.sourceRegion,cell.location,cell.displayText,cell.type.name,cell.formula.orEmpty())
+    return (fields.joinToString(" | ", "| ", " |") { it.replace("|","\\\\|").replace("\r"," ").replace("\n"," ") })
 }
