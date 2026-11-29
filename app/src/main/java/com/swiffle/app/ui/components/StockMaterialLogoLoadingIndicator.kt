@@ -335,97 +335,7 @@ fun PdfOpeningPill(
         getDocumentOpeningTitle(documentTitle, documentUri)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "opening_pill_anim")
-    val pulseAlpha = infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "opening_pulse_alpha"
-    )
-
-    val pillShape = RoundedCornerShape(28.dp)
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF240601).copy(alpha = 0.56f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .wrapContentSize()
-                .padding(horizontal = 24.dp)
-                .clip(pillShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF4E1205).copy(alpha = 0.96f),
-                            Color(0xFF380B02).copy(alpha = 0.98f)
-                        )
-                    )
-                )
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.05f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color(0xFFF7DAD9).copy(alpha = 0.20f),
-                            Color.White.copy(alpha = 0.10f)
-                        )
-                    ),
-                    shape = pillShape
-                )
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(start = 18.dp, end = 24.dp, top = 14.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                M3ExpressiveMorphingShapeLoader(
-                    size = 46.dp,
-                    showCenterEmblem = true,
-                    emblemSize = 22.dp
-                )
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = titleText,
-                        color = MaroonIvoryText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = ClaudeSerif,
-                        letterSpacing = (-0.2).sp,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = pulseAlpha.value
-                        }
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "High-resolution vector canvas",
-                        color = MaroonBlushSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                        fontFamily = ClaudeSans
-                    )
-                }
-            }
-        }
-    }
+    DocumentTransitionPill(titleText, "High-resolution vector canvas", isDark, modifier, 850)
 }
 
 @Composable
@@ -453,23 +363,33 @@ fun PdfClosingPill(
         getDocumentClosingTitle(documentTitle, documentUri)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "closing_pill_anim")
+    DocumentTransitionPill(titleText, "Saving reading progress", isDark, modifier, 700)
+}
+
+@Composable
+private fun DocumentTransitionPill(
+    titleText: String,
+    subtitle: String,
+    isDark: Boolean,
+    modifier: Modifier,
+    pulseDuration: Int
+) {
+    val foreground = if (isDark) Color.White else Color.Black
+    val infiniteTransition = rememberInfiniteTransition(label = "opening_pill_anim")
     val pulseAlpha = infiniteTransition.animateFloat(
         initialValue = 0.85f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = FastOutSlowInEasing),
+            animation = tween(pulseDuration, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "closing_pulse_alpha"
+        label = "opening_pulse_alpha"
     )
 
     val pillShape = RoundedCornerShape(28.dp)
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF240601).copy(alpha = 0.52f)),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -477,43 +397,18 @@ fun PdfClosingPill(
                 .wrapContentSize()
                 .padding(horizontal = 24.dp)
                 .clip(pillShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF4E1205).copy(alpha = 0.96f),
-                            Color(0xFF380B02).copy(alpha = 0.98f)
-                        )
-                    )
-                )
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.05f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color(0xFFF7DAD9).copy(alpha = 0.20f),
-                            Color.White.copy(alpha = 0.10f)
-                        )
-                    ),
-                    shape = pillShape
-                )
+                .background(if (isDark) Color.Black else Color.White)
+                .border(1.dp, foreground.copy(alpha = 0.18f), pillShape)
         ) {
             Row(
                 modifier = Modifier
                     .padding(start = 18.dp, end = 24.dp, top = 14.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                M3ExpressiveMorphingShapeLoader(
-                    size = 46.dp,
-                    showCenterEmblem = true,
-                    emblemSize = 22.dp
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = foreground,
+                    strokeWidth = 2.dp
                 )
 
                 Spacer(modifier = Modifier.width(14.dp))
@@ -523,7 +418,7 @@ fun PdfClosingPill(
                 ) {
                     Text(
                         text = titleText,
-                        color = MaroonIvoryText,
+                        color = foreground,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = ClaudeSerif,
@@ -534,8 +429,8 @@ fun PdfClosingPill(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Saving reading progress",
-                        color = MaroonBlushSecondary,
+                        text = subtitle,
+                        color = foreground.copy(alpha = 0.72f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,
                         fontFamily = ClaudeSans
