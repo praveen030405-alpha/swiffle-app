@@ -121,7 +121,8 @@ private enum class HubScreen {
     SMART_SCAN_DOCS,
     SMART_SCAN_ID_CARD,
     EXCEL_STUDIO,
-    PDF_TO_MARKDOWN
+    PDF_TO_MARKDOWN,
+    EXCEL_TO_MARKDOWN
 }
 
 data class ToolItem(
@@ -274,7 +275,7 @@ fun ImageToPdfScreen(
     BackHandler(enabled = true) {
         when (currentScreen) {
             HubScreen.REVIEW_CONVERT -> currentScreen = HubScreen.IMAGE_TO_PDF
-            HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.PDF_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
+            HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.EXCEL_TO_MARKDOWN, HubScreen.PDF_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
             HubScreen.SMART_SCAN_DOCS, HubScreen.SMART_SCAN_ID_CARD -> {
                 currentScreen = if (vm.images.value.isNotEmpty()) {
                     HubScreen.REVIEW_CONVERT
@@ -308,7 +309,7 @@ fun ImageToPdfScreen(
                 )
             } else if (
                 (initialState == HubScreen.REVIEW_CONVERT && (targetState == HubScreen.IMAGE_TO_PDF || targetState == HubScreen.TOOLS_HUB)) ||
-                ((initialState == HubScreen.IMAGE_TO_PDF || initialState == HubScreen.EXCEL_STUDIO || initialState == HubScreen.PDF_TO_MARKDOWN) && targetState == HubScreen.TOOLS_HUB)
+                ((initialState == HubScreen.IMAGE_TO_PDF || initialState == HubScreen.EXCEL_STUDIO || initialState == HubScreen.PDF_TO_MARKDOWN || initialState == HubScreen.EXCEL_TO_MARKDOWN) && targetState == HubScreen.TOOLS_HUB)
             ) {
                 // Horizontal Pop (Backward Return)
                 com.swiffle.app.theme.SwiffleMotion.horizontalBackward()
@@ -326,6 +327,7 @@ fun ImageToPdfScreen(
                     onBack = onBack,
                     onNavigateToImageToPdf = { currentScreen = HubScreen.IMAGE_TO_PDF },
                     onNavigateToExcel = { currentScreen = HubScreen.EXCEL_STUDIO },
+                    onNavigateToExcelToMarkdown = { currentScreen = HubScreen.EXCEL_TO_MARKDOWN },
                     onNavigateToPdfToMarkdown = { currentScreen = HubScreen.PDF_TO_MARKDOWN },
                     onStartSmartScan = {
                         scannerSourceScreen = HubScreen.TOOLS_HUB
@@ -444,6 +446,13 @@ fun ImageToPdfScreen(
                 )
             }
 
+            HubScreen.EXCEL_TO_MARKDOWN -> {
+                Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    TextButton(onClick = { currentScreen = HubScreen.TOOLS_HUB }) { Text("Back to Tools") }
+                    ConversionEvidenceCard(excelOnly = true)
+                }
+            }
             HubScreen.PDF_TO_MARKDOWN -> {
                 PdfToMarkdownScreen(
                     onBack = { currentScreen = HubScreen.TOOLS_HUB }
@@ -734,6 +743,7 @@ private fun FluentToolsHubContent(
     onBack: () -> Unit,
     onNavigateToImageToPdf: () -> Unit,
     onNavigateToExcel: () -> Unit = {},
+    onNavigateToExcelToMarkdown: () -> Unit = {},
     onNavigateToPdfToMarkdown: () -> Unit = {},
     onStartSmartScan: () -> Unit,
     onStartIdCardScan: () -> Unit,
@@ -893,6 +903,7 @@ private fun FluentToolsHubContent(
 
                     val convertTools = remember(tokens.isDark) {
                         listOf(
+                            ToolItem("excel_md", "Excel to Markdown", FluentIcons.DocumentExcel, excelMintTint, "MD"),
                             ToolItem("pdf_md", "PDF to MD", Icons.Rounded.Code, ocrVioletTint, "∞ Pages"),
                             ToolItem("img_pdf", "Image to PDF", FluentIcons.DocumentPdf, pdfRoseTint, "PDF"),
                             ToolItem("pdf_excel", "PDF to Excel", FluentIcons.DocumentExcel, excelMintTint, "Excel"),
@@ -916,6 +927,7 @@ private fun FluentToolsHubContent(
                         onToolClick = { item ->
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             when (item.id) {
+                                "excel_md" -> onNavigateToExcelToMarkdown()
                                 "pdf_md" -> onNavigateToPdfToMarkdown()
                                 "img_pdf" -> onNavigateToImageToPdf()
                                 "pdf_excel" -> onNavigateToExcel()

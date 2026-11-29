@@ -16,14 +16,33 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 @Composable
-internal fun ConversionEvidenceCard() {
+internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<File?>(null) }
-    var status by remember { mutableStateOf("Inspect PDF text positions, stored XLSX values or CSV fields offline. This preview checks bundle integrity. Source fidelity and AI readability are unmeasured.") }
+    var status by remember { mutableStateOf(if (excelOnly) "Choose an XLSX workbook or CSV to export its stored cells as Markdown." else "Inspect PDF text positions, stored XLSX values or CSV fields offline. This preview checks bundle integrity. Source fidelity and AI readability are unmeasured.") }
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose { result?.deleteRecursively() }
+    }
+    val markdown = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        val dir = result
+        if(uri != null && dir != null) scope.launch {
+            busy = true
+            try { withContext(Dispatchers.IO) {
+                val bundle = File(dir,"bundle")
+                VerifyBundle.checkBundle(bundle,File(dir,"source"))
+                requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { out ->
+                    out.appendLine("| Sheet | Cell | Display value | Type | Formula |")
+                    out.appendLine("| --- | --- | --- | --- | --- |")
+                    File(bundle,"data/cells.ndjson").forEachLine { line ->
+                        val cell = kotlinx.serialization.json.Json.decodeFromString<com.swiffle.app.conversion.proof.core.Cell>(line)
+                        val fields = listOf(cell.sourceRegion,cell.location,cell.displayText,cell.type.name,cell.formula.orEmpty())
+                        out.appendLine(fields.joinToString(" | ", "| ", " |") { it.replace("|","\\\\|").replace("\r"," ").replace("\n"," ") })
+                    }
+                }
+            }; status = "Markdown saved." } catch(e: Exception) { status = e.message ?: "Export failed" } finally { busy = false }
+        }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val dir = result
@@ -79,11 +98,12 @@ internal fun ConversionEvidenceCard() {
             finally { stage?.deleteRecursively(); busy = false }
         }
     }
-    Text("Conversion evidence preview",style = MaterialTheme.typography.titleMedium)
+    Text(if (excelOnly) "Excel to Markdown" else "Conversion evidence preview",style = MaterialTheme.typography.titleMedium)
     Text(status)
-    OutlinedButton(enabled = !busy,onClick = { pick.launch(arrayOf("text/csv","text/comma-separated-values","application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }) {
-        Text("Inspect PDF, Excel or CSV")
+    OutlinedButton(enabled = !busy,onClick = { pick.launch(if (excelOnly) arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/csv","text/comma-separated-values") else arrayOf("text/csv","text/comma-separated-values","application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }) {
+        Text(if (excelOnly) "Choose workbook or CSV" else "Inspect PDF, Excel or CSV")
     }
+    if (excelOnly && result != null) Button(enabled = !busy,onClick = { markdown.launch("Swiffle-workbook.md") }) { Text("Save Markdown") }
     if (result != null) OutlinedButton(enabled = !busy,onClick = { save.launch("Swiffle-evidence.zip") }) {
         Text("Verify and export evidence")
     }
