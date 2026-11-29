@@ -274,6 +274,232 @@ fun PdfToMarkdownScreen(
         }
     }
 
+    MarkdownStudio(tokens, onBack = {
+        if (isConverting) { conversionJob?.cancel(); isConverting = false } else onBack()
+    }) {
+        if (!isConverting) ConversionEvidenceCard()
+
+        // 1. Source PDF Picker / Inspector Card
+        PdfSourceCard(
+            doc = inspectedDoc,
+            isInspecting = isInspecting,
+            inspectError = inspectError,
+            isConverting = isConverting,
+            tokens = tokens,
+            onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
+        )
+
+        // 2. Live Streaming Telemetry HUD (when converting)
+        AnimatedVisibility(
+            visible = isConverting && progress != null,
+            enter = fadeIn(tween(220)) + expandVertically(),
+            exit = fadeOut(tween(180)) + shrinkVertically()
+        ) {
+            progress?.let { liveProgress ->
+                StreamingProgressCard(
+                    progress = liveProgress,
+                    tokens = tokens,
+                    onCancel = {
+                        conversionJob?.cancel()
+                        isConverting = false
+                        Toast.makeText(context, "Conversion cancelled", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
+
+        // Error Banner
+        AnimatedVisibility(visible = conversionError != null) {
+            conversionError?.let { errText ->
+                ObsidianGlassPanel(
+                    tokens = tokens,
+                    accentTint = tokens.dangerRose
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Error",
+                            tint = tokens.dangerRose,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = errText,
+                            color = tokens.textPrimary,
+                            fontFamily = ClaudeSans,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Result Dashboard + Export Bar + Preview Studio
+        AnimatedVisibility(
+            visible = result != null && !isConverting,
+            enter = fadeIn(tween(260)) + expandVertically(),
+            exit = fadeOut(tween(180)) + shrinkVertically()
+        ) {
+            result?.let { mdResult ->
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    ConversionResultCard(
+                        result = mdResult,
+                        savedDownloadPath = savedDownloadPath,
+                        isSavingDownload = isSavingDownload,
+                        tokens = tokens,
+                        onDownload = {
+                            if (isSavingDownload) return@ConversionResultCard
+                            isSavingDownload = true
+                            scope.launch {
+                                val saveRes = PdfToMarkdownEngine.saveMarkdownToDownloads(
+                                    context = context,
+                                    sourceFile = mdResult.outputFile,
+                                    desiredFileName = mdResult.fileName
+                                )
+                                isSavingDownload = false
+                                saveRes.fold(
+                                    onSuccess = { savedPath ->
+                                        savedDownloadPath = savedPath
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        Toast.makeText(
+                                            context,
+                                            "Downloaded to $savedPath",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(
+                                            context,
+                                            err.message ?: "Download failed",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        },
+                        onSaveAs = {
+                            saveAsLauncher.launch(mdResult.fileName)
+                        },
+                        onShare = {
+                            shareMarkdownFile(context, mdResult)
+                        },
+                        onCopy = {
+                            copyMarkdownPreview(context, mdResult)
+                        },
+                        onConvertAnother = {
+                            result = null
+                            savedDownloadPath = null
+                            inspectedDoc = null
+                            pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                        }
+                    )
+
+                    // Detected Document Outline (TOC)
+                    if (mdResult.tocEntries.isNotEmpty()) {
+                        TocOutlineCard(
+                            entries = mdResult.tocEntries,
+                            expanded = showTocOutline,
+                            tokens = tokens,
+                            onToggle = { showTocOutline = !showTocOutline }
+                        )
+                    }
+
+                    // Rendered vs Raw .md Preview
+                    MarkdownPreviewCard(
+                        result = mdResult,
+                        selectedTab = previewTab,
+                        tokens = tokens,
+                        onSelectTab = { previewTab = it }
+                    )
+                }
+            }
+        }
+
+        // 4. Configuration Studio (Presets, Page Range, Advanced Pipeline Toggles, Convert CTA)
+        AnimatedVisibility(
+            visible = inspectedDoc != null && !isConverting,
+            enter = fadeIn(tween(240)) + expandVertically(),
+            exit = fadeOut(tween(180)) + shrinkVertically()
+        ) {
+            inspectedDoc?.let { doc ->
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (result != null) {
+                        Text(
+                            text = "Re-run with Custom Pipeline",
+                            fontFamily = ClaudeSerif,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+
+                    // Presets 2x2 Grid
+                    PresetSelectorSection(
+                        selectedPreset = config.preset,
+                        tokens = tokens,
+                        onSelectPreset = { preset ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            config = PdfToMarkdownConfig.forPreset(
+                                preset = preset,
+                                currentRange = config.pageRangeExpr
+                            )
+                        }
+                    )
+
+                    // Page Range Selector
+                    PageRangeCard(
+                        totalPages = doc.pageCount,
+                        rangeExpr = config.pageRangeExpr,
+                        tokens = tokens,
+                        onRangeChange = { newExpr ->
+                            config = config.copy(pageRangeExpr = newExpr)
+                        }
+                    )
+
+                    // Expandable Advanced Engine Pipeline Toggles
+                    AdvancedPipelineOptionsCard(
+                        config = config,
+                        expanded = showAdvancedOptions,
+                        tokens = tokens,
+                        onToggleExpanded = { showAdvancedOptions = !showAdvancedOptions },
+                        onUpdateConfig = { config = it }
+                    )
+
+                    // Primary Convert Button
+                    val resolvedPages = remember(config.pageRangeExpr, doc.pageCount) {
+                        PdfToMarkdownEngine.parsePageRange(config.pageRangeExpr, doc.pageCount).size
+                    }
+                    val ctaLabel = if (result != null) {
+                        "Re-Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to .md"
+                    } else {
+                        "Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to Markdown"
+                    }
+
+                    ObsidianPrimaryActionButton(
+                        text = ctaLabel,
+                        icon = Icons.Rounded.AutoAwesome,
+                        tokens = tokens,
+                        testTag = "pdf_md_convert_btn",
+                        onClick = { startConversion() }
+                    )
+                }
+            }
+        }
+
+        // 5. Architecture Highlights Footer (when idle with no PDF picked yet)
+        if (inspectedDoc == null && !isInspecting) {
+            EngineCapabilitiesGrid(tokens = tokens)
+        }
+    }
+}
+
+@Composable
+internal fun MarkdownStudio(tokens: HomeThemeTokens, onBack: () -> Unit, excelOnly: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val scrollState = rememberScrollState()
 
     Box(
@@ -298,17 +524,7 @@ fun PdfToMarkdownScreen(
                 .imePadding()
         ) {
             // ── Floating Glass Top Bar ────────────────────────────────────────
-            PdfToMarkdownTopBar(
-                tokens = tokens,
-                onBack = {
-                    if (isConverting) {
-                        conversionJob?.cancel()
-                        isConverting = false
-                    } else {
-                        onBack()
-                    }
-                }
-            )
+            MarkdownStudioTopBar(tokens, onBack, excelOnly)
 
             // ── Scrollable Centered Adaptive Studio Body ──────────────────────
             Box(
@@ -319,229 +535,13 @@ fun PdfToMarkdownScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
                         .widthIn(max = 680.dp)
+                        .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .padding(bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (!isConverting) ConversionEvidenceCard()
-
-                    // 1. Source PDF Picker / Inspector Card
-                    PdfSourceCard(
-                        doc = inspectedDoc,
-                        isInspecting = isInspecting,
-                        inspectError = inspectError,
-                        isConverting = isConverting,
-                        tokens = tokens,
-                        onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
-                    )
-
-                    // 2. Live Streaming Telemetry HUD (when converting)
-                    AnimatedVisibility(
-                        visible = isConverting && progress != null,
-                        enter = fadeIn(tween(220)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
-                    ) {
-                        progress?.let { liveProgress ->
-                            StreamingProgressCard(
-                                progress = liveProgress,
-                                tokens = tokens,
-                                onCancel = {
-                                    conversionJob?.cancel()
-                                    isConverting = false
-                                    Toast.makeText(context, "Conversion cancelled", Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    }
-
-                    // Error Banner
-                    AnimatedVisibility(visible = conversionError != null) {
-                        conversionError?.let { errText ->
-                            ObsidianGlassPanel(
-                                tokens = tokens,
-                                accentTint = tokens.dangerRose
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Error",
-                                        tint = tokens.dangerRose,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = errText,
-                                        color = tokens.textPrimary,
-                                        fontFamily = ClaudeSans,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Result Dashboard + Export Bar + Preview Studio
-                    AnimatedVisibility(
-                        visible = result != null && !isConverting,
-                        enter = fadeIn(tween(260)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
-                    ) {
-                        result?.let { mdResult ->
-                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                ConversionResultCard(
-                                    result = mdResult,
-                                    savedDownloadPath = savedDownloadPath,
-                                    isSavingDownload = isSavingDownload,
-                                    tokens = tokens,
-                                    onDownload = {
-                                        if (isSavingDownload) return@ConversionResultCard
-                                        isSavingDownload = true
-                                        scope.launch {
-                                            val saveRes = PdfToMarkdownEngine.saveMarkdownToDownloads(
-                                                context = context,
-                                                sourceFile = mdResult.outputFile,
-                                                desiredFileName = mdResult.fileName
-                                            )
-                                            isSavingDownload = false
-                                            saveRes.fold(
-                                                onSuccess = { savedPath ->
-                                                    savedDownloadPath = savedPath
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Downloaded to $savedPath",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                },
-                                                onFailure = { err ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        err.message ?: "Download failed",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            )
-                                        }
-                                    },
-                                    onSaveAs = {
-                                        saveAsLauncher.launch(mdResult.fileName)
-                                    },
-                                    onShare = {
-                                        shareMarkdownFile(context, mdResult)
-                                    },
-                                    onCopy = {
-                                        copyMarkdownPreview(context, mdResult)
-                                    },
-                                    onConvertAnother = {
-                                        result = null
-                                        savedDownloadPath = null
-                                        inspectedDoc = null
-                                        pdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                    }
-                                )
-
-                                // Detected Document Outline (TOC)
-                                if (mdResult.tocEntries.isNotEmpty()) {
-                                    TocOutlineCard(
-                                        entries = mdResult.tocEntries,
-                                        expanded = showTocOutline,
-                                        tokens = tokens,
-                                        onToggle = { showTocOutline = !showTocOutline }
-                                    )
-                                }
-
-                                // Rendered vs Raw .md Preview
-                                MarkdownPreviewCard(
-                                    result = mdResult,
-                                    selectedTab = previewTab,
-                                    tokens = tokens,
-                                    onSelectTab = { previewTab = it }
-                                )
-                            }
-                        }
-                    }
-
-                    // 4. Configuration Studio (Presets, Page Range, Advanced Pipeline Toggles, Convert CTA)
-                    AnimatedVisibility(
-                        visible = inspectedDoc != null && !isConverting,
-                        enter = fadeIn(tween(240)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
-                    ) {
-                        inspectedDoc?.let { doc ->
-                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                if (result != null) {
-                                    Text(
-                                        text = "Re-run with Custom Pipeline",
-                                        fontFamily = ClaudeSerif,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textPrimary,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
-
-                                // Presets 2x2 Grid
-                                PresetSelectorSection(
-                                    selectedPreset = config.preset,
-                                    tokens = tokens,
-                                    onSelectPreset = { preset ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        config = PdfToMarkdownConfig.forPreset(
-                                            preset = preset,
-                                            currentRange = config.pageRangeExpr
-                                        )
-                                    }
-                                )
-
-                                // Page Range Selector
-                                PageRangeCard(
-                                    totalPages = doc.pageCount,
-                                    rangeExpr = config.pageRangeExpr,
-                                    tokens = tokens,
-                                    onRangeChange = { newExpr ->
-                                        config = config.copy(pageRangeExpr = newExpr)
-                                    }
-                                )
-
-                                // Expandable Advanced Engine Pipeline Toggles
-                                AdvancedPipelineOptionsCard(
-                                    config = config,
-                                    expanded = showAdvancedOptions,
-                                    tokens = tokens,
-                                    onToggleExpanded = { showAdvancedOptions = !showAdvancedOptions },
-                                    onUpdateConfig = { config = it }
-                                )
-
-                                // Primary Convert Button
-                                val resolvedPages = remember(config.pageRangeExpr, doc.pageCount) {
-                                    PdfToMarkdownEngine.parsePageRange(config.pageRangeExpr, doc.pageCount).size
-                                }
-                                val ctaLabel = if (result != null) {
-                                    "Re-Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to .md"
-                                } else {
-                                    "Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to Markdown"
-                                }
-
-                                ObsidianPrimaryActionButton(
-                                    text = ctaLabel,
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    tokens = tokens,
-                                    testTag = "pdf_md_convert_btn",
-                                    onClick = { startConversion() }
-                                )
-                            }
-                        }
-                    }
-
-                    // 5. Architecture Highlights Footer (when idle with no PDF picked yet)
-                    if (inspectedDoc == null && !isInspecting) {
-                        EngineCapabilitiesGrid(tokens = tokens)
-                    }
+                    content()
                 }
             }
         }
@@ -549,9 +549,10 @@ fun PdfToMarkdownScreen(
 }
 
 @Composable
-private fun PdfToMarkdownTopBar(
+private fun MarkdownStudioTopBar(
     tokens: HomeThemeTokens,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    excelOnly: Boolean
 ) {
     val pillFill = remember(tokens.isDark) {
         if (tokens.isDark) {
@@ -589,7 +590,7 @@ private fun PdfToMarkdownTopBar(
                     indication = ripple(bounded = true, color = tokens.textPrimary.copy(alpha = 0.16f)),
                     onClick = onBack
                 )
-                .testTag("pdf_md_back_btn"),
+                .testTag(if (excelOnly) "excel_md_back_btn" else "pdf_md_back_btn"),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -604,7 +605,7 @@ private fun PdfToMarkdownTopBar(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "PDF to Markdown",
+                text = if (excelOnly) "Excel to Markdown" else "PDF to Markdown",
                 fontFamily = ClaudeSerif,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -613,7 +614,7 @@ private fun PdfToMarkdownTopBar(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Streaming layout, tables & OCR engine",
+                text = if (excelOnly) "Worksheets, cell values & formulas" else "Streaming layout, tables & OCR engine",
                 fontFamily = ClaudeSans,
                 fontSize = 12.sp,
                 color = tokens.textMuted,
@@ -634,7 +635,7 @@ private fun PdfToMarkdownTopBar(
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             Text(
-                text = "∞ PAGES",
+                text = if (excelOnly) "XLSX / CSV" else "∞ PAGES",
                 fontFamily = ClaudeSans,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -682,67 +683,9 @@ private fun PdfSourceCard(
                 )
             }
         } else if (doc == null) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(accentViolet.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                        .border(0.9.dp, accentViolet.copy(alpha = 0.38f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PictureAsPdf,
-                        contentDescription = "Select PDF",
-                        tint = accentViolet,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = "Convert Any PDF to Clean .md",
-                    fontFamily = ClaudeSerif,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    text = "Built for massive 500+ page books, research papers, manuals & scans. Streams directly to disk with zero memory limits.",
-                    fontFamily = ClaudeSans,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = tokens.textSecondary,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
-                if (inspectError != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = inspectError,
-                        fontFamily = ClaudeSans,
-                        fontSize = 12.5.sp,
-                        color = tokens.dangerRose
-                    )
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                ObsidianPrimaryActionButton(
-                    text = "Select PDF Document",
-                    icon = Icons.Rounded.FolderOpen,
-                    tokens = tokens,
-                    testTag = "pdf_md_pick_btn",
-                    onClick = onPickPdf
-                )
-            }
+            MarkdownSourcePicker(tokens, accentViolet, Icons.Rounded.PictureAsPdf, "Convert Any PDF to Clean .md",
+                "Extract text and tables from documents or use OCR for scanned pages.", "Select PDF Document",
+                "pdf_md_pick_btn", inspectError, true, onPickPdf)
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1841,7 +1784,7 @@ private fun EngineCapabilitiesGrid(tokens: HomeThemeTokens) {
 }
 
 @Composable
-private fun ObsidianGlassPanel(
+internal fun ObsidianGlassPanel(
     tokens: HomeThemeTokens,
     accentTint: Color?,
     modifier: Modifier = Modifier,
@@ -1887,7 +1830,7 @@ private fun ObsidianGlassPanel(
 }
 
 @Composable
-private fun ObsidianPrimaryActionButton(
+internal fun ObsidianPrimaryActionButton(
     text: String,
     icon: ImageVector,
     tokens: HomeThemeTokens,
@@ -1967,7 +1910,7 @@ private fun ObsidianPrimaryActionButton(
 }
 
 @Composable
-private fun GlassActionButton(
+internal fun GlassActionButton(
     label: String,
     icon: ImageVector,
     tokens: HomeThemeTokens,
@@ -2123,4 +2066,71 @@ private fun formatCompactNumber(n: Int): String {
         n >= 10_000 -> String.format(Locale.US, "%.1fk", n / 1_000f)
         else -> String.format(Locale.US, "%,d", n)
     }
+}
+
+@Composable
+internal fun MarkdownSourcePicker(tokens: HomeThemeTokens, accentViolet: Color, icon: ImageVector, title: String,
+    description: String, action: String, tag: String, inspectError: String?, enabled: Boolean, onPick: () -> Unit) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(accentViolet.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
+                        .border(0.9.dp, accentViolet.copy(alpha = 0.38f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentViolet,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Text(
+                    text = title,
+                    fontFamily = ClaudeSerif,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Text(
+                    text = description,
+                    fontFamily = ClaudeSans,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                if (inspectError != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = inspectError,
+                        fontFamily = ClaudeSans,
+                        fontSize = 12.5.sp,
+                        color = tokens.dangerRose
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                ObsidianPrimaryActionButton(
+                    text = action,
+                    icon = Icons.Rounded.FolderOpen,
+                    tokens = tokens,
+                    testTag = tag,
+                    enabled = enabled,
+                    onClick = onPick
+                )
+            }
 }

@@ -1,5 +1,16 @@
 package com.swiffle.app.ui.convert
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.swiffle.app.theme.ClaudeSans
+import com.swiffle.app.theme.ClaudeSerif
+import com.swiffle.app.theme.ThemeManager
+import com.swiffle.app.ui.home.rememberHomeTokens
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,6 +28,8 @@ import java.util.zip.ZipOutputStream
 
 @Composable
 internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
+    val tokens = rememberHomeTokens(ThemeManager.isDarkThemeActive())
+    var filename by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<File?>(null) }
@@ -83,6 +96,7 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
                     val name = ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
                         if(it.moveToFirst()) it.getString(0) else null
                     }
+                    if (excelOnly) withContext(Dispatchers.Main) { filename = name.orEmpty() }
                     val job = currentCoroutineContext()
                     val cert = SwiffleConverter.convert(ctx,source,dir,name,ctx.contentResolver.getType(uri)) { count ->
                         job.ensureActive()
@@ -98,6 +112,31 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
             finally { stage?.deleteRecursively(); busy = false }
         }
     }
+    if (excelOnly) {
+        val accent = if (tokens.isDark) androidx.compose.ui.graphics.Color(0xFFB89BFF) else androidx.compose.ui.graphics.Color(0xFF6B46C1)
+        ObsidianGlassPanel(tokens, accent) {
+            MarkdownSourcePicker(tokens, accent, FluentIcons.DocumentExcel, "Convert a workbook to Markdown",
+                "Export worksheet names, cell addresses, stored values and formulas from an XLSX or CSV file.",
+                if (result == null) "Select workbook" else "Choose another workbook", "excel_md_pick_btn", null, !busy) {
+                pick.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/csv","text/comma-separated-values"))
+            }
+        }
+        if (busy || result != null || !status.startsWith("Choose an XLSX")) {
+            ObsidianGlassPanel(tokens, tokens.accentRose) {
+                Text(filename.ifBlank { "Workbook conversion" },fontFamily = ClaudeSerif,fontSize = 19.sp,color = tokens.textPrimary)
+                Spacer(Modifier.height(8.dp))
+                if (busy) { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()); Spacer(Modifier.height(10.dp)) }
+                Text(status,fontFamily = ClaudeSans,fontSize = 13.sp,color = tokens.textSecondary)
+                if (result != null && !busy) {
+                    Spacer(Modifier.height(16.dp))
+                    ObsidianPrimaryActionButton("Save Markdown",Icons.Rounded.Save,tokens,"excel_md_save") { markdown.launch("Swiffle-workbook.md") }
+                    Spacer(Modifier.height(8.dp))
+                    GlassActionButton("Verify and export evidence",Icons.Rounded.FolderOpen,tokens,"excel_md_evidence",Modifier.fillMaxWidth()) { save.launch("Swiffle-evidence.zip") }
+                }
+            }
+        }
+        return
+    }
     Text(if (excelOnly) "Excel to Markdown" else "Conversion evidence preview",style = MaterialTheme.typography.titleMedium)
     Text(status)
     OutlinedButton(enabled = !busy,onClick = { pick.launch(if (excelOnly) arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/csv","text/comma-separated-values") else arrayOf("text/csv","text/comma-separated-values","application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }) {
@@ -107,4 +146,10 @@ internal fun ConversionEvidenceCard(excelOnly: Boolean = false) {
     if (result != null) OutlinedButton(enabled = !busy,onClick = { save.launch("Swiffle-evidence.zip") }) {
         Text("Verify and export evidence")
     }
+}
+
+@Composable
+internal fun ExcelToMarkdownStudio(onBack: () -> Unit) {
+    val tokens = rememberHomeTokens(ThemeManager.isDarkThemeActive())
+    MarkdownStudio(tokens, onBack, excelOnly = true) { ConversionEvidenceCard(excelOnly = true) }
 }

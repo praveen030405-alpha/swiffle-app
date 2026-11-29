@@ -447,11 +447,7 @@ fun ImageToPdfScreen(
             }
 
             HubScreen.EXCEL_TO_MARKDOWN -> {
-                Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TextButton(onClick = { currentScreen = HubScreen.TOOLS_HUB }) { Text("Back to Tools") }
-                    ConversionEvidenceCard(excelOnly = true)
-                }
+                ExcelToMarkdownStudio { currentScreen = HubScreen.TOOLS_HUB }
             }
             HubScreen.PDF_TO_MARKDOWN -> {
                 PdfToMarkdownScreen(
