@@ -467,7 +467,7 @@ private fun GlassWhitePrimaryPillButton(
         Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = 0.58f),
-                Color(0xFFF7DAD9).copy(alpha = 0.32f),
+                Color(0xFFFCE0E8).copy(alpha = 0.32f),
                 Color.White.copy(alpha = 0.16f)
             ),
             start = Offset(0f, 0f),
@@ -561,7 +561,7 @@ private fun GlassWhiteSecondaryPillButton(
         Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = 0.36f),
-                Color(0xFFF7DAD9).copy(alpha = 0.18f),
+                Color(0xFFFCE0E8).copy(alpha = 0.18f),
                 Color.White.copy(alpha = 0.10f)
             ),
             start = Offset(0f, 0f),
@@ -722,7 +722,7 @@ private fun AuthSanctuaryGateway(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0.36f),
-                                Color(0xFFF7DAD9).copy(alpha = 0.18f),
+                                Color(0xFFFCE0E8).copy(alpha = 0.18f),
                                 Color.White.copy(alpha = 0.10f)
                             )
                         )
@@ -1145,7 +1145,7 @@ private fun AuthStudioCredentialScreen(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0.18f),
-                                Color(0xFFF7DAD9).copy(alpha = 0.10f),
+                                Color(0xFFFCE0E8).copy(alpha = 0.10f),
                                 Color.White.copy(alpha = 0.05f)
                             )
                         ),
@@ -1209,7 +1209,7 @@ private fun AuthStudioCredentialScreen(
                                     brush = Brush.linearGradient(
                                         colors = listOf(
                                             Color.White.copy(alpha = 0.56f),
-                                            Color(0xFFF7DAD9).copy(alpha = 0.28f),
+                                            Color(0xFFFCE0E8).copy(alpha = 0.28f),
                                             Color.White.copy(alpha = 0.16f)
                                         )
                                     ),
@@ -2339,7 +2339,7 @@ private fun EditorialShowcaseStage(
                 brush = Brush.linearGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.18f),
-                        Color(0xFFF7DAD9).copy(alpha = 0.08f),
+                        Color(0xFFFCE0E8).copy(alpha = 0.08f),
                         Color.White.copy(alpha = 0.04f)
                     )
                 ),

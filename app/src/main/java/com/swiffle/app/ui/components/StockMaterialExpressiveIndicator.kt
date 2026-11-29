@@ -43,7 +43,7 @@ import kotlin.math.sin
  *   2. 8-Lobe Expressive Cookie / Flower
  *   3. 12-Lobe Scalloped Seal
  * - Rendered in Mild-White Frosted Glass with a Silk-Ivory & Rose-Maroon specular
- *   rim over the #440E03 Maroon Cloth background.
+ *   rim over the #300B17 Maroon Cloth background.
  * - Optional centered Swiffle Origami emblem (`showCenterEmblem = true`).
  */
 @Composable
@@ -181,7 +181,7 @@ fun M3ExpressiveMorphingShapeLoader(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.24f),
-                            Color(0xFFF7DAD9).copy(alpha = 0.14f),
+                            Color(0xFFFCE0E8).copy(alpha = 0.14f),
                             Color.White.copy(alpha = 0.08f)
                         ),
                         start = Offset(0f, 0f),
@@ -195,9 +195,9 @@ fun M3ExpressiveMorphingShapeLoader(
                     brush = Brush.sweepGradient(
                         colors = listOf(
                             Color(0xFFFFF8F6).copy(alpha = 0.85f),
-                            Color(0xFFD9807F).copy(alpha = 0.55f),
+                            Color(0xFFF27A9C).copy(alpha = 0.55f),
                             Color.White.copy(alpha = 0.25f),
-                            Color(0xFFD9807F).copy(alpha = 0.65f),
+                            Color(0xFFF27A9C).copy(alpha = 0.65f),
                             Color(0xFFFFF8F6).copy(alpha = 0.85f)
                         ),
                         center = Offset(cx, cy)
@@ -433,7 +433,7 @@ fun M3ConnectedLoadingToSuccessTick(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.22f + 0.10f * coalesce),
-                            Color(0xFFF7DAD9).copy(alpha = 0.14f + 0.06f * coalesce),
+                            Color(0xFFFCE0E8).copy(alpha = 0.14f + 0.06f * coalesce),
                             Color.White.copy(alpha = 0.08f + 0.06f * coalesce)
                         ),
                         start = Offset(0f, 0f),
@@ -446,9 +446,9 @@ fun M3ConnectedLoadingToSuccessTick(
                     brush = Brush.sweepGradient(
                         colors = listOf(
                             Color(0xFFFFF8F6).copy(alpha = 0.80f),
-                            Color(0xFFD9807F).copy(alpha = 0.50f),
+                            Color(0xFFF27A9C).copy(alpha = 0.50f),
                             Color.White.copy(alpha = 0.28f),
-                            Color(0xFFD9807F).copy(alpha = 0.60f),
+                            Color(0xFFF27A9C).copy(alpha = 0.60f),
                             Color(0xFFFFF8F6).copy(alpha = 0.80f)
                         ),
                         center = Offset(cx, cy)
@@ -607,8 +607,8 @@ fun StockMaterialExpressiveIndicator(
     )
 
     val maroonIvory = Color(0xFFFFF8F6)
-    val maroonRose = Color(0xFFD9807F)
-    val maroonBlush = Color(0xFFF7DAD9)
+    val maroonRose = Color(0xFFF27A9C)
+    val maroonBlush = Color(0xFFFCE0E8)
 
     val content = @Composable {
         Canvas(modifier = Modifier.size(size)) {

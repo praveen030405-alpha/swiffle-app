@@ -79,7 +79,7 @@ fun PdfSearchOverlay(
     var searchMatchesList by remember { mutableStateOf<List<Pair<Int, CharRect>>>(emptyList()) }
     var currentMatchIndex by remember { mutableIntStateOf(0) }
 
-    val accentRed = Color(0xFFFC2828)
+    val accentRed = Color(0xFFDE3163)
     val pillText = if (isDark) Color.White else Color.Black
 
     LaunchedEffect(visible) {

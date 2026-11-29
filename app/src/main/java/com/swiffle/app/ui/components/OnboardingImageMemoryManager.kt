@@ -351,7 +351,7 @@ fun DarkVoidAmbientLightPulse(
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to Color(0xFF6B180B).copy(alpha = primaryAlpha),
+                    0.00f to Color(0xFF57132A).copy(alpha = primaryAlpha),
                     0.36f to Color(0xFF3E0C05).copy(alpha = primaryAlpha * 0.56f),
                     0.72f to Color(0xFF1A0402).copy(alpha = primaryAlpha * 0.20f),
                     1.00f to Color.Transparent
@@ -372,7 +372,7 @@ fun DarkVoidAmbientLightPulse(
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to Color(0xFFF7DAD9).copy(alpha = specularAlpha),
+                    0.00f to Color(0xFFFCE0E8).copy(alpha = specularAlpha),
                     0.45f to Color(0xFF7D2415).copy(alpha = specularAlpha * 0.45f),
                     1.00f to Color.Transparent
                 ),

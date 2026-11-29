@@ -108,7 +108,7 @@ fun CacheBatchingScreen(onBack: () -> Unit = {}) {
             (1..5).forEach { pageNum ->
                 Button(
                     onClick = { jumpToPage(pageNum) },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (currentPage == pageNum) Color(0xFFFC2828) else Color.DarkGray),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (currentPage == pageNum) Color(0xFFDE3163) else Color.DarkGray),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("P$pageNum")
@@ -158,7 +158,7 @@ fun CacheBatchingScreen(onBack: () -> Unit = {}) {
                             Column(modifier = Modifier.padding(24.dp)) {
                                 Text("PAGE $currentPage", fontSize = 48.sp, color = Color.Black, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(20.dp))
-                                Text("High-Resolution Vector Graphics", color = Color(0xFF500000), fontSize = 20.sp)
+                                Text("High-Resolution Vector Graphics", color = Color(0xFF591029), fontSize = 20.sp)
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text("This page is fully loaded in memory. If pulled from the LRU Cache, it required exactly 0ms of GPU compute to display on your screen.", color = Color.DarkGray, fontSize = 16.sp)
                             }

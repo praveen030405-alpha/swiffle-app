@@ -112,7 +112,7 @@ fun ZoomCacheScreen(onBack: () -> Unit = {}) {
         }
         
         Text("Zoom: ${"%.2f".format(scale)}x", color = Color.LightGray)
-        Text("Pinch to zoom / Drag to pan", color = Color(0xFFFC2828), fontSize = 12.sp)
+        Text("Pinch to zoom / Drag to pan", color = Color(0xFFDE3163), fontSize = 12.sp)
 
         Spacer(modifier = Modifier.height(16.dp))
 

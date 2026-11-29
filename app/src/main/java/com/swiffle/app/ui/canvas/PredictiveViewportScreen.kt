@@ -52,7 +52,7 @@ fun PredictiveViewportScreen(onBack: () -> Unit = {}) {
             value = predictionTimeMs,
             onValueChange = { predictionTimeMs = it },
             valueRange = 0f..500f,
-            colors = SliderDefaults.colors(thumbColor = Color(0xFFFC2828), activeTrackColor = Color(0xFFFC2828))
+            colors = SliderDefaults.colors(thumbColor = Color(0xFFDE3163), activeTrackColor = Color(0xFFDE3163))
         )
         Text("Drag up/down in the gray area.", color = Color.LightGray, fontSize = 14.sp)
 
@@ -134,9 +134,9 @@ fun PredictiveViewportScreen(onBack: () -> Unit = {}) {
                         .fillMaxWidth()
                         .offset(y = predictedScrollY.dp)
                         .height(400.dp)
-                        .background(Color(0xFFFC2828).copy(alpha = 0.4f))
+                        .background(Color(0xFFDE3163).copy(alpha = 0.4f))
                 ) {
-                    Text("Ghost: Predicted +${predictionTimeMs.toInt()}ms", color = Color(0xFF500000), modifier = Modifier.padding(8.dp))
+                    Text("Ghost: Predicted +${predictionTimeMs.toInt()}ms", color = Color(0xFF591029), modifier = Modifier.padding(8.dp))
                 }
             }
         }

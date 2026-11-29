@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-// ── Core #440E03 Maroon & Dark Void Palette Constants ────────────────────────
-val MaroonClothPrimary       = Color(0xFF440E03) // Primary Splash Cloth (#440E03)
+// ── Core #300B17 Maroon & Dark Void Palette Constants ────────────────────────
+val MaroonClothPrimary       = Color(0xFF300B17) // Primary Splash Cloth (#300B17)
 val MaroonClothElevated      = Color(0xFF4F1205)
 val MaroonClothRecessed      = Color(0xFF330902)
 val MaroonNeumorphLight      = Color(0xFF731E0D)
@@ -37,24 +37,24 @@ val MaroonNeumorphBevelLight = Color(0xFF8A2B17)
 val MaroonNeumorphDark       = Color(0xFF1B0400)
 val MaroonNeumorphBevelDark  = Color(0xFF220500)
 val MaroonIvoryText          = Color(0xFFFFF8F6) // Crisp warm silk-ivory text
-val MaroonBlushSecondary     = Color(0xFFEBB0AF) // Secondary warm blush text
-val MaroonAccentRose         = Color(0xFFD9807F) // Accent rose highlights
+val MaroonBlushSecondary     = Color(0xFFFAC0D1) // Secondary warm blush text
+val MaroonAccentRose         = Color(0xFFF27A9C) // Accent rose highlights
 
 /**
- * Plain #440E03 Maroon Woven Cloth Texture Background with Ultra-Fluid
+ * Plain #300B17 Maroon Woven Cloth Texture Background with Ultra-Fluid
  * Atmospheric Dissolve into a Deep Dark Black Void (`#000000`).
  *
- * - `darkVoidProgress = 0f`: Full tactile #440E03 woven maroon cloth on the Splash Screen.
+ * - `darkVoidProgress = 0f`: Full tactile #300B17 woven maroon cloth on the Splash Screen.
  * - As `darkVoidProgress` smoothly advances toward `1f` (across Get Started, Sign Up,
  *   Onboarding Tour, and Homepage), a radial obsidian-black twilight vignette and
- *   silk-black veil imperceptibly melt the #440E03 cloth into a Deep Dark Black Void (#000000).
+ *   silk-black veil imperceptibly melt the #300B17 cloth into a Deep Dark Black Void (#000000).
  */
 val CachedMaroonClothShaderBrush: ShaderBrush by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
     val tileSize = 96
     val pixels = IntArray(tileSize * tileSize)
     val twoPi = (Math.PI * 2.0).toFloat()
 
-    // Exact #440E03 base RGB: R = 68 (0x44), G = 14 (0x0E), B = 3 (0x03)
+    // Exact #300B17 base RGB: R = 68 (0x44), G = 14 (0x0E), B = 3 (0x03)
     val baseR = 68
     val baseG = 14
     val baseB = 3
@@ -141,14 +141,14 @@ fun SwiffleAuroraBackground(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val maxDim = size.maxDimension.coerceAtLeast(1f)
 
-            // Smooth perceptual retention of the #440E03 Maroon Cloth:
-            // At p = 0.0 -> 1.00 (100% #440E03 Maroon Cloth, zero black)
+            // Smooth perceptual retention of the #300B17 Maroon Cloth:
+            // At p = 0.0 -> 1.00 (100% #300B17 Maroon Cloth, zero black)
             // At p = 0.3 -> 0.85 (85% Maroon with drifting Aurora plumes)
             // At p = 0.6 -> 0.52 (52% Maroon & Crimson Aurora ribbons over Black Void)
             // At p = 1.0 -> 0.00 (100% Pure #000000 Dark Black Void)
             val clothRetention = ((1f - p) * (1f - 0.35f * p)).coerceIn(0f, 1f)
 
-            // Solid base color smoothly interpolated between #440E03 Maroon and #000000 Black Void
+            // Solid base color smoothly interpolated between #300B17 Maroon and #000000 Black Void
             drawRect(
                 color = androidx.compose.ui.graphics.lerp(
                     Color(0xFF000000),
@@ -158,7 +158,7 @@ fun SwiffleAuroraBackground(
             )
 
             if (clothRetention > 0.002f) {
-                // 1. Tactile #440E03 Woven Cloth Layer fading smoothly into the #000000 Void
+                // 1. Tactile #300B17 Woven Cloth Layer fading smoothly into the #000000 Void
                 drawRect(
                     brush = clothShaderBrush,
                     alpha = clothRetention

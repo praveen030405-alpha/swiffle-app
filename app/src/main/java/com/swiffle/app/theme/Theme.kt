@@ -26,11 +26,11 @@ val PlayStoreShapes = Shapes(
 
 // ── Design System v1.1 Dark Color Scheme (True Black #000000 + Maroon) ─────
 private val DarkColorScheme = darkColorScheme(
-    primary                 = Maroon600,               // #800000 filled primary surface
+    primary                 = Maroon600,               // #DE3163 filled primary surface
     onPrimary               = Color(0xFFFFFFFF),       // #FFFFFF (10.9:1 AAA)
-    primaryContainer        = Maroon800,               // #590000
-    onPrimaryContainer      = Maroon100,               // #F7DAD9
-    secondary               = Maroon300,               // #D9807F primaryAccent (~7:1 on black)
+    primaryContainer        = Maroon800,               // #70112F
+    onPrimaryContainer      = Maroon100,               // #FCE0E8
+    secondary               = Maroon300,               // #F27A9C primaryAccent (~7:1 on black)
     onSecondary             = Maroon900,
     secondaryContainer      = SecondaryContainerDark,  // #3A2A2A
     onSecondaryContainer    = TextPrimaryDark,         // #F5F5F5
@@ -59,11 +59,11 @@ private val DarkColorScheme = darkColorScheme(
 
 // ── Design System v1.1 Light Color Scheme (White #FFFFFF + Maroon) ─────────
 private val LightColorScheme = lightColorScheme(
-    primary                 = Maroon600,                // #800000
+    primary                 = Maroon600,                // #DE3163
     onPrimary               = Color(0xFFFFFFFF),        // #FFFFFF
-    primaryContainer        = Maroon100,                // #F7DAD9
-    onPrimaryContainer      = Maroon900,                // #3D0000
-    secondary               = Maroon600,                // #800000
+    primaryContainer        = Maroon100,                // #FCE0E8
+    onPrimaryContainer      = Maroon900,                // #470B20
+    secondary               = Maroon600,                // #DE3163
     onSecondary             = Color(0xFFFFFFFF),
     secondaryContainer      = SecondaryContainerLight,  // #F1E4E3
     onSecondaryContainer    = TextPrimaryLight,         // #1C1B1B
@@ -100,7 +100,7 @@ object SwiffleTheme {
 @Composable
 fun OrigamiPDFTheme(
     darkTheme: Boolean = ThemeManager.isDarkThemeActive(),
-    dynamicColor: Boolean = false, // Strictly disabled to enforce Maroon #800000 Design System v1.1
+    dynamicColor: Boolean = false, // Strictly disabled to enforce Maroon #DE3163 Design System v1.1
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

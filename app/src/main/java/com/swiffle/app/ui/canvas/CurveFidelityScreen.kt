@@ -121,7 +121,7 @@ fun CurveFidelityScreen(onBack: () -> Unit = {}) {
                     lineTo(segments[i].x, segments[i].y)
                 }
             }
-            drawPath(approxPath, color = Color(0xFFFC2828), style = Stroke(width = 4f))
+            drawPath(approxPath, color = Color(0xFFDE3163), style = Stroke(width = 4f))
             
             // Draw segment points
             for (pt in segments) {

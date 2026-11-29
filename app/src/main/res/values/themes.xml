@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Base application theme matching #440E03 Maroon Cloth so no black or white flash occurs before Splash -->
+    <!-- Base application theme matching #300B17 Maroon Cloth so no black or white flash occurs before Splash -->
     <style name="Theme.OrigamiPDF" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/bg_window_maroon</item>
         <item name="android:colorBackground">@color/maroon_splash_bg</item>

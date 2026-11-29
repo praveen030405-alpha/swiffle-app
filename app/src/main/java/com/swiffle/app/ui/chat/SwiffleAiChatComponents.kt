@@ -1283,7 +1283,7 @@ fun FluentCopilotThinkingIndicator(
 
     var measuredTextWidthPx by remember { mutableFloatStateOf(0f) }
 
-    val ringTone = if (isDark) Color(0xFFF4A9A8) else Color(0xFF800000)
+    val ringTone = if (isDark) Color(0xFFF4A9A8) else Color(0xFFDE3163)
     val ringTrackColor = ringTone.copy(alpha = if (isDark) 0.16f else 0.12f)
     val ringColors = remember(isDark) {
         listOf(

@@ -70,7 +70,7 @@ fun PageWarmingScreen(onBack: () -> Unit = {}) {
         
         Button(
             onClick = { jumpToRandomPage() },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFC2828)),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDE3163)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Jump to Random Page")
@@ -128,7 +128,7 @@ fun PageWarmingScreen(onBack: () -> Unit = {}) {
                                 Spacer(modifier = Modifier.height(20.dp))
                                 Text("This is crisp, high-resolution text rendered perfectly by the GPU after the psychological illusion of the mipmap bought us exactly 600ms of compute time.", color = Color.Black, fontSize = 16.sp)
                                 Spacer(modifier = Modifier.height(40.dp))
-                                Box(modifier = Modifier.fillMaxWidth().height(200.dp).background(Color(0xFF500000)), contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.fillMaxWidth().height(200.dp).background(Color(0xFF591029)), contentAlignment = Alignment.Center) {
                                     Text("High-Res CAD Diagram", color = Color.White)
                                 }
                             }

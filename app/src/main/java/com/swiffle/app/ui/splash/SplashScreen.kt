@@ -63,7 +63,7 @@ object SplashScreenController {
 /**
  * Custom Swiffle Splash Screen controlled by `MainActivity`'s high-precision
  * `AnimatedVisibility` multi-stage transition state machine:
- * - Renders at 100% scale and opacity on Frame 0 over `#440E03` Maroon Cloth.
+ * - Renders at 100% scale and opacity on Frame 0 over `#300B17` Maroon Cloth.
  * - Executes `SplashScreenController.disposeHeavyLottieAndCameraResources` immediately
  *   when `isFadeToBlackCompleted` transitions to `true` (and on composable disposal).
  */

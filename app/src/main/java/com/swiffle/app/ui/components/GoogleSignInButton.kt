@@ -115,7 +115,7 @@ fun GoogleSignInButton(
             Brush.linearGradient(
                 colors = listOf(
                     Color.White.copy(alpha = 0.40f),
-                    Color(0xFFF7DAD9).copy(alpha = 0.22f),
+                    Color(0xFFFCE0E8).copy(alpha = 0.22f),
                     Color.White.copy(alpha = 0.12f)
                 ),
                 start = Offset(0f, 0f),

@@ -566,7 +566,7 @@ fun ImageToPdfScreen(
                             .fillMaxWidth()
                             .height(50.dp),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B1420))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB12450))
                     ) {
                         if (isCompressing) {
                             Text("Compressing $compressProgress%…", color = Color.White, fontFamily = ClaudeSans, fontWeight = FontWeight.SemiBold)
@@ -647,7 +647,7 @@ fun ImageToPdfScreen(
                         .fillMaxWidth()
                         .height(48.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B1420))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB12450))
                 ) {
                     Text("Open PDF", color = Color.White, fontFamily = ClaudeSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
@@ -685,7 +685,7 @@ fun ImageToPdfScreen(
                     },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B1420))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB12450))
                 ) {
                     Text("Open PDF", color = Color.White, fontFamily = ClaudeSans, fontWeight = FontWeight.SemiBold)
                 }
@@ -718,7 +718,7 @@ fun ImageToPdfScreen(
                     onClick = { pdfToJpgResult = null },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B1420))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB12450))
                 ) {
                     Text("Done", color = Color.White, fontFamily = ClaudeSans, fontWeight = FontWeight.SemiBold)
                 }

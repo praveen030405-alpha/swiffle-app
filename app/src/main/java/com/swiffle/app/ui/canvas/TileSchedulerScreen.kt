@@ -24,7 +24,7 @@ import kotlin.math.abs
 enum class TileType(val renderTimeMs: Long, val label: String, val color: Color) {
     TEXT(20L, "Text", Color.LightGray),
     BLANK(2L, "Blank", Color.White),
-    VECTOR_HEAVY(300L, "CAD/Vector", Color(0xFF500000))
+    VECTOR_HEAVY(300L, "CAD/Vector", Color(0xFF591029))
 }
 
 data class RenderTile(
@@ -143,7 +143,7 @@ fun TileSchedulerScreen(onBack: () -> Unit = {}) {
         Button(
             onClick = { startRenderSim() },
             enabled = !isRendering,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFC2828))
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDE3163))
         ) {
             Text("Simulate GPU Render Pipeline")
         }
@@ -175,7 +175,7 @@ fun TileSchedulerScreen(onBack: () -> Unit = {}) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(tile.type.label, color = if (tile.type == TileType.VECTOR_HEAVY) Color.White else Color.Black, fontSize = 12.sp)
                             if (tile.queuedOrder > 0) {
-                                Text("Q: #${tile.queuedOrder}", color = Color(0xFFFC2828), fontSize = 14.sp)
+                                Text("Q: #${tile.queuedOrder}", color = Color(0xFFDE3163), fontSize = 14.sp)
                             }
                         }
                     }

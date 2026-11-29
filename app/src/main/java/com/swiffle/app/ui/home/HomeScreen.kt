@@ -411,6 +411,18 @@ fun HomeScreen(
         }
     }
 
+    fun openDocument(uri: Uri, name: String) {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension in listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")) {
+            selectedPdfData = uri to name
+        } else {
+            val viewer = Intent(context, com.swiffle.app.ui.canvas.PdfViewerActivity::class.java)
+                .setDataAndType(uri, "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(viewer)
+        }
+    }
+
     val pdfPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
@@ -423,7 +435,7 @@ fun HomeScreen(
             val fileName = getFileName(context, uri)
             PdfPreloader.preload(context, uri, fileName, 10)
             addRecentFile(uri, fileName)
-            selectedPdfData = uri to fileName
+            openDocument(uri, fileName)
         }
     }
 
@@ -432,7 +444,7 @@ fun HomeScreen(
             val fileName = getFileName(context, externalPdfUri)
             PdfPreloader.preload(context, externalPdfUri, fileName, 10)
             addRecentFile(externalPdfUri, fileName)
-            selectedPdfData = externalPdfUri to fileName
+            openDocument(externalPdfUri, fileName)
             onConsumeExternalPdf()
         }
     }
@@ -486,26 +498,14 @@ fun HomeScreen(
         label = "pdf_canvas_transition"
     ) { activePdf ->
         if (activePdf != null) {
-            val ext = activePdf.second.substringAfterLast('.', "").lowercase()
-            if (ext in listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")) {
-                UniversalDocumentViewerScreen(
-                    uri = activePdf.first,
-                    fileName = activePdf.second,
-                    onBack = {
-                        selectedPdfData = null
-                        onConsumeExternalPdf()
-                    }
-                )
-            } else {
-                PdfCanvasScreen(
-                    pdfUri = activePdf.first,
-                    pdfTitle = activePdf.second,
-                    onBack = {
-                        selectedPdfData = null
-                        onConsumeExternalPdf()
-                    }
-                )
-            }
+            UniversalDocumentViewerScreen(
+                uri = activePdf.first,
+                fileName = activePdf.second,
+                onBack = {
+                    selectedPdfData = null
+                    onConsumeExternalPdf()
+                }
+            )
         } else {
             val starredCount = remember(recentFiles, starredUris) {
                 recentFiles.count { starredUris.contains(it.uri.toString()) }
@@ -836,7 +836,7 @@ fun HomeScreen(
                                                     onClick = {
                                                         addRecentFile(file.uri, file.name)
                                                         PdfPreloader.preload(context, file.uri, file.name, 10)
-                                                        selectedPdfData = file.uri to file.name
+                                                        openDocument(file.uri, file.name)
                                                     },
                                                     onDelete = {
                                                         if (askBeforeDelete) {

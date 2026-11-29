@@ -225,10 +225,10 @@ fun StockMaterialLogoShimmer(
 }
 
 /**
- * Full-Screen M3 Expressive Morphing Shape Loading Screen on #440E03 Maroon Cloth:
+ * Full-Screen M3 Expressive Morphing Shape Loading Screen on #300B17 Maroon Cloth:
  * - Uses `M3ExpressiveMorphingShapeLoader` with centered Swiffle emblem
  * - Uses `ClaudeSerif` for headline and `ClaudeSans` for subtitle
- * - Styled over the #440E03 Maroon Cloth with mild-white glassmorphism
+ * - Styled over the #300B17 Maroon Cloth with mild-white glassmorphism
  */
 @Composable
 fun StockMaterialLogoLoadingScreen(
@@ -248,7 +248,7 @@ fun StockMaterialLogoLoadingScreen(
             modifier = modifier
                 .fillMaxSize()
                 .alpha(alpha)
-                .background(Color(0xFF440E03).copy(alpha = 0.94f)),
+                .background(Color(0xFF300B17).copy(alpha = 0.94f)),
             contentAlignment = Alignment.Center
         ) {
             Column(

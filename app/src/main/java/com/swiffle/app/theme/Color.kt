@@ -5,20 +5,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  SWIFFLE DESIGN SYSTEM v1.1 — MAROON (#800000) PRIMITIVE & SEMANTIC TOKENS
+//  SWIFFLE DESIGN SYSTEM v1.1 — MAROON (#DE3163) PRIMITIVE & SEMANTIC TOKENS
 // ══════════════════════════════════════════════════════════════════════════════
 
 // 1. Primitive Maroon Tonal Scale (Section 2.1)
-val Maroon900 = Color(0xFF3D0000)
-val Maroon800 = Color(0xFF590000)
-val Maroon700 = Color(0xFF6B0000)
-val Maroon600 = Color(0xFF800000) // Brand Primary (Identical in Light & Dark)
-val Maroon500 = Color(0xFF9B1C1C)
-val Maroon400 = Color(0xFFB84545)
-val Maroon300 = Color(0xFFD9807F) // Dark Mode Primary Accent (~7:1 on Black)
-val Maroon200 = Color(0xFFEBB0AF)
-val Maroon100 = Color(0xFFF7DAD9) // Light Mode Primary Container / Dark OnPrimaryContainer
-val Maroon50  = Color(0xFFFDF1F0)
+val Maroon900 = Color(0xFF470B20)
+val Maroon800 = Color(0xFF70112F)
+val Maroon700 = Color(0xFF9E1D45)
+val Maroon600 = Color(0xFFDE3163) // Brand Primary (Identical in Light & Dark)
+val Maroon500 = Color(0xFFB12450)
+val Maroon400 = Color(0xFFDE3163)
+val Maroon300 = Color(0xFFF27A9C) // Dark Mode Primary Accent (~7:1 on Black)
+val Maroon200 = Color(0xFFFAC0D1)
+val Maroon100 = Color(0xFFFCE0E8) // Light Mode Primary Container / Dark OnPrimaryContainer
+val Maroon50  = Color(0xFFFFF3F7)
 
 // 2. Semantic Light Mode Tokens (Section 2.1)
 val BgPageLight               = Color(0xFFFFFFFF)
@@ -31,7 +31,7 @@ val TextPrimaryLight          = Color(0xFF1C1B1B)
 val TextSecondaryLight        = Color(0xFF5F5757)
 val TextDisabledLight         = Color(0xFFA39B9B)
 val BorderDefaultLight        = Color(0xFFD8CECE)
-val BorderFocusLight          = Color(0xFF800000)
+val BorderFocusLight          = Color(0xFFDE3163)
 
 // 3. Semantic Dark Mode Tokens (Section 2.1 — True Black Base)
 val BgPageDark                = Color(0xFF000000)
@@ -44,7 +44,7 @@ val TextPrimaryDark           = Color(0xFFF5F5F5)
 val TextSecondaryDark         = Color(0xFFB8B8B8)
 val TextDisabledDark          = Color(0xFF6B6B6B)
 val BorderDefaultDark         = Color(0xFF2E2E2E)
-val BorderFocusDark           = Color(0xFFD9807F)
+val BorderFocusDark           = Color(0xFFF27A9C)
 
 // 4. Semantic Status Tokens (Light / Dark)
 val StatusSuccessLight        = Color(0xFF2E7D32)
@@ -117,7 +117,7 @@ val DarkSwiffleTokens = SwiffleSemanticColors(
     onPrimary            = Color(0xFFFFFFFF),
     primaryContainer     = Maroon800,
     onPrimaryContainer   = Maroon100,
-    primaryAccent        = Maroon300, // #D9807F (~7:1 contrast on black)
+    primaryAccent        = Maroon300, // #F27A9C (~7:1 contrast on black)
     secondaryContainer   = SecondaryContainerDark,
     onSecondaryContainer = TextPrimaryDark,
     textPrimary          = TextPrimaryDark,

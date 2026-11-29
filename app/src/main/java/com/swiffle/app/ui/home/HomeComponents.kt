@@ -179,12 +179,12 @@ fun rememberHomeTokens(isDark: Boolean): HomeThemeTokens {
                 cardBottom = Color(0xFFFBF8F8),
                 surfaceElevatedTop = Color(0xFFFFFFFF),
                 surfaceElevatedBottom = Color(0xFFF6F0F0),
-                borderStrong = Color(0xFF800000).copy(alpha = 0.20f),
+                borderStrong = Color(0xFFDE3163).copy(alpha = 0.20f),
                 borderSubtle = Color(0xFF1C1B1B).copy(alpha = 0.09f),
                 textPrimary = Color(0xFF1C1B1B),
                 textSecondary = Color(0xFF5F5757),
                 textMuted = Color(0xFF8B8080),
-                accentRose = Color(0xFF800000),
+                accentRose = Color(0xFFDE3163),
                 starAmber = Color(0xFFD98200),
                 dangerRose = Color(0xFFD32F2F)
             )
@@ -1628,8 +1628,8 @@ fun ObsidianNavigationDrawerContent(
                         drawRect(
                             brush = Brush.radialGradient(
                                 colorStops = arrayOf(
-                                    0.00f to Color(0xFF6B180B).copy(alpha = 0.14f),
-                                    0.55f to Color(0xFF280703).copy(alpha = 0.05f),
+                                    0.00f to Color(0xFF57132A).copy(alpha = 0.14f),
+                                    0.55f to Color(0xFF260912).copy(alpha = 0.05f),
                                     1.00f to Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.25f, size.height * 0.12f),

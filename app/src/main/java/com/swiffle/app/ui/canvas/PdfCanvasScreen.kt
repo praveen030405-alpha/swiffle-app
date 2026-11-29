@@ -1114,7 +1114,8 @@ fun PdfCanvasScreen(
 
     onBack: () -> Unit,
 
-    isExternalWindow: Boolean = false
+    isExternalWindow: Boolean = false,
+    onOpeningChanged: (Boolean) -> Unit = {}
 
 ) {
 
@@ -1410,6 +1411,11 @@ fun PdfCanvasScreen(
     var pdfRenderer by remember { mutableStateOf<PdfRenderer?>(null) }
 
     var pageCount by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(pdfUri, pageCount == 0) {
+        onOpeningChanged(pageCount == 0)
+        onDispose { onOpeningChanged(false) }
+    }
+
 
 
 
@@ -1625,7 +1631,7 @@ fun PdfCanvasScreen(
 
     val canvasBg = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
 
-    val accentRed = Color(0xFFFC2828)
+    val accentRed = Color(0xFFDE3163)
 
     val glassBg = Color.White.copy(alpha = 0.25f)
 

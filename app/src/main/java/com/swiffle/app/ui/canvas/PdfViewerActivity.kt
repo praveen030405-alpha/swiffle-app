@@ -56,10 +56,24 @@ class PdfViewerActivity : ComponentActivity() {
                         pdfUri = activeUri,
                         pdfTitle = activeTitle,
                         onBack = { finishAndRemoveTask() },
-                        isExternalWindow = true
+                        isExternalWindow = true,
+                        onOpeningChanged = ::setOpeningBlur
                     )
                 }
             }
+        }
+    }
+
+    private fun setOpeningBlur(opening: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        val flag = android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        if (opening) {
+            window.addFlags(flag)
+            window.attributes = window.attributes.apply {
+                setBlurBehindRadius((24 * resources.displayMetrics.density).toInt())
+            }
+        } else {
+            window.clearFlags(flag)
         }
     }
 

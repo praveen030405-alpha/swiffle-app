@@ -1912,7 +1912,7 @@ private fun ObsidianPrimaryActionButton(
         } else {
             Brush.linearGradient(
                 listOf(
-                    Color(0xFF8B1420).copy(alpha = if (enabled) 1f else 0.45f),
+                    Color(0xFFB12450).copy(alpha = if (enabled) 1f else 0.45f),
                     Color(0xFF5D0A14).copy(alpha = if (enabled) 1f else 0.45f)
                 )
             )

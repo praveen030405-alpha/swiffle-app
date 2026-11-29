@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 /**
  * High-Precision Multi-Stage State Machine for the Splash-to-App Transition:
- * 1. `MAROON_SPLASH_HOLD`: Renders only the #440E03 Maroon Splash Screen on Frame 0
+ * 1. `MAROON_SPLASH_HOLD`: Renders only the #300B17 Maroon Splash Screen on Frame 0
  *    for instant startup with zero black flash.
  * 2. `INITIALIZE_BLACK_VOID_UNDERLAY`: Initializes the #000000 Black Void background
  *    and pre-composes the target App screen (Onboarding or Home) underneath the opaque
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
       LaunchedEffect(Unit) {
           com.swiffle.app.ui.splash.SplashScreenController.resetForNewLaunch()
           if (!isDirectViewIntent) {
-              // Stage 0: Hold pure #440E03 Maroon Splash Screen (zero background composition overhead)
+              // Stage 0: Hold pure #300B17 Maroon Splash Screen (zero background composition overhead)
               delay(550)
 
               // Stage 1: Initialize the #000000 Black Void underlay and pre-compose the target App
@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
           val isSplashOverlayVisible =
               splashPhase.step < SplashTransitionPhase.DISMISS_SPLASH_OVERLAY.step
 
-          // Root surface starts at #440E03 Maroon on Frame 0, then locks to #000000 Black Void
+          // Root surface starts at #300B17 Maroon on Frame 0, then locks to #000000 Black Void
           // as soon as the underlay is initialized behind the opaque Splash overlay
           val rootSurfaceColor = if (isBlackVoidUnderlayInitialized) {
               Color(0xFF000000)

@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 class SwiffleApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Pre-warm PDFBox and the #440E03 cloth shader off the main thread so startup is instantaneous
+        // Pre-warm PDFBox and the #300B17 cloth shader off the main thread so startup is instantaneous
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 CachedMaroonClothShaderBrush

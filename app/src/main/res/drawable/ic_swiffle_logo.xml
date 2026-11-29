@@ -5,10 +5,10 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 1. Upper-Left Wing Ledge (Soft Blush Ivory - primary.100 #F7DAD9) -->
+    <!-- 1. Upper-Left Wing Ledge (Soft Blush Ivory - primary.100 #FCE0E8) -->
     <path
-        android:fillColor="#F7DAD9"
-        android:strokeColor="#800000"
+        android:fillColor="#FCE0E8"
+        android:strokeColor="#DE3163"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
@@ -17,39 +17,39 @@
     <!-- 2. Main Sunlit Forward Wing (Pure Silk White #FFFFFF) -->
     <path
         android:fillColor="#FFFFFF"
-        android:strokeColor="#800000"
+        android:strokeColor="#DE3163"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
         android:pathData="M 18,45 L 86,21 L 58,37 Z" />
 
-    <!-- 3. Central Sculpted Wing Plane (Warm Rose-Champagne - primary.200 #EBB0AF) -->
+    <!-- 3. Central Sculpted Wing Plane (Warm Rose-Champagne - primary.200 #DE3163) -->
     <path
-        android:fillColor="#EBB0AF"
-        android:strokeColor="#800000"
+        android:fillColor="#DE3163"
+        android:strokeColor="#DE3163"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
         android:pathData="M 86,21 L 66,61 L 46,55 L 58,37 Z" />
 
-    <!-- 4. Right Stabilizer Facet (Luminous Rose-Maroon - primary.300 #D9807F) -->
+    <!-- 4. Right Stabilizer Facet (Luminous Rose-Maroon - primary.300 #F27A9C) -->
     <path
-        android:fillColor="#D9807F"
-        android:strokeColor="#800000"
+        android:fillColor="#F27A9C"
+        android:strokeColor="#DE3163"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"
         android:pathData="M 66,61 L 82,69 L 62,78 L 55,69 Z" />
 
-    <!-- 5. Deep Inner Origami Crease Shadow (Rich Maroon - primary.500 #9B1C1C) -->
+    <!-- 5. Deep Inner Origami Crease Shadow (Rich Maroon - primary.500 #B12450) -->
     <path
-        android:fillColor="#9B1C1C"
+        android:fillColor="#B12450"
         android:pathData="M 46,55 L 66,61 L 55,69 Z" />
 
-    <!-- 6. Lower Sweeping Tail Facet (Warm Porcelain - primary.50 #FDF1F0) -->
+    <!-- 6. Lower Sweeping Tail Facet (Warm Porcelain - primary.50 #FFF3F7) -->
     <path
-        android:fillColor="#FDF1F0"
-        android:strokeColor="#800000"
+        android:fillColor="#FFF3F7"
+        android:strokeColor="#DE3163"
         android:strokeWidth="0.4"
         android:strokeAlpha="0.28"
         android:strokeLineJoin="round"

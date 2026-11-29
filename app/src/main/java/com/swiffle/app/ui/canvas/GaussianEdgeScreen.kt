@@ -65,7 +65,7 @@ fun GaussianEdgeScreen(onBack: () -> Unit = {}) {
             value = angleDeg,
             onValueChange = { angleDeg = it },
             valueRange = 0f..90f,
-            colors = SliderDefaults.colors(thumbColor = Color(0xFFFC2828), activeTrackColor = Color(0xFFFC2828))
+            colors = SliderDefaults.colors(thumbColor = Color(0xFFDE3163), activeTrackColor = Color(0xFFDE3163))
         )
         
         Text("Line Thickness: ${strokeWidth} pixels", color = Color.LightGray)
@@ -73,7 +73,7 @@ fun GaussianEdgeScreen(onBack: () -> Unit = {}) {
             value = strokeWidth,
             onValueChange = { strokeWidth = it },
             valueRange = 0.5f..5f,
-            colors = SliderDefaults.colors(thumbColor = Color(0xFFFC2828), activeTrackColor = Color(0xFFFC2828))
+            colors = SliderDefaults.colors(thumbColor = Color(0xFFDE3163), activeTrackColor = Color(0xFFDE3163))
         )
         
         Row(verticalAlignment = Alignment.CenterVertically) {
