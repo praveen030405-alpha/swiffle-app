@@ -66,7 +66,8 @@ internal fun ChatPdfAction(message: SwiffleChatMessage, onSaved: (String) -> Uni
 
 internal fun writeChatPdf(markdown: String, output: OutputStream) {
     val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
-    PdfDocument().use { pdf ->
+    val pdf = PdfDocument()
+    try {
         var number = 0
         fun newPage(): PdfDocument.Page {
             val p = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, ++number).create())
@@ -136,5 +137,7 @@ internal fun writeChatPdf(markdown: String, output: OutputStream) {
         }
         pdf.finishPage(page)
         pdf.writeTo(output)
+    } finally {
+        pdf.close()
     }
 }
