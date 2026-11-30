@@ -97,7 +97,8 @@ data class SwiffleChatMessage(
     val isThinkingExpanded: Boolean = false,
     val attachedFileName: String? = null,
     val attachedPhotoUri: android.net.Uri? = null,
-    val isErrorNotice: Boolean = false
+    val isErrorNotice: Boolean = false,
+    val exportedPdfUri: String? = null
 )
 
 /**

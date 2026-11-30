@@ -146,7 +146,9 @@ fun SwiffleAiChatScreen(
     var isExtractingAttachment by remember { mutableStateOf(false) }
 
     fun persistCurrentConversation() {
-        val settled = messages.filter { !it.isStreaming && !it.isThinking && it.text.isNotBlank() }
+        val settled = messages.filter { it.text.isNotBlank() }.map {
+            it.copy(isStreaming = false, isThinking = false, activePhaseText = null)
+        }
         if (settled.isNotEmpty()) {
             savedSessions = saveChatSession(context, currentSessionId, settled)
         }
@@ -215,101 +217,32 @@ fun SwiffleAiChatScreen(
                     append(attachmentContext.trim())
                     append("\n\"\"\"\n\n")
                 }
-                if (messages.size > 2) {
-                    append("Prior Conversation History:\n")
-                    messages.takeLast(8).forEach { msg ->
-                        if (msg.id != assistantMsgId && msg.text.isNotBlank() && !msg.isErrorNotice) {
-                            append(if (msg.isUser) "User: " else "Assistant: ")
-                            append(msg.text.take(200))
-                            append("\n")
-                        }
-                    }
-                    append("\n")
+                val replyIndex = messages.indexOfFirst { it.id == assistantMsgId }
+                val earlierTurns = messages.take((replyIndex - 1).coerceAtLeast(0))
+                val history = ArrayDeque<String>()
+                var remaining = 16000
+                for (message in earlierTurns.asReversed()) {
+                    if (message.isErrorNotice || message.text.isBlank()) continue
+                    val role = if (message.isUser) "User" else "Assistant"
+                    val turn = "$role: ${message.text}"
+                    history.addFirst(turn.take(remaining))
+                    remaining -= turn.length + 1
+                    if (remaining <= 0) break
                 }
+                if (history.isNotEmpty()) append(history.joinToString("\n", "Prior conversation:\n"))
             }
 
             var accumulatedText = ""
             var accumulatedThinking = ""
-            var tokenCount = 0
+            var lastPaint = 0L
 
-            suspend fun revealBufferedResponse(finalText: String) {
-                val idxStart = messages.indexOfFirst { it.id == assistantMsgId }
-                if (idxStart == -1) return
-
-                val elapsedSec = messages[idxStart].thinkingDurationSec
-                    ?: ((System.currentTimeMillis() - thinkingStartMs) / 1000L).coerceAtLeast(1L).toInt()
-                val finalReasoning = formatStructuredReasoning(accumulatedThinking).ifBlank {
-                    messages[idxStart].thinkingText?.ifBlank { null }
-                }
-
-                if (finalText.isBlank()) {
-                    messages[idxStart] = messages[idxStart].copy(
-                        isThinking = false,
-                        isStreaming = false,
-                        activePhaseText = null,
-                        thinkingDurationSec = elapsedSec,
-                        thinkingText = finalReasoning,
-                        isErrorNotice = false,
-                        text = ""
-                    )
-                    pendingResponseMsgId = null
-                    pendingBufferedResponse = ""
-                    return
-                }
-
-                // Transition from background generation indicator into progressive display
-                messages[idxStart] = messages[idxStart].copy(
-                    isThinking = false,
-                    isStreaming = true,
-                    activePhaseText = null,
-                    thinkingDurationSec = elapsedSec,
-                    thinkingText = finalReasoning,
-                    isErrorNotice = false,
-                    text = ""
+            fun finishReply(finalText: String) {
+                val index = messages.indexOfFirst { it.id == assistantMsgId }
+                if (index < 0) return
+                messages[index] = messages[index].copy(
+                    text = finalText, isThinking = false, isStreaming = false, activePhaseText = null,
+                    thinkingDurationSec = ((System.currentTimeMillis() - thinkingStartMs) / 1000L).toInt()
                 )
-
-                val targetFrames = when {
-                    finalText.length <= 80 -> 6
-                    finalText.length <= 360 -> 18
-                    finalText.length <= 1200 -> 30
-                    else -> 42
-                }
-                val baseStep = (finalText.length / targetFrames).coerceAtLeast(10)
-                var cursor = 0
-
-                while (cursor < finalText.length) {
-                    var nextCursor = (cursor + baseStep).coerceAtMost(finalText.length)
-                    if (nextCursor < finalText.length) {
-                        val lookAheadLimit = (nextCursor + 18).coerceAtMost(finalText.length)
-                        var wordEnd = nextCursor
-                        while (wordEnd < lookAheadLimit && !finalText[wordEnd].isWhitespace()) {
-                            wordEnd++
-                        }
-                        if (wordEnd < lookAheadLimit) {
-                            nextCursor = wordEnd + 1
-                        }
-                    }
-                    cursor = nextCursor
-                    val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                    if (idx == -1) break
-                    messages[idx] = messages[idx].copy(text = finalText.substring(0, cursor))
-                    if (cursor < finalText.length) {
-                        delay(18L)
-                    }
-                }
-
-                val idxEnd = messages.indexOfFirst { it.id == assistantMsgId }
-                if (idxEnd != -1) {
-                    messages[idxEnd] = messages[idxEnd].copy(
-                        isStreaming = false,
-                        isThinking = false,
-                        activePhaseText = null,
-                        thinkingText = finalReasoning,
-                        thinkingDurationSec = elapsedSec,
-                        isErrorNotice = false,
-                        text = finalText
-                    )
-                }
                 pendingResponseMsgId = null
                 pendingBufferedResponse = ""
             }
@@ -323,7 +256,7 @@ fun SwiffleAiChatScreen(
                 val idx = messages.indexOfFirst { it.id == assistantMsgId }
                 if (idx != -1) {
                     if (accumulatedText.isNotBlank()) {
-                        revealBufferedResponse(accumulatedText)
+                        finishReply(accumulatedText)
                     } else {
                         messages[idx] = messages[idx].copy(
                             isThinking = false,
@@ -374,32 +307,21 @@ fun SwiffleAiChatScreen(
                     }
 
                     is SwiffleAiStreamEvent.Token -> {
-                        // Generate and buffer the response in the background until ~95%+ completion
-                        tokenCount++
                         accumulatedText += event.text
                         pendingBufferedResponse = accumulatedText
-                        val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                        if (idx != -1) {
-                            val phaseText = when {
-                                accumulatedText.length < 100 -> "Drafting your response in the background."
-                                accumulatedText.length < 360 -> "Structuring key points and details."
-                                accumulatedText.length < 850 -> "Refining response formatting and clarity."
-                                else -> "Finalizing response output before display."
-                            }
-                            messages[idx] = messages[idx].copy(
-                                isThinking = true,
-                                isStreaming = false,
-                                activePhaseText = phaseText,
-                                thinkingText = formatStructuredReasoning(accumulatedThinking).ifBlank {
-                                    messages[idx].thinkingText
-                                }
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (lastPaint == 0L || now - lastPaint >= 32L) {
+                            val index = messages.indexOfFirst { it.id == assistantMsgId }
+                            if (index >= 0) messages[index] = messages[index].copy(
+                                text = accumulatedText, isThinking = false, isStreaming = true, activePhaseText = null
                             )
+                            lastPaint = now
                         }
                     }
 
                     is SwiffleAiStreamEvent.Completed -> {
                         val finalText = accumulatedText.ifBlank { event.fullText }
-                        revealBufferedResponse(finalText)
+                        finishReply(finalText)
                         usageSnapshot = loadChatUsageSnapshot(context)
                         persistCurrentConversation()
                     }
@@ -408,7 +330,7 @@ fun SwiffleAiChatScreen(
                         val idx = messages.indexOfFirst { it.id == assistantMsgId }
                         if (idx != -1) {
                             if (accumulatedText.isNotBlank()) {
-                                revealBufferedResponse(accumulatedText)
+                                finishReply(accumulatedText)
                             } else {
                                 messages[idx] = messages[idx].copy(
                                     isThinking = false,
@@ -543,6 +465,7 @@ fun SwiffleAiChatScreen(
         autoScrollPinned = true
         messages[msgIdx] = messages[msgIdx].copy(
             text = "",
+            exportedPdfUri = null,
             thinkingText = null,
             activePhaseText = "Connecting to the Swiffle AI streaming service.",
             thinkingDurationSec = null,
@@ -787,26 +710,37 @@ fun SwiffleAiChatScreen(
                                 tokens = tokens
                             )
                         } else {
-                            ObsidianAssistantMessageBubble(
-                                message = msg,
-                                tokens = tokens,
-                                showInlineActions = (msg.id == lastCompletedAssistantId),
-                                onToggleThinking = {
-                                    val idx = messages.indexOfFirst { it.id == msg.id }
-                                    if (idx != -1) {
-                                        messages[idx] = messages[idx].copy(
-                                            isThinkingExpanded = !messages[idx].isThinkingExpanded
-                                        )
+                            androidx.compose.foundation.layout.Column {
+                                ObsidianAssistantMessageBubble(
+                                    message = msg,
+                                    tokens = tokens,
+                                    showInlineActions = (msg.id == lastCompletedAssistantId),
+                                    onToggleThinking = {
+                                        val idx = messages.indexOfFirst { it.id == msg.id }
+                                        if (idx != -1) {
+                                            messages[idx] = messages[idx].copy(
+                                                isThinkingExpanded = !messages[idx].isThinkingExpanded
+                                            )
+                                        }
+                                    },
+                                    onCopy = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Swiffle AI", msg.text))
+                                        Toast.makeText(context, "Copied to clipboard.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onReadAloud = { readAloud(msg.text) },
+                                    onRegenerate = { handleRegenerate(msg.id) }
+                                )
+                                if (!msg.isThinking && !msg.isStreaming && !msg.isErrorNotice && msg.text.isNotBlank()) {
+                                    ChatPdfAction(msg) { uri ->
+                                        val index = messages.indexOfFirst { it.id == msg.id && it.text == msg.text }
+                                        if (index >= 0) {
+                                            messages[index] = messages[index].copy(exportedPdfUri = uri)
+                                            persistCurrentConversation()
+                                        }
                                     }
-                                },
-                                onCopy = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Swiffle AI", msg.text))
-                                    Toast.makeText(context, "Copied to clipboard.", Toast.LENGTH_SHORT).show()
-                                },
-                                onReadAloud = { readAloud(msg.text) },
-                                onRegenerate = { handleRegenerate(msg.id) }
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -985,7 +919,7 @@ fun SwiffleAiChatScreen(
                             isStreaming = false,
                             isThinking = false,
                             activePhaseText = null,
-                            text = targetMsg.text.ifBlank { buffered }
+                            text = buffered.ifBlank { targetMsg.text }
                         )
                     }
                     pendingResponseMsgId = null
@@ -1202,6 +1136,7 @@ private fun loadStoredChatSessions(context: Context): List<StoredChatSession> {
                         id = mObj.optString("id").ifBlank { UUID.randomUUID().toString() },
                         isUser = mObj.optBoolean("isUser", false),
                         text = mObj.optString("text", ""),
+                        exportedPdfUri = mObj.optString("pdfUri").ifBlank { null },
                         thinkingText = mObj.optString("thinkingText", "").ifBlank { null },
                         thinkingDurationSec = if (mObj.has("thinkingDurationSec") && !mObj.isNull("thinkingDurationSec")) {
                             mObj.optInt("thinkingDurationSec")
@@ -1243,6 +1178,7 @@ private fun writeStoredChatSessions(context: Context, sessions: List<StoredChatS
             mObj.put("id", msg.id)
             mObj.put("isUser", msg.isUser)
             mObj.put("text", msg.text)
+            msg.exportedPdfUri?.let { mObj.put("pdfUri", it) }
             if (!msg.thinkingText.isNullOrBlank()) {
                 mObj.put("thinkingText", msg.thinkingText)
             }
