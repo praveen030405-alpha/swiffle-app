@@ -20,6 +20,26 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: python3 review_screens.py
+      - name: Evaluate rendered Android screens with Aalto Interface Metrics
+        if: always()
+        run: |
+          python3 -m venv --system-site-packages /tmp/visual-metrics
+          /tmp/visual-metrics/bin/pip -q install opencv-python-headless pydantic pillow
+          for file in metrics/m4/m4_contour_density.py metrics/interfaces.py common/constants.py; do
+            mkdir -p "aim/$(dirname "$file")"
+            curl -fsSL "https://raw.githubusercontent.com/aalto-ui/aim/aim2/backend/aim/$file" -o "aim/$file"
+          done
+          /tmp/visual-metrics/bin/python - <<'PYTHON'
+          from aim.metrics.m4.m4_contour_density import Metric
+          from pathlib import Path
+          from base64 import b64encode
+          from os import environ
+          with open(environ["GITHUB_STEP_SUMMARY"], "a") as report:
+              for path in sorted(Path("review").glob("*.png")):
+                  result = Metric.execute_metric(b64encode(path.read_bytes()).decode(), gui_type=1)[0]
+                  print(f"{path.stem} contour density {result:.2%}", file=report)
+                  print(path.stem, result)
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

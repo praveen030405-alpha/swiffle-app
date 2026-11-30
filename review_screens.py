@@ -64,7 +64,7 @@ capture("welcome")
 click("Get started")
 capture("sign-in")
 adb("shell", "am", "force-stop", pkg)
-xml = '<map><boolean name="hasCompletedOnboarding_v9_statemachine" value="true" /></map>'
+xml = '<map><boolean name="hasCompletedOnboarding_v9_statemachine" value="true" /><string name="app_theme_mode_v2_dark_void">system</string></map>'
 subprocess.run(["adb", "shell", "run-as "+pkg+" sh -c 'mkdir -p shared_prefs; cat >shared_prefs/OrigamiPrefs.xml'"], input=xml.encode(), check=True)
 launch()
 click("Open navigation drawer")
