@@ -649,151 +649,118 @@ private fun MainSettingsHub(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // WinUI 3 "Free Tier" Pill in Top-Right Corner
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = settingsAccent.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, settingsAccent.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 14.dp, end = 14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(settingsAccent)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Free Tier",
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = settingsAccent
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        // Centered Avatar with Gemini Multi-Color Aurora Border and floating pencil badge
-                        Box(
-                            modifier = Modifier.size(86.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                        // The Circular Avatar with Aurora halo
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .border(width = 2.dp, color = settingsAccent, shape = CircleShape)
-                                .padding(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .clickable {
-                                    if (isGoogleUser) {
-                                        showGoogleAuthTooltip = true
-                                    } else {
-                                        onAvatarClick()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!avatarUrl.isNullOrBlank()) {
-                                val avatarModel: Any = if (!avatarUrl.startsWith("http")) {
-                                    java.io.File(avatarUrl)
-                                } else {
-                                    avatarUrl
-                                }
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(avatarModel)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = "Avatar",
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                val initial = if (isGoogleUser) {
-                                    (userName.firstOrNull() ?: userEmail?.firstOrNull() ?: 'U').uppercase()
-                                } else {
-                                    (userName.firstOrNull() ?: 'G').uppercase()
-                                }
-                                Text(
-                                    text = initial,
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 28.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-
-                        // Floating Edit Pencil badge for guest users (positioned outside avatar clip)
-                        if (!isGoogleUser) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                shadowElevation = 3.dp,
-                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.surfaceContainerLow),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(26.dp)
-                                    .clickable(onClick = onAvatarClick)
+                                modifier = Modifier.size(56.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .border(width = 2.dp, color = settingsAccent, shape = CircleShape)
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .clickable {
+                                        if (isGoogleUser) {
+                                            showGoogleAuthTooltip = true
+                                        } else {
+                                            onAvatarClick()
+                                        }
+                                    },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "Edit Profile",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
+                                    if (!avatarUrl.isNullOrBlank()) {
+                                        val avatarModel: Any = if (!avatarUrl.startsWith("http")) {
+                                            java.io.File(avatarUrl)
+                                        } else {
+                                            avatarUrl
+                                        }
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(avatarModel)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = "Avatar",
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        val initial = if (isGoogleUser) {
+                                            (userName.firstOrNull() ?: userEmail?.firstOrNull() ?: 'U').uppercase()
+                                        } else {
+                                            (userName.firstOrNull() ?: 'G').uppercase()
+                                        }
+                                        Text(
+                                            text = initial,
+                                            fontFamily = GoogleSans,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 22.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+
+                                if (!isGoogleUser) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shadowElevation = 3.dp,
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surfaceContainerLow),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(26.dp)
+                                            .clickable(onClick = onAvatarClick)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit Profile",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
 
-                    // User Display Name in Google Sans 20sp Bold (No pencil icon)
-                    Text(
-                        text = userName,
-                        fontFamily = GoogleSans,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable {
-                            if (isGoogleUser) {
-                                showGoogleAuthTooltip = true
-                            } else {
-                                onNameClick()
+                                Text(
+                                    text = userName,
+                                    fontFamily = GoogleSans,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable {
+                                        if (isGoogleUser) {
+                                            showGoogleAuthTooltip = true
+                                        } else {
+                                            onNameClick()
+                                        }
+                                    }
+                                )
+
+                                Spacer(modifier = Modifier.height(2.dp))
+
+                                Text(
+                                    text = userEmail ?: "Local workspace",
+                                    fontFamily = GoogleSans,
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
                             }
                         }
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // Email Subtitle in Muted Typography
-                    Text(
-                        text = userEmail ?: "Local Workspace (Guest)",
-                        fontFamily = GoogleSans,
-                        fontSize = 13.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
 
                     // Expressive Tooltip for Google account users
                     AnimatedVisibility(
@@ -855,7 +822,7 @@ private fun MainSettingsHub(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Upgrade to Plus",
+                                text = "Plans and billing",
                                 fontFamily = GoogleSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp,
