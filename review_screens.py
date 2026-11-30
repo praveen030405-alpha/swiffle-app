@@ -81,3 +81,6 @@ time.sleep(3)
 focus = adb("shell","dumpsys","activity","activities").decode()
 assert any("PdfViewerActivity" in line for line in focus.splitlines() if "ResumedActivity" in line or "topResumedActivity" in line)
 capture("reopened-pdf")
+files = adb("shell","find","/sdcard/Download","-name","*.pdf").decode().splitlines()
+assert files, "Missing downloaded PDF"
+adb("pull",files[0],"review/export.pdf")
