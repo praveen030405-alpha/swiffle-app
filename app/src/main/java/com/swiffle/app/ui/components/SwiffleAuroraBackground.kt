@@ -29,6 +29,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // ── Core #300B17 Maroon & Dark Void Palette Constants ────────────────────────
+val SplashCerise = Color(0xFFDE3163)
 val MaroonClothPrimary       = Color(0xFF300B17) // Primary Splash Cloth (#300B17)
 val MaroonClothElevated      = Color(0xFF4F1205)
 val MaroonClothRecessed      = Color(0xFF330902)
@@ -40,24 +41,15 @@ val MaroonIvoryText          = Color(0xFFFFF8F6) // Crisp warm silk-ivory text
 val MaroonBlushSecondary     = Color(0xFFFAC0D1) // Secondary warm blush text
 val MaroonAccentRose         = Color(0xFFF27A9C) // Accent rose highlights
 
-/**
- * Plain #300B17 Maroon Woven Cloth Texture Background with Ultra-Fluid
- * Atmospheric Dissolve into a Deep Dark Black Void (`#000000`).
- *
- * - `darkVoidProgress = 0f`: Full tactile #300B17 woven maroon cloth on the Splash Screen.
- * - As `darkVoidProgress` smoothly advances toward `1f` (across Get Started, Sign Up,
- *   Onboarding Tour, and Homepage), a radial obsidian-black twilight vignette and
- *   silk-black veil imperceptibly melt the #300B17 cloth into a Deep Dark Black Void (#000000).
- */
 val CachedMaroonClothShaderBrush: ShaderBrush by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
     val tileSize = 96
     val pixels = IntArray(tileSize * tileSize)
     val twoPi = (Math.PI * 2.0).toFloat()
 
-    // Exact #300B17 base RGB: R = 68 (0x44), G = 14 (0x0E), B = 3 (0x03)
-    val baseR = 68
-    val baseG = 14
-    val baseB = 3
+    val base = SplashCerise.toArgb()
+    val baseR = android.graphics.Color.red(base)
+    val baseG = android.graphics.Color.green(base)
+    val baseB = android.graphics.Color.blue(base)
 
     for (y in 0 until tileSize) {
         val weftPhase = (y.toFloat() / tileSize.toFloat()) * twoPi
@@ -87,9 +79,9 @@ val CachedMaroonClothShaderBrush: ShaderBrush by lazy(LazyThreadSafetyMode.SYNCH
             val delta = (if (isWarpOver) warpSlub else weftSlub) +
                 threadCrown + intersectionShadow + fiberGrain
 
-            val r = (baseR + delta * 1.35f).toInt().coerceIn(32, 102)
-            val g = (baseG + delta * 0.42f).toInt().coerceIn(4, 30)
-            val b = (baseB + delta * 0.22f).toInt().coerceIn(0, 14)
+            val r = (baseR + delta * 1.35f).toInt().coerceIn(0, 255)
+            val g = (baseG + delta * 0.42f).toInt().coerceIn(0, 255)
+            val b = (baseB + delta * 0.22f).toInt().coerceIn(0, 255)
 
             pixels[y * tileSize + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
@@ -152,7 +144,7 @@ fun SwiffleAuroraBackground(
             drawRect(
                 color = androidx.compose.ui.graphics.lerp(
                     Color(0xFF000000),
-                    MaroonClothPrimary,
+                    SplashCerise,
                     clothRetention
                 )
             )
@@ -161,11 +153,11 @@ fun SwiffleAuroraBackground(
                 // 1. Tactile #300B17 Woven Cloth Layer fading smoothly into the #000000 Void
                 drawRect(
                     brush = clothShaderBrush,
-                    alpha = clothRetention
+                    alpha = clothRetention * sin(p * Math.PI.toFloat()).coerceAtLeast(0f)
                 )
 
                 // 2. Drifting Aurora Ribbon A (Warm Crimson-Rose #8C2310 Borealis Wave)
-                val auroraWaveIntensity = (sin(p * Math.PI.toFloat()) * 0.85f + (1f - p) * 0.35f).coerceIn(0f, 1f)
+                val auroraWaveIntensity = (sin(p * Math.PI.toFloat()) * 0.65f).coerceIn(0f, 1f)
                 val ribbon1Center = Offset(
                     x = size.width * (0.30f + 0.36f * p + 0.10f * sin(auroraPhase)),
                     y = size.height * (0.28f + 0.24f * p + 0.08f * cos(auroraPhase))
@@ -173,8 +165,8 @@ fun SwiffleAuroraBackground(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF8C2310).copy(alpha = 0.46f * auroraWaveIntensity),
-                            Color(0xFF541105).copy(alpha = 0.28f * auroraWaveIntensity),
+                            Color(0xFFEF608A).copy(alpha = 0.46f * auroraWaveIntensity),
+                            Color(0xFF8D1D40).copy(alpha = 0.28f * auroraWaveIntensity),
                             Color.Transparent
                         ),
                         center = ribbon1Center,
@@ -190,8 +182,8 @@ fun SwiffleAuroraBackground(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF75190A).copy(alpha = 0.40f * auroraWaveIntensity),
-                            Color(0xFF3B0B02).copy(alpha = 0.22f * auroraWaveIntensity),
+                            Color(0xFFA52249).copy(alpha = 0.40f * auroraWaveIntensity),
+                            Color(0xFF56102A).copy(alpha = 0.22f * auroraWaveIntensity),
                             Color.Transparent
                         ),
                         center = ribbon2Center,
@@ -212,7 +204,7 @@ fun SwiffleAuroraBackground(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color(0xFF000000).copy(alpha = voidPlumeAlpha),
-                                Color(0xFF090100).copy(alpha = voidPlumeAlpha * 0.60f),
+                                Color(0xFF060205).copy(alpha = voidPlumeAlpha * 0.60f),
                                 Color.Transparent
                             ),
                             center = voidPlumeCenter,

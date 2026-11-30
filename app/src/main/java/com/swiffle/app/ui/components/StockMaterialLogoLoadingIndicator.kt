@@ -335,7 +335,7 @@ fun PdfOpeningPill(
         getDocumentOpeningTitle(documentTitle, documentUri)
     }
 
-    DocumentTransitionPill(titleText, null, isDark, modifier, 850)
+    DocumentTransitionPill(titleText, isDark, modifier, 850)
 }
 
 @Composable
@@ -363,13 +363,12 @@ fun PdfClosingPill(
         getDocumentClosingTitle(documentTitle, documentUri)
     }
 
-    DocumentTransitionPill(titleText, "Saving reading progress", isDark, modifier, 700)
+    DocumentTransitionPill(titleText, isDark, modifier, 700)
 }
 
 @Composable
 private fun DocumentTransitionPill(
     titleText: String,
-    subtitle: String?,
     isDark: Boolean,
     modifier: Modifier,
     pulseDuration: Int
@@ -413,31 +412,18 @@ private fun DocumentTransitionPill(
 
                 Spacer(modifier = Modifier.width(14.dp))
 
-                Column(
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = titleText,
-                        color = foreground,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = ClaudeSerif,
-                        letterSpacing = (-0.2).sp,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = pulseAlpha.value
-                        }
-                    )
-                    if (subtitle != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subtitle,
-                            color = foreground.copy(alpha = 0.72f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = ClaudeSans
-                        )
+                Text(
+                    text = titleText,
+                    color = foreground,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = ClaudeSerif,
+                    letterSpacing = (-0.2).sp,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = pulseAlpha.value
                     }
-                }
+                )
+
             }
         }
     }

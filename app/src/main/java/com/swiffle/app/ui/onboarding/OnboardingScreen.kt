@@ -482,38 +482,6 @@ private fun GlassWhiteSecondaryPillButton(
 
     val pillShape = RoundedCornerShape(999.dp)
 
-    val glassFillBrush = remember(isPressed) {
-        Brush.linearGradient(
-            colors = if (isPressed) {
-                listOf(
-                    Color.White.copy(alpha = 0.20f),
-                    Color(0xFFFFF5F2).copy(alpha = 0.12f),
-                    Color.White.copy(alpha = 0.08f)
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.12f),
-                    Color(0xFFFFF5F2).copy(alpha = 0.08f),
-                    Color.White.copy(alpha = 0.05f)
-                )
-            },
-            start = Offset(0f, 0f),
-            end = Offset(700f, 200f)
-        )
-    }
-
-    val glassBorderBrush = remember {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.36f),
-                Color(0xFFFCE0E8).copy(alpha = 0.18f),
-                Color.White.copy(alpha = 0.10f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(700f, 200f)
-        )
-    }
-
     Box(
         modifier = modifier
             .height(50.dp)
@@ -523,8 +491,8 @@ private fun GlassWhiteSecondaryPillButton(
                 alpha = if (enabled) 1f else 0.50f
             }
             .clip(pillShape)
-            .background(glassFillBrush)
-            .border(width = 1.dp, brush = glassBorderBrush, shape = pillShape)
+            .background(if (isPressed) Color(0xFF292930) else Color(0xFF19191E))
+            .border(1.dp, Color(0xFF74747F), pillShape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -532,21 +500,6 @@ private fun GlassWhiteSecondaryPillButton(
                 onClick = onClick
             )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.06f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -794,8 +747,8 @@ private fun AuthSanctuaryGateway(
         // 3. Bottom Mild-White Glassmorphic Action Stack
         Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .widthIn(max = 540.dp)
+                .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
@@ -1071,7 +1024,7 @@ private fun AuthStudioCredentialScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // 3. Obsidian Dark-Void Hairline Glass Card Surface
-            val cardShape = RoundedCornerShape(26.dp)
+            val cardShape = RoundedCornerShape(20.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2262,7 +2215,7 @@ private fun EditorialShowcaseStage(
     verticalParallaxPx: Float,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -2777,8 +2730,8 @@ private fun WorkspaceLoadingAndAllSetScreen(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .widthIn(max = 540.dp)
+                .fillMaxWidth()
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -2877,8 +2830,8 @@ private fun WorkspaceLoadingAndAllSetScreen(
             ),
             exit = fadeOut(tween(150)),
             modifier = Modifier
-                .fillMaxWidth()
                 .widthIn(max = 540.dp)
+                .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
         ) {
@@ -2968,13 +2921,13 @@ private fun M3MaroonLabeledTextField(
                 focusedContainerColor = Color.Black.copy(alpha = 0.50f),
                 unfocusedContainerColor = Color.Black.copy(alpha = 0.36f),
                 errorContainerColor = Color.Black.copy(alpha = 0.50f),
-                focusedBorderColor = Color.White.copy(alpha = 0.55f),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                focusedBorderColor = Color(0xFFF78BAB),
+                unfocusedBorderColor = Color(0xFF74747F),
                 errorBorderColor = Color(0xFFFF6B6B),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
                 errorTextColor = Color.White,
-                cursorColor = Color.White,
+                cursorColor = Color(0xFFF78BAB),
                 errorCursorColor = Color(0xFFFF6B6B)
             ),
             modifier = Modifier.fillMaxWidth()

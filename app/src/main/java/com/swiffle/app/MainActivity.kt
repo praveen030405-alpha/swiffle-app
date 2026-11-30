@@ -29,14 +29,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import com.swiffle.app.theme.OrigamiPDFTheme
-import com.swiffle.app.ui.components.MaroonClothPrimary
+import com.swiffle.app.ui.components.SplashCerise
 import com.swiffle.app.ui.components.SwiffleAuroraBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * High-Precision Multi-Stage State Machine for the Splash-to-App Transition:
- * 1. `MAROON_SPLASH_HOLD`: Renders only the #300B17 Maroon Splash Screen on Frame 0
+ * 1. `MAROON_SPLASH_HOLD`: Renders only the #DE3163 cerise Splash Screen on Frame 0
  *    for instant startup with zero black flash.
  * 2. `INITIALIZE_BLACK_VOID_UNDERLAY`: Initializes the #000000 Black Void background
  *    and pre-composes the target App screen (Onboarding or Home) underneath the opaque
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
       LaunchedEffect(Unit) {
           com.swiffle.app.ui.splash.SplashScreenController.resetForNewLaunch()
           if (!isDirectViewIntent) {
-              // Stage 0: Hold pure #300B17 Maroon Splash Screen (zero background composition overhead)
+              // Stage 0: Hold pure #DE3163 cerise Splash Screen (zero background composition overhead)
               delay(550)
 
               // Stage 1: Initialize the #000000 Black Void underlay and pre-compose the target App
@@ -162,22 +162,9 @@ class MainActivity : ComponentActivity() {
 
               // Stage 2: Execute controlled multi-stage Aurora background fade-to-black
               splashPhase = SplashTransitionPhase.CONTROLLED_FADE_TO_BLACK
-              // Sub-stage 2A: Organic Crimson-Rose & Obsidian Aurora wave (0.0 -> 0.58)
               darkVoidAnim.animateTo(
-                  targetValue = 0.58f,
-                  animationSpec = tween(
-                      durationMillis = 720,
-                      easing = CubicBezierEasing(0.32f, 0.0f, 0.25f, 1.0f)
-                  )
-              )
-              // Sub-stage 2B: Complete controlled fade into pure #000000 Black Void (0.58 -> 1.0)
-              // ensuring the Black Void background is 100% established before Splash dismisses
-              darkVoidAnim.animateTo(
-                  targetValue = 1.0f,
-                  animationSpec = tween(
-                      durationMillis = 560,
-                      easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                  )
+                  targetValue = 1f,
+                  animationSpec = tween(1080, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
               )
 
               // Immediately clear heavy Lottie animations and Camera resources upon completion of fade-to-black
@@ -207,12 +194,12 @@ class MainActivity : ComponentActivity() {
           val isSplashOverlayVisible =
               splashPhase.step < SplashTransitionPhase.DISMISS_SPLASH_OVERLAY.step
 
-          // Root surface starts at #300B17 Maroon on Frame 0, then locks to #000000 Black Void
+          // Root surface starts at #DE3163 cerise on Frame 0, then locks to #000000 Black Void
           // as soon as the underlay is initialized behind the opaque Splash overlay
           val rootSurfaceColor = if (isBlackVoidUnderlayInitialized) {
               Color(0xFF000000)
           } else {
-              lerp(MaroonClothPrimary, Color(0xFF000000), animatedDarkVoidProgress)
+              lerp(SplashCerise, Color(0xFF000000), animatedDarkVoidProgress)
           }
 
           val appLayerRevealAlpha by animateFloatAsState(
