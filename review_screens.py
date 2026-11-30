@@ -32,7 +32,7 @@ def wait_for(label, tap=False):
             continue
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
         for target in ("Close app", "Allow", "While using the app", "Got it", label):
-            matches = [n for n in nodes if target in (n.get("text"), n.get("content-desc"))]
+            matches = [n for n in nodes if target.casefold() in ((n.get("text") or "").casefold(), (n.get("content-desc") or "").casefold())]
             if not matches:
                 continue
             if tap or target != label:
@@ -58,18 +58,26 @@ adb("shell","input","keyevent","82")
 adb("shell","wm","dismiss-keyguard")
 adb("install", "-g", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("shell", "cmd", "uimode", "night", "yes")
-launch()
-wait_for("Get started")
-capture("welcome")
-click("Get started")
-capture("sign-in")
-adb("shell", "am", "force-stop", pkg)
-xml = '<map><boolean name="hasCompletedOnboarding_v9_statemachine" value="true" /><string name="app_theme_mode_v2_dark_void">system</string></map>'
-subprocess.run(["adb", "shell", "run-as "+pkg+" sh -c 'mkdir -p shared_prefs; cat >shared_prefs/OrigamiPrefs.xml'"], input=xml.encode(), check=True)
-launch()
-click("Open navigation drawer")
-click("Settings")
-capture("settings-dark")
-adb("shell", "cmd", "uimode", "night", "no")
+import json
+root = ET.Element("map")
+ET.SubElement(root, "boolean", name="hasCompletedOnboarding_v9_statemachine", value="true")
+ET.SubElement(root, "string", name="swiffle_ai_chat_history_v1").text = json.dumps([dict(id="test", title="Revision sheet", updatedAtMs=1, messages=[
+    dict(id="user", isUser=True, text="Revision sheet"), dict(id="assistant", isUser=False, text="# Cash flow\n\n| Activity | Example |\n| --- | --- |\n| Operating | Cash receipts |")
+])])
+subprocess.run(["adb","shell","run-as "+pkg+" sh -c 'mkdir -p shared_prefs; cat >shared_prefs/OrigamiPrefs.xml'"],input=ET.tostring(root),check=True)
+def open_chat():
+    launch()
+    for label in ["Open navigation drawer","Swiffle AI Chat","Chat options","Chat History","Revision sheet"]:
+        click(label)
+
+open_chat()
+click("Export as PDF")
+click("Save")
+wait_for("Open PDF")
+adb("shell","am","force-stop",pkg)
+open_chat()
+click("Open PDF")
 time.sleep(3)
-capture("settings-light")
+focus = adb("shell","dumpsys","activity","activities").decode()
+assert any("PdfViewerActivity" in line for line in focus.splitlines() if "ResumedActivity" in line or "topResumedActivity" in line)
+capture("reopened-pdf")
