@@ -20,13 +20,10 @@ class SelectionController {
     var activePageModel: PageTextModel? = null
         private set
 
-    val activeBands: List<HighlightBand>
-        get() {
-            val model = activePageModel ?: return emptyList()
-            val start = startEndpoint ?: return emptyList()
-            val end = endEndpoint ?: return emptyList()
-            return model.getHighlightBands(start, end)
-        }
+    // Reuse the same geometry for live drawing and saving; never rebuild it
+    // on each canvas frame while the user scrolls or zooms.
+    var activeBands: List<HighlightBand> = emptyList()
+        private set
 
     private val _currentSelection = mutableStateOf<TextSelection?>(null)
     var currentSelection: TextSelection?
@@ -35,6 +32,7 @@ class SelectionController {
             _currentSelection.value = value
             if (value == null) {
                 activePageModel = null
+                activeBands = emptyList()
                 startEndpoint = null
                 endEndpoint = null
                 draggingHandle = null
@@ -134,6 +132,7 @@ class SelectionController {
         startEndpoint = s
         endEndpoint = e
 
+        activeBands = pageModel.getHighlightBands(s, e)
         val text = pageModel.getSelectedText(s, e)
         val rects = pageModel.getSelectedRects(s, e)
         val startCharIdx = pageModel.getCharIndex(s)
@@ -157,6 +156,7 @@ class SelectionController {
         startEndpoint = minOf(s, e)
         endEndpoint = maxOf(s, e)
         activePageModel = pageModel
+        activeBands = pageModel.getHighlightBands(s, e)
         currentSelection = selection
     }
 
