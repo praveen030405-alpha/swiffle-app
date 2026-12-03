@@ -19,6 +19,16 @@ object NativeEngine {
         }
     }
 
+    fun openPdfIfAvailable(path: String): Long {
+        if (!load()) return 0L
+        return try {
+            openPdf(path)
+        } catch (e: UnsatisfiedLinkError) {
+            android.util.Log.w("NativeEngine", "Native PDF entry point unavailable", e)
+            0L
+        }
+    }
+
     external fun initEngine(platform: String): String
     external fun openPdf(path: String): Long
     external fun closePdf(ptr: Long)

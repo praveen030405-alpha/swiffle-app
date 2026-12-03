@@ -2058,7 +2058,7 @@ fun PdfCanvasScreen(
 
             try {
 
-                com.swiffle.app.NativeEngine.load()
+                if (!com.swiffle.app.NativeEngine.load()) return@launch
 
                 val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
 
@@ -2126,7 +2126,7 @@ fun PdfCanvasScreen(
 
                     android.util.Log.d("PdfCanvas", "Opening NativeEngine PDF at: $path")
 
-                    val ptr = com.swiffle.app.NativeEngine.openPdf(path)
+                    val ptr = com.swiffle.app.NativeEngine.openPdfIfAvailable(path)
 
                     android.util.Log.d("PdfCanvas", "NativeEngine ptr obtained: $ptr")
 
@@ -4479,7 +4479,7 @@ fun PdfCanvasScreen(
                                         val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
                                         val cachedFile = java.io.File(context.cacheDir, cacheDocName)
                                         if (cachedFile.exists() && cachedFile.length() > 0) {
-                                            activePtr = com.swiffle.app.NativeEngine.openPdf(cachedFile.absolutePath)
+                                            activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
                                             if (activePtr != 0L) {
                                                 pdfNativePtr = activePtr
                                             }
@@ -4597,7 +4597,7 @@ fun PdfCanvasScreen(
                                         val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
                                         val cachedFile = java.io.File(context.cacheDir, cacheDocName)
                                         if (cachedFile.exists() && cachedFile.length() > 0) {
-                                            activePtr = com.swiffle.app.NativeEngine.openPdf(cachedFile.absolutePath)
+                                            activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
                                             if (activePtr != 0L) {
                                                 pdfNativePtr = activePtr
                                             }
@@ -4715,7 +4715,7 @@ fun PdfCanvasScreen(
                                             val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
                                             val cachedFile = java.io.File(context.cacheDir, cacheDocName)
                                             if (cachedFile.exists() && cachedFile.length() > 0) {
-                                                activePtr = com.swiffle.app.NativeEngine.openPdf(cachedFile.absolutePath)
+                                                activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
                                                 if (activePtr != 0L) {
                                                     pdfNativePtr = activePtr
                                                     PageGeometryCache.clear()
@@ -4860,7 +4860,7 @@ fun PdfCanvasScreen(
 
                                     if (cachedFile.exists() && cachedFile.length() > 0) {
 
-                                        activePtr = com.swiffle.app.NativeEngine.openPdf(cachedFile.absolutePath)
+                                        activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
 
                                         if (activePtr != 0L) {
 
