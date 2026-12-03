@@ -97,3 +97,15 @@ internal fun pdfAnswerBlocks(source: String, finished: Boolean): List<String> {
     if (finished) commit()
     return blocks
 }
+
+
+private val plainAnswerLead = Regex(
+    "^(?:Yes|No)(?=$|[,!;]|\\.(?!\\s*(?:[a-z]|[0-9])))"
+)
+private val plainAnswerLabel = Regex("^(?:Answer|Result|Conclusion)(?=:)")
+
+/** Emphasize what the answer actually says, never infer or synthesize a verdict. */
+internal fun emphasizePdfAnswerLead(markdown: String): String {
+    val match = plainAnswerLead.find(markdown) ?: plainAnswerLabel.find(markdown) ?: return markdown
+    return "**${match.value}**" + markdown.substring(match.range.last + 1)
+}

@@ -147,6 +147,16 @@ class PdfSelectionAskTest {
     }
 
     @Test
+    fun answerLeadIsBoldWithoutInventingAVerdictOrBreakingNumbering() {
+        assertEquals("**Yes**, if the condition is met.", emphasizePdfAnswerLead("Yes, if the condition is met."))
+        assertEquals("**No**. The excerpt says otherwise.", emphasizePdfAnswerLead("No. The excerpt says otherwise."))
+        assertEquals("**Result**: ₹2,000", emphasizePdfAnswerLead("Result: ₹2,000"))
+        assertEquals("No. 4 is a heading.", emphasizePdfAnswerLead("No. 4 is a heading."))
+        assertEquals("It depends on the period.", emphasizePdfAnswerLead("It depends on the period."))
+        assertEquals("**Yes**, and here is why.", emphasizePdfAnswerLead("**Yes**, and here is why."))
+    }
+
+    @Test
     fun missingProviderNeverProducesAPlaceholderAnswer() = runTest {
         val states = mutableListOf<PdfSelectionAnswerState>()
         collectPdfSelectionAnswer(flowOf(

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -74,9 +75,12 @@ internal fun LiveMarkdownText(
         fontSize = fontSize, fontFamily = fontFamily, fontWeight = fontWeight,
         fontStyle = fontStyle, lineHeight = lineHeight, textAlign = textAlign,
         style = style,
-        onTextLayout = if (lineRevealDelay == null) null else { layout ->
-            measuredLines = List(layout.lineCount) { i ->
-                layout.getLineStart(i) until layout.getLineEnd(i)
+        onTextLayout = { layout: TextLayoutResult ->
+            if (lineRevealDelay != null) {
+                val lines = List(layout.lineCount) { i ->
+                    layout.getLineStart(i) until layout.getLineEnd(i)
+                }
+                if (measuredLines != lines) measuredLines = lines
             }
         }
     )

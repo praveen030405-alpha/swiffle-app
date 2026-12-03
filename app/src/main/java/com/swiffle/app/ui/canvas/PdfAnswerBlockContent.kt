@@ -28,7 +28,8 @@ internal fun PdfAnswerBlockContent(
             key(index, block) {
                 // The value is fixed when this unit first appears. Later tokens cannot refade it.
                 val lineDelay = remember { if (index >= firstNew) (index - firstNew) * 26 else null }
-                RichMarkdownBody(block, isDark, textPrimary, accent = accent, lineRevealDelay = lineDelay)
+                val styledBlock = remember(block, index) { if (index == 0) emphasizePdfAnswerLead(block) else block }
+                RichMarkdownBody(styledBlock, isDark, textPrimary, accent = accent, lineRevealDelay = lineDelay)
             }
         }
     }
