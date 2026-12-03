@@ -151,6 +151,15 @@ fun ImageToPdfScreen(
     val isDark  = com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
     val tokens  = rememberHomeTokens(isDark = isDark)
 
+    val draftStatus by vm.scanDraftStatus.collectAsState()
+    LaunchedEffect(vm, context) { vm.initializeScanDraft(context) }
+    LaunchedEffect(draftStatus.message) {
+        draftStatus.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            vm.dismissScanDraftMessage()
+        }
+    }
+
     // Screen navigation state
     var currentScreen by remember { mutableStateOf(HubScreen.TOOLS_HUB) }
 
