@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.print.PrintManager
 import android.app.Activity
 import android.widget.Toast
@@ -25,6 +24,9 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -90,16 +92,11 @@ import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
 import com.swiffle.app.ui.components.StockMaterialLogoShimmer
 import com.swiffle.app.ui.components.SwiffleAnim
 import com.swiffle.app.ui.components.SwiffleLottieOneShot
-import com.swiffle.app.ui.components.WinUiToggleSwitch
 import com.swiffle.app.ui.home.HomeThemeTokens
 import com.swiffle.app.ui.home.rememberHomeTokens
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
-import com.swiffle.app.ui.components.swiffleLiquidGlass
-import com.swiffle.app.ui.components.swifflePopupBackdrop
-import com.swiffle.app.theme.LocalSwiffleColors
-import com.swiffle.app.theme.Maroon700
 
 // ── Windows 11 Fluent Motion & Physics Constants ──────────────────────────────
 private const val FluentFasterDuration = 83
@@ -111,7 +108,6 @@ private val FluentAccelerate = CubicBezierEasing(1.0f, 0.0f, 1.0f, 1.0f)
 // ── Windows 11 Fluent Colors & Brand Tints ────────────────────────────────────
 private val FluentPptOrange    = Color(0xFFD83B01) // Microsoft PowerPoint
 private val FluentExcelGreen   = Color(0xFF107C41) // Microsoft Excel / ID Card
-private val FluentPdfRed       = Color(0xFFD13438) // PDF File / Red Accent
 private val FluentCompressAmber= Color(0xFFCA5010) // Compression
 
 // ── Active Navigation Screen inside Convert & Scan Hub ────────────────────────
@@ -122,7 +118,8 @@ private enum class HubScreen {
     SMART_SCAN_DOCS,
     SMART_SCAN_ID_CARD,
     EXCEL_STUDIO,
-    PDF_TO_MARKDOWN
+    PDF_TO_MARKDOWN,
+    EXCEL_TO_MARKDOWN
 }
 
 data class ToolItem(
@@ -153,15 +150,12 @@ fun ImageToPdfScreen(
     val coroutineScope = rememberCoroutineScope()
     val isDark  = com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
     val tokens  = rememberHomeTokens(isDark = isDark)
-    val supportsBlur = remember { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
 
     // Screen navigation state
     var currentScreen by remember { mutableStateOf(HubScreen.TOOLS_HUB) }
 
     // ── Unified Swiffle Obsidian / Light Ivory Surface Tokens ────────────────
-    val micaBackdrop   = if (isDark) Color(0xFF000000) else tokens.bgVoid
     val cardLayerFill  = tokens.cardTop
-    val cardNestedFill = tokens.cardBottom
     val specularStroke = tokens.borderSubtle
     val textPrimary    = tokens.textPrimary
     val textSecondary  = tokens.textSecondary
@@ -275,7 +269,7 @@ fun ImageToPdfScreen(
     BackHandler(enabled = true) {
         when (currentScreen) {
             HubScreen.REVIEW_CONVERT -> currentScreen = HubScreen.IMAGE_TO_PDF
-            HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.PDF_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
+            HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.PDF_TO_MARKDOWN, HubScreen.EXCEL_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
             HubScreen.SMART_SCAN_DOCS, HubScreen.SMART_SCAN_ID_CARD -> {
                 currentScreen = if (vm.images.value.isNotEmpty()) {
                     HubScreen.REVIEW_CONVERT
@@ -309,7 +303,7 @@ fun ImageToPdfScreen(
                 )
             } else if (
                 (initialState == HubScreen.REVIEW_CONVERT && (targetState == HubScreen.IMAGE_TO_PDF || targetState == HubScreen.TOOLS_HUB)) ||
-                ((initialState == HubScreen.IMAGE_TO_PDF || initialState == HubScreen.EXCEL_STUDIO || initialState == HubScreen.PDF_TO_MARKDOWN) && targetState == HubScreen.TOOLS_HUB)
+                ((initialState == HubScreen.IMAGE_TO_PDF || initialState == HubScreen.EXCEL_STUDIO || initialState == HubScreen.PDF_TO_MARKDOWN || initialState == HubScreen.EXCEL_TO_MARKDOWN) && targetState == HubScreen.TOOLS_HUB)
             ) {
                 // Horizontal Pop (Backward Return)
                 com.swiffle.app.theme.SwiffleMotion.horizontalBackward()
@@ -328,6 +322,7 @@ fun ImageToPdfScreen(
                     onNavigateToImageToPdf = { currentScreen = HubScreen.IMAGE_TO_PDF },
                     onNavigateToExcel = { currentScreen = HubScreen.EXCEL_STUDIO },
                     onNavigateToPdfToMarkdown = { currentScreen = HubScreen.PDF_TO_MARKDOWN },
+                    onNavigateToExcelToMarkdown = { currentScreen = HubScreen.EXCEL_TO_MARKDOWN },
                     onStartSmartScan = {
                         scannerSourceScreen = HubScreen.TOOLS_HUB
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -375,15 +370,7 @@ fun ImageToPdfScreen(
                     onNavigateToReview = {
                         currentScreen = HubScreen.REVIEW_CONVERT
                     },
-                    vm = vm,
-                    micaBackdrop = micaBackdrop,
-                    cardLayerFill = cardLayerFill,
-                    cardNestedFill = cardNestedFill,
-                    specularStroke = specularStroke,
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    textTertiary = textTertiary,
-                    isDark = isDark
+                    vm = vm
                 )
             }
 
@@ -402,16 +389,7 @@ fun ImageToPdfScreen(
                     onFinishedConversion = {
                         currentScreen = HubScreen.IMAGE_TO_PDF
                     },
-                    vm = vm,
-                    micaBackdrop = micaBackdrop,
-                    cardLayerFill = cardLayerFill,
-                    cardNestedFill = cardNestedFill,
-                    specularStroke = specularStroke,
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    textTertiary = textTertiary,
-                    isDark = isDark,
-                    supportsBlur = supportsBlur
+                    vm = vm
                 )
             }
 
@@ -443,6 +421,10 @@ fun ImageToPdfScreen(
                 ImageToExcelScreen(
                     onBack = { currentScreen = HubScreen.TOOLS_HUB }
                 )
+            }
+
+            HubScreen.EXCEL_TO_MARKDOWN -> {
+                ExcelToMarkdownScreen(onBack = { currentScreen = HubScreen.TOOLS_HUB })
             }
 
             HubScreen.PDF_TO_MARKDOWN -> {
@@ -728,633 +710,6 @@ fun ImageToPdfScreen(
     }
 }
 
-// ── Swiffle Obsidian Dark Void & Liquid Glass Tools Hub ───────────────────────
-
-@Composable
-private fun FluentToolsHubContent(
-    onBack: () -> Unit,
-    onNavigateToImageToPdf: () -> Unit,
-    onNavigateToExcel: () -> Unit = {},
-    onNavigateToPdfToMarkdown: () -> Unit = {},
-    onStartSmartScan: () -> Unit,
-    onStartIdCardScan: () -> Unit,
-    onPickSinglePdf: () -> Unit,
-    onPickMultiPdf: () -> Unit,
-    onPickPdfForJpg: () -> Unit,
-    onPickPdfToImport: () -> Unit,
-    onPickPdfToPrint: () -> Unit,
-    onPickOfficeFile: () -> Unit,
-    tokens: HomeThemeTokens,
-    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    context: Context
-) {
-    // Harmonized Obsidian / Light Ivory Accent Palette matching Homepage ObsidianToolsCarouselSection
-    val pdfRoseTint   = if (tokens.isDark) Color(0xFFF07178) else Color(0xFFD13438)
-    val excelMintTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
-    val wordBlueTint  = if (tokens.isDark) Color(0xFF6B9EFF) else Color(0xFF185ABD)
-    val pptCoralTint  = if (tokens.isDark) Color(0xFFF28B66) else Color(0xFFD83B01)
-
-    val backPillFill = remember(tokens.isDark) {
-        if (tokens.isDark) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White, Color(0xFFF6F1F1)))
-        }
-    }
-    val backPillBorder = remember(tokens.isDark) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.28f) else tokens.borderStrong,
-                tokens.accentRose.copy(alpha = 0.28f),
-                tokens.borderSubtle
-            )
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (tokens.isDark) Color(0xFF000000) else tokens.bgVoid)
-    ) {
-        if (tokens.isDark) {
-            DarkVoidAmbientLightPulse(
-                activeStageIndex = 0,
-                activeSubStepIndex = 0,
-                transitionDepthProgress = 0.25f,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // ── Floating Glass Top Bar (Unified with Home & Chat) ─────────────
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(backPillFill)
-                        .border(0.9.dp, backPillBorder, CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true, color = tokens.textPrimary.copy(alpha = 0.16f)),
-                            onClick = onBack
-                        )
-                        .testTag("tools_back_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = tokens.textPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                Spacer(Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Swiffle Tools",
-                        color = tokens.textPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = ClaudeSerif,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Document conversion, layout & capture studio",
-                        color = tokens.textMuted,
-                        fontSize = 12.sp,
-                        fontFamily = ClaudeSans,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // ── Scrollable Centered Adaptive Tools Workspace ──────────────────
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 680.dp)
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .padding(bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    // ── Featured Hero Spotlight: Unlimited-Page PDF to Markdown ─
-                    ObsidianFeaturedMarkdownCard(
-                        tokens = tokens,
-                        accentTint = tokens.accentRose,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onNavigateToPdfToMarkdown()
-                        }
-                    )
-
-                    // ── Section: Convert & Transform ──────────────────────────
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Convert & Transform",
-                            color = tokens.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.sp,
-                            fontFamily = ClaudeSerif,
-                            modifier = Modifier.padding(start = 2.dp)
-                        )
-                        Text(
-                            text = "14 tools",
-                            color = tokens.textMuted,
-                            fontSize = 12.sp,
-                            fontFamily = ClaudeSans
-                        )
-                    }
-
-                    val convertTools = remember(tokens.isDark) {
-                        listOf(
-                            ToolItem("pdf_md", "PDF to MD", Icons.Rounded.Code, tokens.accentRose, "∞ Pages"),
-                            ToolItem("img_pdf", "Image to PDF", FluentIcons.DocumentPdf, pdfRoseTint, "PDF"),
-                            ToolItem("pdf_excel", "PDF to Excel", FluentIcons.DocumentExcel, excelMintTint, "Excel"),
-                            ToolItem("pdf_jpg", "PDF to JPG", FluentIcons.DocumentJpg, pdfRoseTint, "JPG"),
-                            ToolItem("merge_pdf", "Merge PDF", FluentIcons.MergePdf, pptCoralTint, "Merge"),
-                            ToolItem("compress_pdf", "Compress PDF", FluentIcons.Compress, pptCoralTint, "Shrink"),
-                            ToolItem("docs_pdf", "Docs to PDF", FluentIcons.DocumentWord, wordBlueTint, "Word"),
-                            ToolItem("pdf_docx", "PDF to Docx", FluentIcons.DocumentWord, wordBlueTint, "Word"),
-                            ToolItem("pdf_ppt", "PDF to PPT", FluentIcons.DocumentPpt, pptCoralTint, "PPT"),
-                            ToolItem("ppt_pdf", "PPT to PDF", FluentIcons.DocumentPpt, pptCoralTint, "PPT"),
-                            ToolItem("excel_pdf", "Excel to PDF", FluentIcons.DocumentExcel, excelMintTint, "Excel"),
-                            ToolItem("lock_pdf", "Lock PDF", FluentIcons.Lock, tokens.accentRose, "Protect"),
-                            ToolItem("unlock_pdf", "Unlock PDF", FluentIcons.Unlock, tokens.accentRose, "Security"),
-                            ToolItem("smart_ocr", "Smart OCR", FluentIcons.Sparkle, tokens.accentRose, "OCR")
-                        )
-                    }
-
-                    FluentToolsGrid(
-                        tools = convertTools,
-                        tokens = tokens,
-                        onToolClick = { item ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            when (item.id) {
-                                "pdf_md" -> onNavigateToPdfToMarkdown()
-                                "img_pdf" -> onNavigateToImageToPdf()
-                                "pdf_excel" -> onNavigateToExcel()
-                                "pdf_jpg" -> onPickPdfForJpg()
-                                "compress_pdf" -> onPickSinglePdf()
-                                "docs_pdf", "ppt_pdf", "excel_pdf" -> onPickOfficeFile()
-                                "pdf_docx", "pdf_ppt", "lock_pdf", "unlock_pdf" -> onPickSinglePdf()
-                                "merge_pdf" -> onPickMultiPdf()
-                                "smart_ocr" -> onNavigateToPdfToMarkdown()
-                            }
-                        }
-                    )
-
-                    // ── Section: Capture & Scan ───────────────────────────────
-                    Text(
-                        text = "Scan & Capture",
-                        color = tokens.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 17.sp,
-                        fontFamily = ClaudeSerif,
-                        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ObsidianWideToolCard(
-                            title = "Smart Scan",
-                            subtitle = "Multi-page camera capture",
-                            icon = Icons.Rounded.DocumentScanner,
-                            accentTint = pdfRoseTint,
-                            tokens = tokens,
-                            testTag = "tool_card_smart_scan",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStartSmartScan()
-                            }
-                        )
-                        ObsidianWideToolCard(
-                            title = "ID Card Scan",
-                            subtitle = "Front & back to single PDF",
-                            icon = Icons.Rounded.CreditCard,
-                            accentTint = excelMintTint,
-                            tokens = tokens,
-                            testTag = "tool_card_id_scan",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStartIdCardScan()
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ObsidianFeaturedMarkdownCard(
-    tokens: HomeThemeTokens,
-    accentTint: Color,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
-        label = "featured_md_scale"
-    )
-    val shape = RoundedCornerShape(22.dp)
-    val fillBrush = remember(tokens.isDark) {
-        Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom))
-    }
-    val borderBrush = remember(tokens.isDark, accentTint) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.28f) else tokens.borderStrong,
-                accentTint.copy(alpha = if (tokens.isDark) 0.42f else 0.28f),
-                tokens.accentRose.copy(alpha = if (tokens.isDark) 0.30f else 0.16f)
-            )
-        )
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(fillBrush)
-            .drawBehind {
-                if (tokens.isDark) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentTint.copy(alpha = 0.20f), Color.Transparent),
-                            center = Offset(size.width * 0.12f, size.height * 0.22f),
-                            radius = size.width * 0.58f
-                        ),
-                        center = Offset(size.width * 0.12f, size.height * 0.22f),
-                        radius = size.width * 0.58f
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(tokens.accentRose.copy(alpha = 0.14f), Color.Transparent),
-                            center = Offset(size.width * 0.92f, size.height * 0.86f),
-                            radius = size.width * 0.48f
-                        ),
-                        center = Offset(size.width * 0.92f, size.height * 0.86f),
-                        radius = size.width * 0.48f
-                    )
-                }
-            }
-            .border(1.dp, borderBrush, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = accentTint.copy(alpha = 0.18f)),
-                onClick = onClick
-            )
-            .padding(horizontal = 18.dp, vertical = 18.dp)
-            .testTag("tools_featured_pdf_to_md")
-    ) {
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(accentTint.copy(alpha = if (tokens.isDark) 0.18f else 0.11f))
-                .border(0.9.dp, accentTint.copy(alpha = 0.40f), RoundedCornerShape(15.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Code,
-                contentDescription = "PDF to Markdown",
-                tint = accentTint,
-                modifier = Modifier.size(25.dp)
-            )
-        }
-
-        Spacer(Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "PDF to Markdown",
-                    color = tokens.textPrimary,
-                    fontFamily = ClaudeSerif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accentTint.copy(alpha = if (tokens.isDark) 0.20f else 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "∞ PAGES",
-                        color = accentTint,
-                        fontFamily = ClaudeSans,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.4.sp
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Stream 500+ page PDFs into clean .md with tables, TOC, code blocks & OCR fallback.",
-                color = tokens.textSecondary,
-                fontFamily = ClaudeSans,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.08f)
-                    else Color.Black.copy(alpha = 0.05f)
-                )
-                .border(0.8.dp, tokens.borderSubtle, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "Open PDF to Markdown",
-                tint = tokens.textPrimary,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ObsidianWideToolCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accentTint: Color,
-    tokens: HomeThemeTokens,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
-        label = "wide_tool_scale"
-    )
-    val shape = RoundedCornerShape(20.dp)
-    val fillBrush = remember(tokens.isDark) {
-        Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom))
-    }
-    val borderBrush = remember(tokens.isDark, accentTint) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.22f) else tokens.borderStrong,
-                accentTint.copy(alpha = if (tokens.isDark) 0.28f else 0.16f),
-                tokens.borderSubtle
-            )
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .heightIn(min = 104.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(fillBrush)
-            .drawBehind {
-                if (tokens.isDark) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentTint.copy(alpha = 0.14f), Color.Transparent),
-                            center = Offset(size.width * 0.20f, size.height * 0.20f),
-                            radius = size.width * 0.72f
-                        ),
-                        center = Offset(size.width * 0.20f, size.height * 0.20f),
-                        radius = size.width * 0.72f
-                    )
-                }
-            }
-            .border(0.9.dp, borderBrush, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = accentTint.copy(alpha = 0.16f)),
-                onClick = onClick
-            )
-            .padding(14.dp)
-            .testTag(testTag),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(accentTint.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                .border(0.8.dp, accentTint.copy(alpha = 0.34f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = accentTint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = title,
-            color = tokens.textPrimary,
-            fontFamily = ClaudeSerif,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = subtitle,
-            color = tokens.textMuted,
-            fontFamily = ClaudeSans,
-            fontSize = 11.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-// ── Obsidian Glass 3-Column Bento Grid ────────────────────────────────────────
-
-@Composable
-private fun FluentToolsGrid(
-    tools: List<ToolItem>,
-    tokens: HomeThemeTokens,
-    onToolClick: (ToolItem) -> Unit
-) {
-    val cols = 3
-    val rows = (tools.size + cols - 1) / cols
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (r in 0 until rows) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                for (c in 0 until cols) {
-                    val idx = r * cols + c
-                    if (idx < tools.size) {
-                        val item = tools[idx]
-                        FluentToolBentoCard(
-                            item = item,
-                            tokens = tokens,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onToolClick(item) }
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FluentToolBentoCard(
-    item: ToolItem,
-    tokens: HomeThemeTokens,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
-        label = "bentoPress"
-    )
-
-    val cardShape = RoundedCornerShape(20.dp)
-    val fillBrush = remember(tokens.isDark) {
-        Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom))
-    }
-    val borderBrush = remember(tokens.isDark, item.badgeColor) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.20f) else tokens.borderStrong,
-                item.badgeColor.copy(alpha = if (tokens.isDark) 0.28f else 0.16f),
-                tokens.borderSubtle
-            )
-        )
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier
-            .aspectRatio(1.02f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(cardShape)
-            .background(fillBrush)
-            .drawBehind {
-                if (tokens.isDark) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(item.badgeColor.copy(alpha = 0.15f), Color.Transparent),
-                            center = Offset(size.width * 0.5f, size.height * 0.32f),
-                            radius = size.width * 0.65f
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.32f),
-                        radius = size.width * 0.65f
-                    )
-                }
-            }
-            .border(0.9.dp, borderBrush, cardShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = item.badgeColor.copy(alpha = 0.16f)),
-                onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 10.dp)
-            .testTag("tool_card_${item.id}")
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(item.badgeColor.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                .border(0.8.dp, item.badgeColor.copy(alpha = 0.32f), RoundedCornerShape(13.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = item.title,
-                tint = item.badgeColor,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-
-        Spacer(Modifier.height(9.dp))
-
-        Text(
-            text = item.title,
-            color = tokens.textPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            fontFamily = ClaudeSans,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 @Composable
 private fun FluentSubtleButton(
     icon: ImageVector,
@@ -1388,302 +743,104 @@ private fun FluentImageToPdfStudioLanding(
     onStartCameraScan: () -> Unit,
     onImagesPicked: (List<Uri>) -> Unit,
     onNavigateToReview: () -> Unit,
-    vm: ConversionViewModel,
-    micaBackdrop: Color,
-    cardLayerFill: Color,
-    cardNestedFill: Color,
-    specularStroke: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    textTertiary: Color,
-    isDark: Boolean
+    vm: ConversionViewModel
 ) {
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val context = LocalContext.current
-    val haptic  = LocalHapticFeedback.current
-
+    val haptic = LocalHapticFeedback.current
     val images by vm.images.collectAsState()
     val recentConversions by vm.recentConversions.collectAsState()
-
-    LaunchedEffect(Unit) {
-        vm.loadRecentConversions(context)
-    }
-
-    val galleryPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia()
-    ) { uris ->
+    val brand = LocalSwiffleColors.current
+    val chooseImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             onImagesPicked(uris)
         }
     }
+    LaunchedEffect(Unit) { vm.loadRecentConversions(context) }
 
     Scaffold(
-        containerColor = micaBackdrop,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            "Image to PDF Studio",
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp,
-                            fontFamily = GoogleSans
-                        )
-                    }
-                },
-                navigationIcon = {
-                    Surface(
-                        onClick = onBack,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(start = 8.dp).size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = textPrimary, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                },
-                actions = {
-                    if (images.isNotEmpty()) {
-                        Surface(
-                            onClick = onNavigateToReview,
-                            shape = RoundedCornerShape(16.dp),
-                            color = brandAccent.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.35f)),
-                            modifier = Modifier.padding(end = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(brandAccent))
-                                Text(
-                                    "Review (${images.size})",
-                                    color = brandAccent,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    fontFamily = GoogleSans
-                                )
-                            }
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = micaBackdrop)
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // ── Hero Facility Card (Bug 2: No 300 DPI button; Enterprise publishing copy) ──
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = cardLayerFill,
-                border = BorderStroke(1.dp, specularStroke),
-                shadowElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data("file:///android_asset/pdf_brand_icon.svg")
-                                .decoderFactory(SvgDecoder.Factory())
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = "Swiffle PDF Icon",
-                            modifier = Modifier.size(46.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Swiffle Image to PDF Convertor",
-                                color = textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                fontFamily = GoogleSans
-                            )
-                        }
-                    }
-
-                    Text(
-                        "Convert photos and camera scans into crisp, publication-grade PDF documents with 100% native clarity, intuitive multi-page reordering, and optional 128-bit password protection.",
-                        color = textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        fontFamily = GoogleSans
-                    )
-                }
-            }
-
-            // ── Dual Source Action Cards (Bug 8: Surface onClick ensures NO boxy shadow hover!) ──
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Card 1: Scan with Camera
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onStartCameraScan()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = cardLayerFill,
-                    border = BorderStroke(1.dp, specularStroke),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.weight(1f).height(124.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFFE53935).copy(alpha = 0.12f),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(FluentIcons.CameraScan, null, tint = Color(0xFFE53935), modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column {
-                            Text("Scan with Camera", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, fontFamily = GoogleSans)
-                            Spacer(Modifier.height(2.dp))
-                            Text("Live corner brackets", color = textTertiary, fontSize = 11.sp, fontFamily = GoogleSans)
-                        }
-                    }
-                }
-
-                // Card 2: Choose from Album
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = cardLayerFill,
-                    border = BorderStroke(1.dp, specularStroke),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.weight(1f).height(124.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFFE53935).copy(alpha = 0.12f),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(FluentIcons.PhotoGallery, null, tint = Color(0xFFE53935), modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column {
-                            Text("Choose from Album", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, fontFamily = GoogleSans)
-                            Spacer(Modifier.height(2.dp))
-                            Text("Batch pick photos", color = textTertiary, fontSize = 11.sp, fontFamily = GoogleSans)
-                        }
-                    }
-                }
-            }
-
-            // ── Recent Conversions History Section ─────────────────────────────
+        containerColor = brand.bgPage,
+        topBar = { ImagePdfTopBar("Image to PDF", onBack) }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Make a PDF from images", style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = ClaudeSerif, color = brand.textPrimary)
+                    Text("Choose photos or scan with your camera. Each image becomes a page.",
+                        style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = brand.surfaceContainerLow,
+                    border = BorderStroke(1.dp, brand.borderDefault),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        "Recent Conversions",
-                        color = textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        fontFamily = GoogleSans
-                    )
-                    if (recentConversions.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = cardNestedFill,
-                            border = BorderStroke(1.dp, specularStroke)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { chooseImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("image_pdf_choose"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White)
                         ) {
-                            Text(
-                                "${recentConversions.size} PDFs",
-                                color = textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Icon(FluentIcons.PhotoGallery, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Choose images")
+                        }
+                        OutlinedButton(
+                            onClick = onStartCameraScan,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, brand.borderDefault),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
+                        ) {
+                            Icon(FluentIcons.CameraScan, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scan with camera")
                         }
                     }
                 }
-
-                if (recentConversions.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = cardLayerFill,
-                        border = BorderStroke(1.dp, specularStroke),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(FluentIcons.DocumentPdf, null, tint = textTertiary, modifier = Modifier.size(36.dp))
-                            Text("No Converted PDFs Yet", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, fontFamily = GoogleSans)
-                            Text("Scanned and converted documents will appear here for instant single-tap access.", color = textSecondary, fontSize = 11.5.sp, textAlign = TextAlign.Center, fontFamily = GoogleSans)
-                        }
-                    }
-                } else {
-                    recentConversions.forEach { item ->
-                        Surface(
-                            onClick = { onOpenPdf(item.uri, item.name) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = cardLayerFill,
-                            border = BorderStroke(1.dp, specularStroke),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                if (images.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onNavigateToReview,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
+                    ) { Text("Review " + imagePdfPageCount(images.size)) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Recent PDFs", style = MaterialTheme.typography.titleMedium,
+                        fontFamily = ClaudeSans, color = brand.textPrimary)
+                    if (recentConversions.isEmpty()) {
+                        Text("PDFs you create will appear here.",
+                            style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                    } else {
+                        recentConversions.forEach { item ->
+                            Surface(
+                                onClick = { onOpenPdf(item.uri, item.name) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = brand.bgSurface,
+                                border = BorderStroke(1.dp, brand.borderDefault),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = FluentPdfRed.copy(alpha = 0.10f),
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(FluentIcons.DocumentPdf, null, tint = FluentPdfRed, modifier = Modifier.size(20.dp))
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(FluentIcons.DocumentPdf, null, tint = brand.primaryAccent,
+                                        modifier = Modifier.size(22.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium, color = brand.textPrimary,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.formattedDate + " · " + item.formattedSize,
+                                            style = MaterialTheme.typography.bodySmall, color = brand.textSecondary)
                                     }
+                                    Icon(Icons.Filled.ChevronRight, null, tint = brand.textSecondary)
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.name, color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = GoogleSans)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text("${item.formattedDate} • ${item.formattedSize}", color = textTertiary, fontSize = 11.sp, fontFamily = GoogleSans)
-                                }
-                                Icon(Icons.Filled.ChevronRight, "Open", tint = textTertiary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1693,22 +850,28 @@ private fun FluentImageToPdfStudioLanding(
     }
 }
 
+private fun imagePdfPageCount(count: Int): String = if (count == 1) "1 page" else "$count pages"
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FacilityPill(text: String, fill: Color, textCol: Color, stroke: Color) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = fill,
-        border = BorderStroke(1.dp, stroke)
-    ) {
-        Text(
-            text,
-            color = textCol,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = GoogleSans,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
+private fun ImagePdfTopBar(
+    title: String,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    val brand = LocalSwiffleColors.current
+    TopAppBar(
+        title = { Text(title, style = MaterialTheme.typography.titleLarge,
+            fontFamily = ClaudeSans, color = brand.textPrimary, maxLines = 1,
+            overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = brand.textPrimary)
+            }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = brand.bgPage)
+    )
 }
 
 // ── Sub-Screen 2: Dedicated Review & Convert Workspace (User Proposed Architecture!) ──
@@ -1720,24 +883,17 @@ private fun FluentReviewAndConvertSubScreen(
     onOpenPdf: (Uri, String) -> Unit,
     onAddMoreFromCamera: () -> Unit,
     onFinishedConversion: () -> Unit,
-    vm: ConversionViewModel,
-    micaBackdrop: Color,
-    cardLayerFill: Color,
-    cardNestedFill: Color,
-    specularStroke: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    textTertiary: Color,
-    isDark: Boolean,
-    supportsBlur: Boolean
+    vm: ConversionViewModel
 ) {
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
+    val brand = LocalSwiffleColors.current
     val context = LocalContext.current
     val haptic  = LocalHapticFeedback.current
 
     val images by vm.images.collectAsState()
     val state  by vm.conversionState.collectAsState()
 
+    var config by remember { mutableStateOf(ImagePdfConfig()) }
+    var showClearPages by remember { mutableStateOf(false) }
     var showConfigSheet by remember { mutableStateOf(false) }
     var inspectingItem by remember { mutableStateOf<ImageItem?>(null) }
     var cropTargetItem by remember { mutableStateOf<ImageItem?>(null) }
@@ -1791,41 +947,20 @@ private fun FluentReviewAndConvertSubScreen(
         )
     }
 
-    // In-Window Fluent Bottom Sheet Overlay (Edge-to-Edge, ZERO grey status bar glitch!)
-    androidx.activity.compose.BackHandler(enabled = showConfigSheet) { showConfigSheet = false }
-    AnimatedVisibility(
-        visible = showConfigSheet,
-        enter = fadeIn(tween(180)) + slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-        ),
-        exit = fadeOut(tween(150)) + slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = tween(150, easing = FluentAccelerate)
-        ),
-        modifier = Modifier.fillMaxSize().zIndex(200f)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (isDark) 0.30f else 0.16f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    showConfigSheet = false
-                },
-            contentAlignment = Alignment.BottomCenter
+    if (showConfigSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showConfigSheet = false },
+            containerColor = brand.bgSurface,
+            contentColor = brand.textPrimary
         ) {
             PreFlightConfigSheetContent(
+                config = config,
+                onChange = { config = it },
                 onDismiss = { showConfigSheet = false },
                 onConfirm = { name, isLossless, isAiOcr, password ->
                     showConfigSheet = false
                     vm.convertImagesToPdf(context, name, isLossless, password, isAiOcr)
-                },
-                cardNestedFill = cardNestedFill,
-                specularStroke = specularStroke,
-                textPrimary = textPrimary,
-                textSecondary = textSecondary,
-                textTertiary = textTertiary,
-                isDark = isDark
+                }
             )
         }
     }
@@ -1834,11 +969,7 @@ private fun FluentReviewAndConvertSubScreen(
     if (state is ConversionState.Converting) {
         val c = state as ConversionState.Converting
         ConversionBackdropLoader(
-            message = c.progress,
-            cardLayerFill = cardLayerFill,
-            specularStroke = specularStroke,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
+            message = c.progress
         )
     }
 
@@ -1861,204 +992,109 @@ private fun FluentReviewAndConvertSubScreen(
                 vm.clearImages()
                 vm.resetState()
                 onFinishedConversion()
-            },
-            cardLayerFill = cardLayerFill,
-            specularStroke = specularStroke,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
+            }
+        )
+    }
+    val conversionError = state as? ConversionState.Error
+    if (conversionError != null) {
+        AlertDialog(
+            onDismissRequest = vm::resetState,
+            title = { Text("Couldn’t create the PDF") },
+            text = { Text(conversionError.message) },
+            confirmButton = { TextButton(onClick = vm::resetState) { Text("OK") } },
+            containerColor = brand.bgSurface
         )
     }
 
     Scaffold(
-        modifier = Modifier.swifflePopupBackdrop(showConfigSheet),
-        containerColor = micaBackdrop,
+        containerColor = brand.bgPage,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Review & Convert",
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            fontFamily = GoogleSans
-                        )
-                        Text(
-                            "${images.size} Page(s) ready • Tap to inspect or reorder",
-                            color = textSecondary,
-                            fontSize = 11.5.sp,
-                            fontFamily = GoogleSans
-                        )
+            ImagePdfTopBar("Review pages", onBack) {
+                IconButton(onClick = onAddMoreFromCamera) {
+                    Icon(FluentIcons.CameraScan, "Scan more", tint = brand.textPrimary)
+                }
+                IconButton(onClick = {
+                    moreFromGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    Icon(FluentIcons.PhotoGallery, "Add images", tint = brand.textPrimary)
+                }
+                if (images.isNotEmpty()) {
+                    IconButton(onClick = { showClearPages = true }) {
+                        Icon(FluentIcons.Delete, "Clear pages", tint = brand.textSecondary)
                     }
-                },
-                navigationIcon = {
-                    Surface(
-                        onClick = onBack,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(start = 8.dp).size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = textPrimary, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                },
-                actions = {
-                    // Quick Action: Add More
-                    Surface(
-                        onClick = onAddMoreFromCamera,
-                        shape = CircleShape,
-                        color = Color(0xFFE53935).copy(alpha = 0.12f),
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(FluentIcons.CameraScan, "Scan more", tint = Color(0xFFE53935), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        onClick = {
-                            moreFromGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        shape = CircleShape,
-                        color = Color(0xFFE53935).copy(alpha = 0.12f),
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(FluentIcons.PhotoGallery, "Pick more", tint = Color(0xFFE53935), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    // Clear all
-                    Surface(
-                        onClick = {
-                            vm.clearImages()
-                            onBack()
-                        },
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(end = 8.dp).size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(FluentIcons.Delete, "Clear", tint = textTertiary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = micaBackdrop)
-            )
+                }
+            }
         },
         bottomBar = {
-            // Floating 60dp Convert Bar
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = cardLayerFill,
-                border = BorderStroke(1.dp, specularStroke),
-                shadowElevation = 16.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-                    .navigationBarsPadding()
-                    .height(60.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = brandAccent.copy(alpha = 0.12f),
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(FluentIcons.DocumentPdf, null, tint = brandAccent, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        Text(
-                            "${images.size} Pages",
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            fontFamily = GoogleSans
-                        )
-                    }
-
-                    Surface(
-                        onClick = {
-                            if (images.isNotEmpty()) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showConfigSheet = true
-                            }
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        color = Maroon700,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.height(44.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                "Convert to PDF",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                fontFamily = GoogleSans
-                            )
-                            Icon(Icons.Filled.ChevronRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            if (images.isNotEmpty()) {
+                Surface(color = brand.bgSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        HorizontalDivider(color = brand.borderDefault)
+                        Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                            Button(
+                                onClick = { showConfigSheet = true },
+                                enabled = state !is ConversionState.Converting,
+                                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .heightIn(min = 48.dp).testTag("image_pdf_configure"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White)
+                            ) { Text("Save as PDF") }
                         }
                     }
                 }
             }
         }
-    ) { paddingValues ->
+    ) { padding ->
         if (images.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(FluentIcons.DocumentPdf, null, tint = textTertiary, modifier = Modifier.size(48.dp))
-                    Text("No pages left in staging", color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Surface(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(20.dp),
-                        color = Maroon700
-                    ) {
-                        Text("Return to Studio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
+            Box(Modifier.fillMaxSize().padding(padding).padding(20.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(FluentIcons.DocumentPdf, null, tint = brand.textSecondary, modifier = Modifier.size(32.dp))
+                    Text("No pages to review", style = MaterialTheme.typography.titleMedium, color = brand.textPrimary)
+                    TextButton(onClick = onBack) { Text("Back to Image to PDF") }
                 }
             }
         } else {
-            // Fluid Reorderable Page Grid (Bug 1: Live slot swapping without coordinate spring fighting)
-            FluidReorderableGrid(
-                images = images,
-                onReorder = { from, to -> vm.reorderImages(from, to) },
-                onInspect = { item -> inspectingItem = item },
-                onRotate = { id -> vm.rotateImage(id) },
-                onDelete = { id -> vm.removeImage(id) },
-                cardFill = cardLayerFill,
-                stroke = specularStroke,
-                textPrimary = textPrimary,
-                haptic = haptic,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(imagePdfPageCount(images.size), style = MaterialTheme.typography.titleMedium,
+                            color = brand.textPrimary)
+                        Text("Tap a page to inspect it. Touch and hold to reorder.",
+                            style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                    }
+                    FluidReorderableGrid(
+                        images = images,
+                        onReorder = { from, to -> vm.reorderImages(from, to) },
+                        onInspect = { item -> inspectingItem = item },
+                        onRotate = { id -> vm.rotateImage(id) },
+                        onDelete = { id -> vm.removeImage(id) },
+                        cardFill = brand.surfaceContainerLow,
+                        stroke = brand.borderDefault,
+                        textPrimary = brand.textPrimary,
+                        haptic = haptic,
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
+    }
+    if (showClearPages) {
+        AlertDialog(
+            onDismissRequest = { showClearPages = false },
+            title = { Text("Clear these pages?") },
+            text = { Text("This clears the selection, not the original images.") },
+            dismissButton = { TextButton(onClick = { showClearPages = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearPages = false
+                    vm.clearImages()
+                    onBack()
+                }) { Text("Clear pages") }
+            },
+            containerColor = brand.bgSurface
+        )
     }
 }
 
@@ -2466,307 +1502,143 @@ private fun PageInspectorDialog(
 
 // ── Pre-Flight Configuration Modal (Bug 3: Real Password Protection Support!) ──
 
+private data class ImagePdfConfig(
+    val fileName: String = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+        .format(java.util.Date()).let { "Swiffle_Doc_$it" },
+    val isLossless: Boolean = true,
+    val isAiOcr: Boolean = true,
+    val hasPassword: Boolean = false,
+    val password: String = ""
+)
+
 @Composable
 private fun PreFlightConfigSheetContent(
+    config: ImagePdfConfig,
+    onChange: (ImagePdfConfig) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, isLossless: Boolean, isAiOcr: Boolean, password: String?) -> Unit,
-    cardNestedFill: Color,
-    specularStroke: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    textTertiary: Color,
-    isDark: Boolean = com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
+    onConfirm: (name: String, isLossless: Boolean, isAiOcr: Boolean, password: String?) -> Unit
 ) {
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
-    val defaultName = remember {
-        java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()).let { "Swiffle_Doc_$it" }
-    }
-    var fileName by remember { mutableStateOf(defaultName) }
-    var isLossless by remember { mutableStateOf(true) }
-    var isAiOcr by remember { mutableStateOf(true) }
-    var hasPassword by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-
-    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    Surface(
-        shape = sheetShape,
-        color = Color.Transparent,
-        modifier = Modifier
-            .fillMaxWidth()
-            .swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* consume clicks */ }
-    ) {
+    val brand = LocalSwiffleColors.current
+    val name = config.fileName.trim()
+    val baseName = name.removeSuffix(".pdf").removeSuffix(".PDF")
+    val validName = baseName.isNotBlank() && baseName !in setOf(".", "..") &&
+        baseName.none { it == '/' || it == '\\' || it.isISOControl() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                .imePadding().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text("Save as PDF", color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp, fontFamily = GoogleSans)
-                            Text("Configure clarity and encryption", color = textSecondary, fontSize = 12.sp, fontFamily = GoogleSans)
-                        }
-                        Surface(
-                            onClick = onDismiss,
-                            shape = CircleShape,
-                            color = cardNestedFill,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.Close, "Close", tint = textPrimary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
-                    // File Name Input
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Document Name", color = textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = cardNestedFill,
-                            border = BorderStroke(1.dp, specularStroke),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BasicTextField(
-                                    value = fileName,
-                                    onValueChange = { fileName = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = textPrimary, fontSize = 13.5.sp, fontFamily = GoogleSans),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(".pdf", color = textTertiary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
-                            }
-                        }
-                    }
-
-                    // Quality Selection Tiles
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Resolution & Quality", color = textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                onClick = { isLossless = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isLossless) brandAccent.copy(alpha = 0.12f) else cardNestedFill,
-                                border = BorderStroke(1.dp, if (isLossless) brandAccent else specularStroke),
-                                modifier = Modifier.weight(1f).height(64.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text("Ultra Clarity", color = if (isLossless) brandAccent else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
-                                    Text("1:1 native sensor resolution", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
-                                }
-                            }
-
-                            Surface(
-                                onClick = { isLossless = false },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (!isLossless) brandAccent.copy(alpha = 0.12f) else cardNestedFill,
-                                border = BorderStroke(1.dp, if (!isLossless) brandAccent else specularStroke),
-                                modifier = Modifier.weight(1f).height(64.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text("Compact A4", color = if (!isLossless) brandAccent else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
-                                    Text("Standard print DPI for sharing", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
-                                }
-                            }
-                        }
-                    }
-
-                    // AI Neural Searchable PDF (Paddle OCR)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = if (isAiOcr) brandAccent else textTertiary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column {
-                                Text(
-                                    "AI Searchable PDF (Paddle OCR)",
-                                    color = textPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    fontFamily = GoogleSans
-                                )
-                                Text(
-                                    "Embeds invisible searchable & selectable text layer",
-                                    color = textTertiary,
-                                    fontSize = 10.5.sp,
-                                    fontFamily = GoogleSans
-                                )
-                            }
-                        }
-                        WinUiToggleSwitch(
-                            checked = isAiOcr,
-                            onCheckedChange = { isAiOcr = it },
-                            activeColor = brandAccent,
-                            isDark = isDark
-                        )
-                    }
-
-                    // Password Encryption Toggle & Input (Bug 3)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(FluentIcons.Lock, null, tint = if (hasPassword) brandAccent else textTertiary, modifier = Modifier.size(18.dp))
-                                Column {
-                                    Text("Password Protection", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFamily = GoogleSans)
-                                    Text("Standard 128-bit PDF AES encryption", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
-                                }
-                            }
-                            WinUiToggleSwitch(
-                                checked = hasPassword,
-                                onCheckedChange = { hasPassword = it },
-                                activeColor = brandAccent,
-                                isDark = isDark
-                            )
-                        }
-
-                        if (hasPassword) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = cardNestedFill,
-                                border = BorderStroke(1.dp, specularStroke),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (password.isEmpty()) {
-                                        Text(
-                                            "Enter document password",
-                                            color = textTertiary,
-                                            fontSize = 13.sp,
-                                            fontFamily = GoogleSans
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        singleLine = true,
-                                        visualTransformation = PasswordVisualTransformation(),
-                                        textStyle = TextStyle(color = textPrimary, fontSize = 13.5.sp, fontFamily = GoogleSans),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Confirm Action Button
-                    Surface(
-                        onClick = {
-                            val finalPassword = if (hasPassword && password.isNotBlank()) password.trim() else null
-                            onConfirm(fileName, isLossless, isAiOcr, finalPassword)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = brandAccent,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("COMPILE PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, fontFamily = GoogleSans)
-                        }
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("PDF settings", style = MaterialTheme.typography.titleLarge, fontFamily = ClaudeSerif,
+                    modifier = Modifier.weight(1f), color = brand.textPrimary)
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close PDF settings", tint = brand.textPrimary) }
             }
+            OutlinedTextField(
+                value = config.fileName,
+                onValueChange = { onChange(config.copy(fileName = it.take(120))) },
+                label = { Text("File name") },
+                suffix = { if (!name.endsWith(".pdf", ignoreCase = true)) Text(".pdf") },
+                isError = name.isNotEmpty() && !validName,
+                supportingText = {
+                    if (name.isNotEmpty() && !validName) Text("Enter a name without slashes or control characters.")
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("image_pdf_file_name")
+            )
+            Column(Modifier.selectableGroup()) {
+                Text("Image quality", style = MaterialTheme.typography.titleSmall, color = brand.textPrimary)
+                ImagePdfQualityOption(
+                    "Original quality", "Preserve image detail.", config.isLossless, { onChange(config.copy(isLossless = true)) }
+                )
+                ImagePdfQualityOption(
+                    "Compact A4", "Smaller pages for sharing and printing.", !config.isLossless, { onChange(config.copy(isLossless = false)) }
+                )
+            }
+            HorizontalDivider(color = brand.borderDefault)
+            ImagePdfSwitch("Searchable text", "Recognize text so it can be selected and searched.", config.isAiOcr) {
+                onChange(config.copy(isAiOcr = it))
+            }
+            ImagePdfSwitch("Password protection", "Require a password to open the PDF.", config.hasPassword) {
+                onChange(config.copy(hasPassword = it, password = if (it) config.password else ""))
+            }
+            if (config.hasPassword) {
+                OutlinedTextField(
+                    value = config.password,
+                    onValueChange = { onChange(config.copy(password = it)) },
+                    label = { Text("PDF password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Button(
+                onClick = { onConfirm(baseName, config.isLossless, config.isAiOcr, config.password.trim().takeIf { config.hasPassword }) },
+                enabled = validName && (!config.hasPassword || config.password.isNotBlank()),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("image_pdf_create"),
+                colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White)
+            ) { Text("Create PDF") }
+        }
+    }
+}
+
+@Composable
+private fun ImagePdfQualityOption(title: String, subtitle: String, selected: Boolean, onSelect: () -> Unit) {
+    val brand = LocalSwiffleColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        RadioButton(selected, null, colors = RadioButtonDefaults.colors(selectedColor = brand.primaryAccent))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = brand.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = brand.textSecondary)
+        }
+    }
+}
+
+@Composable
+private fun ImagePdfSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val brand = LocalSwiffleColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = brand.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = brand.textSecondary)
+        }
+        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = Maroon700))
+    }
 }
 
 // ── Backdrop Blur Loading Modal ───────────────────────────────────────────────
 
 @Composable
-private fun ConversionBackdropLoader(
-    message: String,
-    cardLayerFill: Color,
-    specularStroke: Color,
-    textPrimary: Color,
-    textSecondary: Color
-) {
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
-    Dialog(
+private fun ConversionBackdropLoader(message: String) {
+    val brand = LocalSwiffleColors.current
+    AlertDialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardLayerFill,
-                shadowElevation = 32.dp,
-                border = BorderStroke(1.dp, specularStroke),
-                modifier = Modifier.width(300.dp).padding(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = brandAccent,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "Compiling PDF",
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            fontFamily = GoogleSans
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            message,
-                            color = textSecondary,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            fontFamily = GoogleSans
-                        )
-                    }
-                }
+        title = { Text("Creating PDF", fontFamily = ClaudeSerif, color = brand.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = brand.primaryAccent)
+                Text(message, style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
             }
-        }
-    }
+        },
+        confirmButton = {},
+        containerColor = brand.bgSurface,
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+    )
 }
-
-// ── Wide Success State Dialog (Bug 4 Fixed: Calls vm.clearImages()!) ──────────
 
 @Composable
 private fun ConversionSuccessDialog(
@@ -2774,858 +1646,29 @@ private fun ConversionSuccessDialog(
     formattedSize: String,
     pageCount: Int,
     onOpenInViewer: () -> Unit,
-    onDone: () -> Unit,
-    cardLayerFill: Color,
-    specularStroke: Color,
-    textPrimary: Color,
-    textSecondary: Color
+    onDone: () -> Unit
 ) {
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
-    Dialog(
+    val brand = LocalSwiffleColors.current
+    AlertDialog(
         onDismissRequest = onDone,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cardLayerFill,
-                border = BorderStroke(1.dp, specularStroke),
-                shadowElevation = 24.dp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // Centered Vector Check Badge
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF107C41).copy(alpha = 0.12f),
-                        border = BorderStroke(2.dp, Color(0xFF107C41)),
-                        modifier = Modifier.size(68.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Check, null, tint = Color(0xFF107C41), modifier = Modifier.size(36.dp))
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("PDF Created Successfully!", color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp, fontFamily = GoogleSans)
-                        Spacer(Modifier.height(4.dp))
-                        Text(file.name, color = brandAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = GoogleSans)
-                        Spacer(Modifier.height(2.dp))
-                        Text("$pageCount Page(s) • $formattedSize", color = textSecondary, fontSize = 12.sp, fontFamily = GoogleSans)
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            onClick = onDone,
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, specularStroke),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("DONE", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFamily = GoogleSans)
-                            }
-                        }
-
-                        Surface(
-                            onClick = onOpenInViewer,
-                            shape = RoundedCornerShape(8.dp),
-                            color = Maroon700,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.weight(1.3f).height(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("OPEN IN VIEWER", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
-                            }
-                        }
-                    }
-                }
+        title = { Text("PDF created", fontFamily = ClaudeSerif, color = brand.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(file.name, style = MaterialTheme.typography.bodyLarge, color = brand.textPrimary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(imagePdfPageCount(pageCount) + " · " + formattedSize,
+                    style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
             }
-        }
-    }
-}
-
-// ── Studio Camera Scanner (Dynamic Edge Tracking + Balanced Centered Dock & Header + Shutter Flash) ──
-
-enum class ScannerMode {
-    DOCS,
-    ID_CARD
-}
-
-enum class IdCardSide {
-    FRONT,
-    BACK
-}
-
-data class DetectedQuad(
-    val pTL: Offset = Offset(0.10f, 0.18f),
-    val pTR: Offset = Offset(0.90f, 0.18f),
-    val pBR: Offset = Offset(0.90f, 0.82f),
-    val pBL: Offset = Offset(0.10f, 0.82f),
-    val isDetected: Boolean = false
-)
-
-private fun analyzeFrameForDocument(
-    buffer: java.nio.ByteBuffer,
-    width: Int,
-    height: Int,
-    rowStride: Int,
-    pixelStride: Int,
-    rotationDegrees: Int
-): DetectedQuad {
-    // High-resolution 96x96 sampling grid
-    val gridDim = 96
-    val lum = IntArray(gridDim * gridDim)
-
-    var minL = 255
-    var maxL = 0
-
-    for (gy in 0 until gridDim) {
-        val sy = (gy * height / gridDim).coerceIn(0, height - 1)
-        val rowOffset = sy * rowStride
-        for (gx in 0 until gridDim) {
-            val sx = (gx * width / gridDim).coerceIn(0, width - 1)
-            val index = rowOffset + sx * pixelStride
-            if (index < buffer.limit()) {
-                val v = buffer.get(index).toInt() and 0xFF
-                lum[gy * gridDim + gx] = v
-                if (v < minL) minL = v
-                if (v > maxL) maxL = v
-            }
-        }
-    }
-
-    // Dynamic contrast adaptation: adjusts to ambient indoor/desk lighting
-    val dynamicRange = maxL - minL
-    val edgeThreshold = (dynamicRange * 0.16f).toInt().coerceIn(12, 26)
-
-    fun getScreenLum(normX: Float, normY: Float): Int {
-        return when (rotationDegrees) {
-            90 -> {
-                val rotX = (normY * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val rotY = ((1f - normX) * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[rotY * gridDim + rotX]
-            }
-            270 -> {
-                val rotX = ((1f - normY) * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val rotY = (normX * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[rotY * gridDim + rotX]
-            }
-            else -> {
-                val gx = (normX * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val gy = (normY * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[gy * gridDim + gx]
-            }
-        }
-    }
-
-    // Multi-scanline radial edge search (7 lines per side)
-    val testPoints = floatArrayOf(0.18f, 0.28f, 0.38f, 0.50f, 0.62f, 0.72f, 0.82f)
-    val leftEdges = mutableListOf<Float>()
-    val rightEdges = mutableListOf<Float>()
-    val topEdges = mutableListOf<Float>()
-    val bottomEdges = mutableListOf<Float>()
-
-    // Horizontal scanlines for Left and Right boundaries
-    for (y in testPoints) {
-        var prev = getScreenLum(0.04f, y)
-        for (step in 6..44) {
-            val x = step / 100f
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                leftEdges.add(x)
-                break
-            }
-            prev = curr
-        }
-
-        prev = getScreenLum(0.96f, y)
-        for (step in 6..44) {
-            val x = 1f - (step / 100f)
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                rightEdges.add(x)
-                break
-            }
-            prev = curr
-        }
-    }
-
-    // Vertical scanlines for Top and Bottom boundaries
-    for (x in testPoints) {
-        var prev = getScreenLum(x, 0.08f)
-        for (step in 8..44) {
-            val y = step / 100f
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                topEdges.add(y)
-                break
-            }
-            prev = curr
-        }
-
-        prev = getScreenLum(x, 0.92f)
-        for (step in 8..44) {
-            val y = 1f - (step / 100f)
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                bottomEdges.add(y)
-                break
-            }
-            prev = curr
-        }
-    }
-
-    // Robust multi-side boundary convergence (require at least 2 edges on each side)
-    if (leftEdges.size >= 2 && rightEdges.size >= 2 && topEdges.size >= 2 && bottomEdges.size >= 2) {
-        leftEdges.sort()
-        rightEdges.sort()
-        topEdges.sort()
-        bottomEdges.sort()
-
-        // Use median to reject corner shadows or finger clipping
-        val foundLeft = leftEdges[leftEdges.size / 2].coerceIn(0.05f, 0.40f)
-        val foundRight = rightEdges[rightEdges.size / 2].coerceIn(0.60f, 0.95f)
-        val foundTop = topEdges[topEdges.size / 2].coerceIn(0.08f, 0.42f)
-        val foundBottom = bottomEdges[bottomEdges.size / 2].coerceIn(0.58f, 0.92f)
-
-        val docWidth = foundRight - foundLeft
-        val docHeight = foundBottom - foundTop
-
-        if (docWidth >= 0.28f && docHeight >= 0.28f) {
-            // Perspective corner fitting: top width vs bottom width
-            val leftTop = leftEdges.first().coerceIn(foundLeft - 0.04f, foundLeft + 0.04f)
-            val leftBottom = leftEdges.last().coerceIn(foundLeft - 0.04f, foundLeft + 0.04f)
-            val rightTop = rightEdges.first().coerceIn(foundRight - 0.04f, foundRight + 0.04f)
-            val rightBottom = rightEdges.last().coerceIn(foundRight - 0.04f, foundRight + 0.04f)
-
-            return DetectedQuad(
-                pTL = Offset(leftTop, foundTop),
-                pTR = Offset(rightTop, foundTop),
-                pBR = Offset(rightBottom, foundBottom),
-                pBL = Offset(leftBottom, foundBottom),
-                isDetected = true
-            )
-        }
-    }
-
-    return DetectedQuad(isDetected = false)
-}
-
-@Composable
-fun FluentCameraScannerSheet(
-    initialMode: ScannerMode = ScannerMode.DOCS,
-    onCapture: (Uri) -> Unit,
-    onClose: () -> Unit
-) {
-    val context        = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val haptic         = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-
-    // MS White Fluent Theme Tokens
-    val isDark          = com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
-    val specularStroke  = if (isDark) Color(0x2EFFFFFF) else Color(0x14000000)
-    val acrylicWhite    = Color.White.copy(alpha = 0.94f)
-    val specularBorder  = Color.Black.copy(alpha = 0.10f)
-    val textDark        = Color(0xFF202020)
-    val textMuted       = Color(0xFF6E6E6E)
-    val brandAccent     = LocalSwiffleColors.current.primaryAccent
-
-    var scannerMode by remember { mutableStateOf(initialMode) }
-    var idCardDoubleSided by remember { mutableStateOf(true) }
-    var currentIdSide by remember { mutableStateOf(IdCardSide.FRONT) }
-
-    var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
-    var cameraControl: CameraControl? by remember { mutableStateOf(null) }
-    var isTorchOn by remember { mutableStateOf(false) }
-    var isAutoCapture by remember { mutableStateOf(false) }
-    var capturedCount by remember { mutableIntStateOf(0) }
-    var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
-    var isCapturingNow by remember { mutableStateOf(false) }
-
-    // Dynamic Document Detection & Tracking
-    var detectedQuad by remember { mutableStateOf(DetectedQuad()) }
-    var consecutiveDetections by remember { mutableIntStateOf(0) }
-    var isDocStable by remember { mutableStateOf(false) }
-    var stableStartTime by remember { mutableLongStateOf(0L) }
-    var lastAutoCaptureTime by remember { mutableLongStateOf(0L) }
-    var prevCenter by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
-
-    // Subtle White Camera Shutter Flash Animation
-    val flashAnim = remember { Animatable(0f) }
-
-    // Google Play Services ML Kit Document Scanner Launcher (Industry-Leading AI Scanning)
-    val gmsScannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK) {
-            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
-            val pages = scanResult?.pages
-            if (!pages.isNullOrEmpty()) {
-                pages.forEach { page ->
-                    onCapture(page.imageUri)
-                    capturedCount++
-                }
-                Toast.makeText(context, "${pages.size} page(s) captured with AI", Toast.LENGTH_SHORT).show()
-                onClose()
-            }
-        }
-    }
-
-    val launchGmsAiScanner = {
-        val activity = context as? Activity
-        if (activity != null) {
-            try {
-                val options = GmsDocumentScannerOptions.Builder()
-                    .setGalleryImportAllowed(true)
-                    .setPageLimit(100)
-                    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                    .build()
-
-                val scanner = GmsDocumentScanning.getClient(options)
-                scanner.getStartScanIntent(activity)
-                    .addOnSuccessListener { intentSender ->
-                        gmsScannerLauncher.launch(
-                            IntentSenderRequest.Builder(intentSender).build()
-                        )
-                    }
-                    .addOnFailureListener { e ->
-                        Toast.makeText(context, "AI Scanner: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-            } catch (e: Exception) {
-                Toast.makeText(context, "AI Scanner unavailable: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    // Analysis single-thread executor
-    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) {
-        onDispose {
-            analysisExecutor.shutdown()
-        }
-    }
-
-    fun triggerPhotoCapture() {
-        val ic = imageCapture ?: return
-        if (isCapturingNow) return
-        isCapturingNow = true
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-
-        // Shutter flash scrim (180ms)
-        coroutineScope.launch {
-            flashAnim.snapTo(0.85f)
-            flashAnim.animateTo(0f, animationSpec = tween(180, easing = LinearOutSlowInEasing))
-        }
-
-        val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val photoFile = File(cameraDir, "scan_${System.currentTimeMillis()}.jpg")
-        val opt = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-
-        ic.takePicture(opt, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-                capturedCount++
-                lastCapturedUri = uri
-                isCapturingNow = false
-                onCapture(uri)
-
-                if (scannerMode == ScannerMode.ID_CARD && idCardDoubleSided && currentIdSide == IdCardSide.FRONT) {
-                    currentIdSide = IdCardSide.BACK
-                    Toast.makeText(context, "Front captured! Now scan back side", Toast.LENGTH_SHORT).show()
-                } else if (scannerMode == ScannerMode.ID_CARD) {
-                    onClose()
-                } else {
-                    Toast.makeText(context, "Page $capturedCount captured!", Toast.LENGTH_SHORT).show()
-                }
-            }
-            override fun onError(exc: ImageCaptureException) {
-                isCapturingNow = false
-                Toast.makeText(context, "Capture failed: ${exc.message}", Toast.LENGTH_SHORT).show()
-            }
-        })
-    }
-
-    // Auto-capture watcher
-    LaunchedEffect(detectedQuad, isAutoCapture, isCapturingNow) {
-        if (!isAutoCapture || isCapturingNow) {
-            isDocStable = false
-            stableStartTime = 0L
-            return@LaunchedEffect
-        }
-
-        val now = System.currentTimeMillis()
-        if (now - lastAutoCaptureTime < 2400L) {
-            isDocStable = false
-            return@LaunchedEffect
-        }
-
-        if (detectedQuad.isDetected) {
-            val center = (detectedQuad.pTL + detectedQuad.pBR) / 2f
-            val delta = (center - prevCenter).getDistance()
-            prevCenter = center
-
-            if (delta < 0.035f) {
-                if (stableStartTime == 0L) {
-                    stableStartTime = now
-                } else if (now - stableStartTime >= 700L) {
-                    isDocStable = true
-                    lastAutoCaptureTime = now
-                    stableStartTime = 0L
-                    triggerPhotoCapture()
-                } else {
-                    isDocStable = (now - stableStartTime >= 300L)
-                }
-            } else {
-                stableStartTime = now
-                isDocStable = false
-            }
-        } else {
-            isDocStable = false
-            stableStartTime = 0L
-        }
-    }
-
-    // Smooth physics springs for live corners
-    val animTLX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTL.x else 0.10f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "tlx")
-    val animTLY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTL.y else 0.18f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "tly")
-    val animTRX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTR.x else 0.90f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "trx")
-    val animTRY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTR.y else 0.18f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "try")
-    val animBRX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBR.x else 0.90f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "brx")
-    val animBRY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBR.y else 0.82f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "bry")
-    val animBLX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBL.x else 0.10f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "blx")
-    val animBLY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBL.y else 0.82f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "bly")
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0F0F0F))
-    ) {
-
-        // ── 1. SOLID WINDOWS 11 HEADER (CommandBar Archetype) ──
-        Surface(
-            color = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, specularStroke),
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(10f)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Left Group: Back Button + Title + Status Pill (Bounded with weight so it never pushes the right group)
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(
-                        onClick = { onClose() },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Close",
-                            tint = if (isDark) Color.White else textDark,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f, fill = false)) {
-                        Text(
-                            text = if (scannerMode == ScannerMode.DOCS) "Document Scanner" else "ID Card Scanner",
-                            color = if (isDark) Color.White else textDark,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSans,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isCapturingNow -> brandAccent
-                                            isDocStable -> Color(0xFF107C41)
-                                            detectedQuad.isDetected -> Color(0xFF107C41)
-                                            isAutoCapture -> Color(0xFFFF8C00)
-                                            else -> brandAccent
-                                        }
-                                    )
-                            )
-                            Text(
-                                text = when {
-                                    isCapturingNow -> "Capturing…"
-                                    capturedCount > 0 -> "$capturedCount page(s) captured"
-                                    isDocStable && isAutoCapture -> "Hold steady!"
-                                    detectedQuad.isDetected -> "Document detected"
-                                    isAutoCapture -> "Auto-detecting…"
-                                    else -> "Ready to scan"
-                                },
-                                color = if (isDark) Color(0xFFB0B0B0) else Color(0xFF666666),
-                                fontSize = 10.5.sp,
-                                fontFamily = GoogleSans,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Right Group: Windows 11 CommandBar — All pills have identical 34dp height & 8dp radius
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Pill 1: Google Play Services ML Kit AI Scanner Launch
-                    Surface(
-                        onClick = { launchGmsAiScanner() },
-                        shape = RoundedCornerShape(8.dp),
-                        color = brandAccent.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.45f)),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.AutoAwesome,
-                                contentDescription = "AI Scanner",
-                                tint = brandAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "AI SCAN",
-                                color = brandAccent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSans
-                            )
-                        }
-                    }
-
-                    // Pill 2: AUTO / MANUAL Capture Toggle
-                    Surface(
-                        onClick = {
-                            isAutoCapture = !isAutoCapture
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isAutoCapture) Maroon700 else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
-                        border = BorderStroke(1.dp, if (isAutoCapture) brandAccent else specularStroke),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 9.dp)
-                        ) {
-                            Text(
-                                text = if (isAutoCapture) "AUTO" else "MANUAL",
-                                color = if (isAutoCapture) Color.White else (if (isDark) Color.White else textDark),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSans
-                            )
-                        }
-                    }
-
-                    // Pill 3: Torch Toggle Button
-                    Surface(
-                        onClick = {
-                            isTorchOn = !isTorchOn
-                            cameraControl?.enableTorch(isTorchOn)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isTorchOn) Maroon700 else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
-                        border = BorderStroke(1.dp, if (isTorchOn) brandAccent else specularStroke),
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                FluentIcons.Torch,
-                                contentDescription = "Torch",
-                                tint = if (isTorchOn) Color(0xFFFFB900) else (if (isDark) Color.White else textDark),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ── 2. CENTER VIEWPORT (Camera Viewfinder with Boundary Clipping) ──
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clipToBounds()
-                .background(Color.Black)
-        ) {
-
-            // CameraX Viewfinder with Real-Time Frame Analysis
-            AndroidView(
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx)
-                    val camFuture = ProcessCameraProvider.getInstance(ctx)
-                    camFuture.addListener({
-                        val provider = camFuture.get()
-                        val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-                        val ic = ImageCapture.Builder()
-                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                            .setJpegQuality(100)
-                            .build()
-                        imageCapture = ic
-
-                        val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                            .build()
-
-                        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                            try {
-                                val img = imageProxy.image
-                                if (img != null && img.planes.isNotEmpty()) {
-                                    val plane = img.planes[0]
-                                    val quad = analyzeFrameForDocument(
-                                        plane.buffer,
-                                        imageProxy.width,
-                                        imageProxy.height,
-                                        plane.rowStride,
-                                        plane.pixelStride,
-                                        imageProxy.imageInfo.rotationDegrees
-                                    )
-                                    if (quad.isDetected) {
-                                        consecutiveDetections++
-                                        if (consecutiveDetections >= 2) {
-                                            detectedQuad = quad
-                                        }
-                                    } else {
-                                        consecutiveDetections = 0
-                                        detectedQuad = DetectedQuad(isDetected = false)
-                                    }
-                                }
-                            } catch (_: Exception) {} finally {
-                                imageProxy.close()
-                            }
-                        }
-
-                        try {
-                            provider.unbindAll()
-                            val camera = provider.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview,
-                                ic,
-                                analysis
-                            )
-                            cameraControl = camera.cameraControl
-                        } catch (_: Exception) {}
-                    }, ContextCompat.getMainExecutor(ctx))
-                    previewView
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Live Dynamic Document Contour Overlay
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                val pTL = Offset(animTLX * w, animTLY * h)
-                val pTR = Offset(animTRX * w, animTRY * h)
-                val pBR = Offset(animBRX * w, animBRY * h)
-                val pBL = Offset(animBLX * w, animBLY * h)
-
-                val docPath = Path().apply {
-                    moveTo(pTL.x, pTL.y)
-                    lineTo(pTR.x, pTR.y)
-                    lineTo(pBR.x, pBR.y)
-                    lineTo(pBL.x, pBL.y)
-                    close()
-                }
-
-                val activeColor = if (isDocStable) Color(0xFF107C41) else brandAccent
-
-                if (detectedQuad.isDetected) {
-                    drawPath(docPath, color = activeColor.copy(alpha = if (isDocStable) 0.22f else 0.12f))
-                    drawPath(
-                        docPath,
-                        color = activeColor,
-                        style = Stroke(width = if (isDocStable) 3.5.dp.toPx() else 2.5.dp.toPx())
-                    )
-
-                    val bracketLen = 26.dp.toPx()
-                    val sw = 3.5.dp.toPx()
-                    val bColor = activeColor
-
-                    // 4 Anchor Brackets
-                    drawLine(bColor, pTL, pTL + Offset(bracketLen, 0f), sw)
-                    drawLine(bColor, pTL, pTL + Offset(0f, bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pTL)
-                    drawCircle(bColor, 2.5.dp.toPx(), pTL)
-
-                    drawLine(bColor, pTR, pTR + Offset(-bracketLen, 0f), sw)
-                    drawLine(bColor, pTR, pTR + Offset(0f, bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pTR)
-                    drawCircle(bColor, 2.5.dp.toPx(), pTR)
-
-                    drawLine(bColor, pBR, pBR + Offset(-bracketLen, 0f), sw)
-                    drawLine(bColor, pBR, pBR + Offset(0f, -bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pBR)
-                    drawCircle(bColor, 2.5.dp.toPx(), pBR)
-
-                    drawLine(bColor, pBL, pBL + Offset(bracketLen, 0f), sw)
-                    drawLine(bColor, pBL, pBL + Offset(0f, -bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pBL)
-                    drawCircle(bColor, 2.5.dp.toPx(), pBL)
-                }
-            }
-
-            // Camera Shutter Flash Scrim
-            if (flashAnim.value > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.White.copy(alpha = flashAnim.value))
-                )
-            }
-        }
-
-        // ── 3. SOLID WINDOWS 11 BOTTOM COMMAND DECK ──
-        Surface(
-            color = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, specularStroke),
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(10f)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Left: Document / ID Mode Selector
-                Surface(
-                    onClick = {
-                        scannerMode = if (scannerMode == ScannerMode.DOCS) ScannerMode.ID_CARD else ScannerMode.DOCS
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE),
-                    border = BorderStroke(1.dp, specularStroke),
-                    modifier = Modifier.height(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(
-                            text = if (scannerMode == ScannerMode.DOCS) "DOCS" else "ID CARD",
-                            color = if (isDark) Color.White else textDark,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSans
-                        )
-                    }
-                }
-
-                // Center: Windows Camera Primary Shutter Button
-                Surface(
-                    onClick = { triggerPhotoCapture() },
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(3.5.dp, brandAccent),
-                    modifier = Modifier.size(70.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(if (isCapturingNow) brandAccent.copy(alpha = 0.5f) else brandAccent)
-                        )
-                    }
-                }
-
-                // Right: Photos Deck Preview Card (Tapping directly proceeds to Review / Next Step!)
-                Surface(
-                    onClick = {
-                        if (capturedCount > 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onClose()
-                        } else {
-                            Toast.makeText(context, "Take a photo first to proceed", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (capturedCount > 0) (if (isDark) Color(0xFF222222) else Color(0xFFF2F2F2)) else Color.Transparent,
-                    border = BorderStroke(1.5.dp, if (capturedCount > 0) brandAccent else specularStroke),
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (lastCapturedUri != null) {
-                            AsyncImage(
-                                model = lastCapturedUri,
-                                contentDescription = "Proceed to Review",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            // High-contrast page count badge
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = brandAccent,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(3.dp)
-                            ) {
-                                Text(
-                                    "$capturedCount",
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
-                        } else {
-                            Icon(
-                                FluentIcons.DocumentPdf,
-                                contentDescription = "No captures yet",
-                                tint = if (isDark) Color(0xFF666666) else Color(0xFF999999),
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenInViewer,
+                colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("image_pdf_open")
+            ) { Text("Open PDF") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Done") } },
+        containerColor = brand.bgSurface,
+        icon = { Icon(Icons.Filled.Check, null, tint = brand.primaryAccent) }
+    )
 }

@@ -107,10 +107,15 @@ object SwiffleMotion {
 
     // ── 4. Canonical M3 Expressive Transition Archetypes ─────────────────────
 
+    private const val RouteTravelMs = 255
+    private const val RouteExitMs = 220
+    private val RouteTravel = CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f)
+    private val RouteRelease = CubicBezierEasing(0.35f, 0f, 0.65f, 1f)
+
     /**
-     * Coherent full-screen route motion: pushed routes lead the motion; on back the
-     * departing route leads and reveals the previous screen. The shallow parallax
-     * uses translation and opacity only, so text isn't rescaled or blurred.
+     * One short, direction-aware navigation handoff: the destination leads on push
+     * and the departing screen leads on back. Opacity and translation are the only
+     * animated properties; viewport size, document zoom, and text stay untouched.
      */
     fun screenRoute(
         forward: Boolean,
@@ -120,24 +125,33 @@ object SwiffleMotion {
         val direction = if (rightToLeft) -1 else 1
         if (standalone) {
             val axis = if (forward) 1 else -1
-            return (fadeIn(tween(260, easing = EmphasizedDecelerate)) +
-                slideInVertically(tween(300, easing = Standard)) { (it * 0.025f * axis).toInt() })
-                .togetherWith(fadeOut(tween(170, delayMillis = 55, easing = StandardAccelerate)) +
-                    slideOutVertically(tween(225, easing = Emphasized)) { (-it * 0.015f * axis).toInt() })
-                .apply { targetContentZIndex = 1f }
+            return ContentTransform(
+                targetContentEnter = fadeIn(tween(215, easing = RouteTravel)) +
+                    slideInVertically(tween(RouteTravelMs, easing = RouteTravel)) { (it * 0.018f * axis).toInt() },
+                initialContentExit = fadeOut(tween(170, delayMillis = 25, easing = RouteRelease)) +
+                    slideOutVertically(tween(RouteExitMs, easing = RouteRelease)) { (-it * 0.01f * axis).toInt() },
+                targetContentZIndex = 1f,
+                sizeTransform = null
+            )
         }
         if (forward) {
-            return (fadeIn(tween(235, easing = EmphasizedDecelerate)) +
-                slideInHorizontally(tween(300, easing = Standard)) { (it * 0.12f * direction).toInt() })
-                .togetherWith(fadeOut(tween(165, delayMillis = 60, easing = StandardAccelerate)) +
-                    slideOutHorizontally(tween(260, easing = Emphasized)) { (-it * 0.03f * direction).toInt() })
-                .apply { targetContentZIndex = 1f }
+            return ContentTransform(
+                targetContentEnter = fadeIn(tween(210, easing = RouteTravel)) +
+                    slideInHorizontally(tween(RouteTravelMs, easing = RouteTravel)) { (it * 0.075f * direction).toInt() },
+                initialContentExit = fadeOut(tween(165, delayMillis = 45, easing = RouteRelease)) +
+                    slideOutHorizontally(tween(RouteExitMs, easing = RouteRelease)) { (-it * 0.018f * direction).toInt() },
+                targetContentZIndex = 1f,
+                sizeTransform = null
+            )
         }
-        return (fadeIn(tween(240, easing = EmphasizedDecelerate), initialAlpha = 0.60f) +
-            slideInHorizontally(tween(275, easing = Standard)) { (-it * 0.03f * direction).toInt() })
-            .togetherWith(fadeOut(tween(180, delayMillis = 35, easing = StandardAccelerate)) +
-                slideOutHorizontally(tween(260, easing = Emphasized)) { (it * 0.12f * direction).toInt() })
-            .apply { targetContentZIndex = -1f }
+        return ContentTransform(
+            targetContentEnter = fadeIn(tween(210, easing = RouteTravel), initialAlpha = 0.80f) +
+                slideInHorizontally(tween(RouteExitMs, easing = RouteTravel)) { (-it * 0.018f * direction).toInt() },
+            initialContentExit = fadeOut(tween(175, delayMillis = 25, easing = RouteRelease)) +
+                slideOutHorizontally(tween(RouteTravelMs, easing = RouteTravel)) { (it * 0.075f * direction).toInt() },
+            targetContentZIndex = -1f,
+            sizeTransform = null
+        )
     }
 
     /**

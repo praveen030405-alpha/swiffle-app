@@ -13,16 +13,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +39,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -69,14 +67,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,18 +86,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -112,10 +111,8 @@ import com.swiffle.app.conversion.PdfToMarkdownEngine
 import com.swiffle.app.conversion.PdfToMarkdownProgress
 import com.swiffle.app.conversion.PdfToMarkdownResult
 import com.swiffle.app.theme.ClaudeSans
-import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.RichMarkdownBody
-import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
 import com.swiffle.app.ui.home.HomeThemeTokens
 import com.swiffle.app.ui.home.rememberHomeTokens
 import kotlinx.coroutines.CancellationException
@@ -132,7 +129,14 @@ fun PdfToMarkdownScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val isDark = ThemeManager.isDarkThemeActive()
-    val tokens = rememberHomeTokens(isDark = isDark)
+    val tokens = rememberHomeTokens(isDark = isDark).copy(
+        bgVoid = if (isDark) Color(0xFF0F0F10) else Color(0xFFFAF9F8),
+        cardTop = if (isDark) Color(0xFF19191B) else Color.White,
+        cardBottom = if (isDark) Color(0xFF222225) else Color(0xFFF2EFED),
+        textSecondary = if (isDark) Color(0xFFC4BFC2) else Color(0xFF625C62),
+        textMuted = if (isDark) Color(0xFFA7A2A7) else Color(0xFF706970),
+        accentRose = if (isDark) Color(0xFFFFA8BF) else Color(0xFF9D1643)
+    )
 
     // Pipeline state
     var inspectedDoc by remember { mutableStateOf<PdfDocumentInspectInfo?>(null) }
@@ -275,21 +279,11 @@ fun PdfToMarkdownScreen(
     }
 
     val scrollState = rememberScrollState()
+    LaunchedEffect(result) {
+        if (result != null) scrollState.animateScrollTo(0)
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (tokens.isDark) Color(0xFF000000) else tokens.bgVoid)
-    ) {
-        if (tokens.isDark) {
-            DarkVoidAmbientLightPulse(
-                activeStageIndex = 1,
-                activeSubStepIndex = 1,
-                transitionDepthProgress = 0.35f,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
+    Box(Modifier.fillMaxSize().background(tokens.bgVoid)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -319,13 +313,20 @@ fun PdfToMarkdownScreen(
             ) {
                 Column(
                     modifier = Modifier
+                        .widthIn(max = 640.dp)
                         .fillMaxWidth()
-                        .widthIn(max = 680.dp)
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
                         .padding(bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // 1. Source PDF Picker / Inspector Card
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Convert a PDF", Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                        Text("Extract text, headings, and tables into a Markdown file.",
+                            style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+                    }
+
                     PdfSourceCard(
                         doc = inspectedDoc,
                         isInspecting = isInspecting,
@@ -338,8 +339,8 @@ fun PdfToMarkdownScreen(
                     // 2. Live Streaming Telemetry HUD (when converting)
                     AnimatedVisibility(
                         visible = isConverting && progress != null,
-                        enter = fadeIn(tween(220)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(110))
                     ) {
                         progress?.let { liveProgress ->
                             StreamingProgressCard(
@@ -357,7 +358,7 @@ fun PdfToMarkdownScreen(
                     // Error Banner
                     AnimatedVisibility(visible = conversionError != null) {
                         conversionError?.let { errText ->
-                            ObsidianGlassPanel(
+                            ConversionSurface(
                                 tokens = tokens,
                                 accentTint = tokens.dangerRose
                             ) {
@@ -386,8 +387,8 @@ fun PdfToMarkdownScreen(
                     // 3. Result Dashboard + Export Bar + Preview Studio
                     AnimatedVisibility(
                         visible = result != null && !isConverting,
-                        enter = fadeIn(tween(260)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(110))
                     ) {
                         result?.let { mdResult ->
                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -467,15 +468,15 @@ fun PdfToMarkdownScreen(
                     // 4. Configuration Studio (Presets, Page Range, Advanced Pipeline Toggles, Convert CTA)
                     AnimatedVisibility(
                         visible = inspectedDoc != null && !isConverting,
-                        enter = fadeIn(tween(240)) + expandVertically(),
-                        exit = fadeOut(tween(180)) + shrinkVertically()
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(110))
                     ) {
                         inspectedDoc?.let { doc ->
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 if (result != null) {
                                     Text(
-                                        text = "Re-run with Custom Pipeline",
-                                        fontFamily = ClaudeSerif,
+                                        text = "Adjust conversion settings",
+                                        fontFamily = ClaudeSans,
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = tokens.textPrimary,
@@ -520,12 +521,12 @@ fun PdfToMarkdownScreen(
                                     PdfToMarkdownEngine.parsePageRange(config.pageRangeExpr, doc.pageCount).size
                                 }
                                 val ctaLabel = if (result != null) {
-                                    "Re-Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to .md"
+                                    "Convert again"
                                 } else {
-                                    "Convert $resolvedPages ${if (resolvedPages == 1) "Page" else "Pages"} to Markdown"
+                                    "Convert $resolvedPages ${if (resolvedPages == 1) "page" else "pages"}"
                                 }
 
-                                ObsidianPrimaryActionButton(
+                                ConversionPrimaryAction(
                                     text = ctaLabel,
                                     icon = Icons.Rounded.AutoAwesome,
                                     tokens = tokens,
@@ -538,7 +539,7 @@ fun PdfToMarkdownScreen(
 
                     // 5. Architecture Highlights Footer (when idle with no PDF picked yet)
                     if (inspectedDoc == null && !isInspecting) {
-                        EngineCapabilitiesGrid(tokens = tokens)
+                        PdfConversionFeatures(tokens = tokens)
                     }
                 }
             }
@@ -547,99 +548,18 @@ fun PdfToMarkdownScreen(
 }
 
 @Composable
-private fun PdfToMarkdownTopBar(
-    tokens: HomeThemeTokens,
-    onBack: () -> Unit
-) {
-    val pillFill = remember(tokens.isDark) {
-        if (tokens.isDark) {
-            Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f))
-            )
-        } else {
-            Brush.verticalGradient(listOf(Color.White, Color(0xFFF6F1F1)))
+private fun PdfToMarkdownTopBar(tokens: HomeThemeTokens, onBack: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("pdf_md_back_btn")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = tokens.textPrimary)
+            }
+            Text("PDF to Markdown", Modifier.padding(start = 6.dp),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary)
         }
-    }
-    val pillBorder = remember(tokens.isDark) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.28f) else tokens.borderStrong,
-                tokens.accentRose.copy(alpha = 0.28f),
-                tokens.borderSubtle
-            )
-        )
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(pillFill)
-                .border(0.9.dp, pillBorder, CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(bounded = true, color = tokens.textPrimary.copy(alpha = 0.16f)),
-                    onClick = onBack
-                )
-                .testTag("pdf_md_back_btn"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = tokens.textPrimary,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-
-        Spacer(Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "PDF to Markdown",
-                fontFamily = ClaudeSerif,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Streaming layout, tables & OCR engine",
-                fontFamily = ClaudeSans,
-                fontSize = 12.sp,
-                color = tokens.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(tokens.accentRose.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                .border(
-                    width = 0.8.dp,
-                    color = tokens.accentRose.copy(alpha = 0.36f),
-                    shape = RoundedCornerShape(999.dp)
-                )
-                .padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = "∞ PAGES",
-                fontFamily = ClaudeSans,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                color = tokens.accentRose
-            )
-        }
+        HorizontalDivider(color = tokens.borderSubtle)
     }
 }
 
@@ -652,7 +572,7 @@ private fun PdfSourceCard(
     tokens: HomeThemeTokens,
     onPickPdf: () -> Unit
 ) {
-    ObsidianGlassPanel(
+    ConversionSurface(
         tokens = tokens,
         accentTint = tokens.accentRose
     ) {
@@ -678,65 +598,25 @@ private fun PdfSourceCard(
                 )
             }
         } else if (doc == null) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.accentRose.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                        .border(0.9.dp, tokens.accentRose.copy(alpha = 0.38f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PictureAsPdf,
-                        contentDescription = "Select PDF",
-                        tint = tokens.accentRose,
-                        modifier = Modifier.size(28.dp)
-                    )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(44.dp).background(tokens.cardBottom, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PictureAsPdf, null, tint = tokens.accentRose, modifier = Modifier.size(23.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Source document", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                        Text("Choose a text PDF or a scanned document.",
+                            style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+                    }
                 }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = "Convert Any PDF to Clean .md",
-                    fontFamily = ClaudeSerif,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    text = "Built for massive 500+ page books, research papers, manuals & scans. Streams directly to disk with zero memory limits.",
-                    fontFamily = ClaudeSans,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = tokens.textSecondary,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
-                if (inspectError != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = inspectError,
-                        fontFamily = ClaudeSans,
-                        fontSize = 12.5.sp,
-                        color = tokens.dangerRose
-                    )
+                inspectError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.dangerRose)
                 }
-
-                Spacer(Modifier.height(18.dp))
-
-                ObsidianPrimaryActionButton(
-                    text = "Select PDF Document",
-                    icon = Icons.Rounded.FolderOpen,
-                    tokens = tokens,
-                    testTag = "pdf_md_pick_btn",
-                    onClick = onPickPdf
+                ConversionPrimaryAction(
+                    text = "Choose PDF", icon = Icons.Rounded.FolderOpen, tokens = tokens,
+                    testTag = "pdf_md_pick_btn", onClick = onPickPdf
                 )
             }
         } else {
@@ -765,7 +645,7 @@ private fun PdfSourceCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = doc.fileName,
-                        fontFamily = ClaudeSerif,
+                        fontFamily = ClaudeSans,
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.textPrimary,
@@ -853,7 +733,7 @@ private fun StreamingProgressCard(
     val percentInt = (animatedFraction * 100f).toInt()
     val mintTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
 
-    ObsidianGlassPanel(
+    ConversionSurface(
         tokens = tokens,
         accentTint = tokens.accentRose
     ) {
@@ -864,7 +744,7 @@ private fun StreamingProgressCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Streaming Page ${progress.currentPage} of ${progress.totalSelectedPages}",
-                    fontFamily = ClaudeSerif,
+                    fontFamily = ClaudeSans,
                     fontSize = 16.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary
@@ -881,7 +761,7 @@ private fun StreamingProgressCard(
             }
             Text(
                 text = "$percentInt%",
-                fontFamily = ClaudeSerif,
+                fontFamily = ClaudeSans,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = tokens.accentRose
@@ -984,7 +864,7 @@ private fun ConversionResultCard(
 ) {
     val mintTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
 
-    ObsidianGlassPanel(
+    ConversionSurface(
         tokens = tokens,
         accentTint = mintTint
     ) {
@@ -1011,7 +891,7 @@ private fun ConversionResultCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = result.fileName,
-                    fontFamily = ClaudeSerif,
+                    fontFamily = ClaudeSans,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary,
@@ -1083,8 +963,8 @@ private fun ConversionResultCard(
         Spacer(Modifier.height(16.dp))
 
         // Primary Download .md CTA
-        ObsidianPrimaryActionButton(
-            text = if (isSavingDownload) "Saving to Downloads…" else "Download .md File",
+        ConversionPrimaryAction(
+            text = if (isSavingDownload) "Saving to Downloads…" else "Download Markdown",
             icon = Icons.Rounded.Download,
             tokens = tokens,
             enabled = !isSavingDownload,
@@ -1099,7 +979,7 @@ private fun ConversionResultCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            GlassActionButton(
+            ConversionSecondaryAction(
                 label = "Save As",
                 icon = Icons.Rounded.SaveAs,
                 tokens = tokens,
@@ -1107,7 +987,7 @@ private fun ConversionResultCard(
                 modifier = Modifier.weight(1f),
                 onClick = onSaveAs
             )
-            GlassActionButton(
+            ConversionSecondaryAction(
                 label = "Share",
                 icon = Icons.Rounded.Share,
                 tokens = tokens,
@@ -1115,7 +995,7 @@ private fun ConversionResultCard(
                 modifier = Modifier.weight(1f),
                 onClick = onShare
             )
-            GlassActionButton(
+            ConversionSecondaryAction(
                 label = "Copy",
                 icon = Icons.Rounded.ContentCopy,
                 tokens = tokens,
@@ -1145,7 +1025,7 @@ private fun ConversionResultCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Convert Another PDF",
+                    text = "Convert another PDF",
                     fontFamily = ClaudeSans,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -1163,7 +1043,7 @@ private fun TocOutlineCard(
     tokens: HomeThemeTokens,
     onToggle: () -> Unit
 ) {
-    ObsidianGlassPanel(tokens = tokens, accentTint = null) {
+    ConversionSurface(tokens = tokens, accentTint = null) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1182,7 +1062,7 @@ private fun TocOutlineCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Detected Document Outline",
-                    fontFamily = ClaudeSerif,
+                    fontFamily = ClaudeSans,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary
@@ -1266,7 +1146,7 @@ private fun MarkdownPreviewCard(
     tokens: HomeThemeTokens,
     onSelectTab: (Int) -> Unit
 ) {
-    ObsidianGlassPanel(tokens = tokens, accentTint = null) {
+    ConversionSurface(tokens = tokens, accentTint = null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1274,7 +1154,7 @@ private fun MarkdownPreviewCard(
         ) {
             Text(
                 text = "Markdown Preview",
-                fontFamily = ClaudeSerif,
+                fontFamily = ClaudeSans,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.textPrimary
@@ -1403,126 +1283,32 @@ private fun PresetSelectorSection(
     tokens: HomeThemeTokens,
     onSelectPreset: (MarkdownPreset) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Conversion Profile",
-            fontFamily = ClaudeSerif,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = tokens.textPrimary,
-            modifier = Modifier.padding(start = 2.dp)
-        )
-
-        val presets = MarkdownPreset.entries
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (rowIndex in 0 until presets.size step 2) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Conversion profile", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+        ConversionSurface(tokens, null, modifier = Modifier.selectableGroup(), contentPadding = PaddingValues(0.dp)) {
+            MarkdownPreset.entries.forEachIndexed { index, preset ->
+                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = tokens.borderSubtle)
+                val selected = selectedPreset == preset
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Modifier.fillMaxWidth().heightIn(min = 58.dp)
+                        .selectable(selected, onClick = { onSelectPreset(preset) }, role = Role.RadioButton)
+                        .testTag("pdf_md_preset_${preset.name.lowercase()}")
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
-                    for (colOffset in 0..1) {
-                        val idx = rowIndex + colOffset
-                        if (idx < presets.size) {
-                            val preset = presets[idx]
-                            val isSelected = preset == selectedPreset
-                            PresetGlassCard(
-                                preset = preset,
-                                isSelected = isSelected,
-                                tokens = tokens,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onSelectPreset(preset) }
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(preset.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                            color = if (selected) tokens.accentRose else tokens.textPrimary)
+                        Text(preset.subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                    }
+                    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = tokens.accentRose, modifier = Modifier.size(20.dp))
+                        else Box(Modifier.size(16.dp).border(1.dp, tokens.borderStrong, CircleShape))
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PresetGlassCard(
-    preset: MarkdownPreset,
-    isSelected: Boolean,
-    tokens: HomeThemeTokens,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(18.dp)
-    val borderBrush = if (isSelected) {
-        Brush.linearGradient(
-            listOf(
-                tokens.accentRose.copy(alpha = 0.85f),
-                if (tokens.isDark) Color.White.copy(alpha = 0.35f) else tokens.accentRose.copy(alpha = 0.45f)
-            )
-        )
-    } else {
-        Brush.linearGradient(listOf(tokens.borderStrong.copy(alpha = 0.5f), tokens.borderSubtle))
-    }
-
-    val fillBrush = if (tokens.isDark) {
-        Brush.verticalGradient(
-            listOf(
-                if (isSelected) tokens.accentRose.copy(alpha = 0.16f) else tokens.cardTop,
-                tokens.cardBottom
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                if (isSelected) tokens.accentRose.copy(alpha = 0.09f) else tokens.cardTop,
-                tokens.cardBottom
-            )
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .heightIn(min = 82.dp)
-            .clip(shape)
-            .background(fillBrush)
-            .border(if (isSelected) 1.2.dp else 0.85.dp, borderBrush, shape)
-            .clickable(onClick = onClick)
-            .padding(12.dp)
-            .testTag("pdf_md_preset_${preset.name.lowercase()}"),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = preset.title,
-                fontFamily = ClaudeSerif,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isSelected) tokens.textPrimary else tokens.textPrimary.copy(alpha = 0.90f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accentRose)
-                )
-            }
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = preset.subtitle,
-            fontFamily = ClaudeSans,
-            fontSize = 11.5.sp,
-            lineHeight = 15.sp,
-            color = tokens.textSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -1537,7 +1323,7 @@ private fun PageRangeCard(
         PdfToMarkdownEngine.parsePageRange(rangeExpr, totalPages).size
     }
 
-    ObsidianGlassPanel(tokens = tokens, accentTint = null) {
+    ConversionSurface(tokens = tokens, accentTint = null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1545,7 +1331,7 @@ private fun PageRangeCard(
         ) {
             Text(
                 text = "Page Range",
-                fontFamily = ClaudeSerif,
+                fontFamily = ClaudeSans,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.textPrimary
@@ -1611,7 +1397,7 @@ private fun AdvancedPipelineOptionsCard(
     onToggleExpanded: () -> Unit,
     onUpdateConfig: (PdfToMarkdownConfig) -> Unit
 ) {
-    ObsidianGlassPanel(tokens = tokens, accentTint = null) {
+    ConversionSurface(tokens = tokens, accentTint = null) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1630,7 +1416,7 @@ private fun AdvancedPipelineOptionsCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Engine Pipeline Options",
-                    fontFamily = ClaudeSerif,
+                    fontFamily = ClaudeSans,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary
@@ -1777,113 +1563,47 @@ private fun PipelineToggleRow(
 }
 
 @Composable
-private fun EngineCapabilitiesGrid(tokens: HomeThemeTokens) {
+private fun PdfConversionFeatures(tokens: HomeThemeTokens) {
     val items = listOf(
-        Triple("500–1,000+ Pages", "Disk-backed streaming prevents crashes & OOM", tokens.accentRose),
-        Triple("Layout Intelligence", "2-column reordering, GFM tables & headings", tokens.accentRose),
-        Triple("Smart OCR Fallback", "Scanned image pages auto-OCR via ML Kit", tokens.accentRose),
-        Triple("Obsidian & RAG Ready", "YAML frontmatter, TOC links & page anchors", if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41))
+        "Page selection" to "Convert the whole PDF or choose specific pages.",
+        "Scanned pages" to "Use text recognition when there’s no selectable text.",
+        "Markdown output" to "Preview the result and export the full .md file."
     )
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Why Swiffle MD Engine",
-            fontFamily = ClaudeSerif,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = tokens.textPrimary,
-            modifier = Modifier.padding(start = 2.dp, top = 4.dp)
-        )
-        for (i in items.indices step 2) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                for (j in 0..1) {
-                    val item = items[i + j]
-                    ObsidianGlassPanel(
-                        tokens = tokens,
-                        accentTint = item.third,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(item.third)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = item.first,
-                            fontFamily = ClaudeSerif,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = item.second,
-                            fontFamily = ClaudeSans,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.5.sp,
-                            color = tokens.textSecondary
-                        )
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("What you can do", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+        ConversionSurface(tokens, null, contentPadding = PaddingValues(horizontal = 14.dp)) {
+            items.forEachIndexed { index, (title, subtitle) ->
+                if (index > 0) HorizontalDivider(color = tokens.borderSubtle)
+                Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
                 }
             }
         }
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
-private fun ObsidianGlassPanel(
+private fun ConversionSurface(
     tokens: HomeThemeTokens,
     accentTint: Color?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    val fillBrush = remember(tokens.isDark) {
-        Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom))
-    }
-    val borderBrush = remember(tokens.isDark, accentTint) {
-        Brush.linearGradient(
-            listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.22f) else tokens.borderStrong,
-                (accentTint ?: tokens.accentRose).copy(alpha = if (tokens.isDark) 0.28f else 0.16f),
-                tokens.borderSubtle
-            )
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(fillBrush)
-            .drawBehind {
-                if (accentTint != null && tokens.isDark) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentTint.copy(alpha = 0.12f), Color.Transparent),
-                            center = Offset(size.width * 0.14f, size.height * 0.12f),
-                            radius = size.width * 0.65f
-                        ),
-                        center = Offset(size.width * 0.14f, size.height * 0.12f),
-                        radius = size.width * 0.65f
-                    )
-                }
-            }
-            .border(0.9.dp, borderBrush, shape)
-            .padding(contentPadding),
-        content = content
-    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.cardTop,
+        border = BorderStroke(1.dp, tokens.borderSubtle)
+    ) { Column(Modifier.padding(contentPadding), content = content) }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
-private fun ObsidianPrimaryActionButton(
+private fun ConversionPrimaryAction(
     text: String,
     icon: ImageVector,
     tokens: HomeThemeTokens,
@@ -1891,79 +1611,20 @@ private fun ObsidianPrimaryActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.97f else 1f,
-        animationSpec = tween(90),
-        label = "primary_btn_scale"
-    )
-    val shape = RoundedCornerShape(16.dp)
-    val bgBrush = remember(tokens.isDark, enabled) {
-        if (tokens.isDark) {
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFF9E1F2A).copy(alpha = if (enabled) 1f else 0.45f),
-                    Color(0xFF6B0F1A).copy(alpha = if (enabled) 1f else 0.45f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFFB12450).copy(alpha = if (enabled) 1f else 0.45f),
-                    Color(0xFF5D0A14).copy(alpha = if (enabled) 1f else 0.45f)
-                )
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(bgBrush)
-            .border(
-                width = 0.9.dp,
-                color = Color.White.copy(alpha = if (tokens.isDark) 0.28f else 0.22f),
-                shape = shape
-            )
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White.copy(alpha = 0.22f)),
-                onClick = onClick
-            )
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+    Button(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA71946), contentColor = Color.White)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = text,
-            fontFamily = ClaudeSans,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Icon(icon, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-private fun GlassActionButton(
+private fun ConversionSecondaryAction(
     label: String,
     icon: ImageVector,
     tokens: HomeThemeTokens,
@@ -2027,7 +1688,7 @@ private fun CompactStatChip(
     ) {
         Text(
             text = value,
-            fontFamily = ClaudeSerif,
+            fontFamily = ClaudeSans,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Bold,
             color = tokens.textPrimary,

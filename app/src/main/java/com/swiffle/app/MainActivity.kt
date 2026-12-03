@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
               Box(modifier = Modifier.fillMaxSize()) {
                   androidx.compose.animation.AnimatedContent(
                       targetState = if (showOnboarding) "onboarding" else "main",
+                      modifier = Modifier.fillMaxSize().clipToBounds(),
                       transitionSpec = {
                           SwiffleMotion.screenRoute(
                               forward = targetState == "main",
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
                               androidx.compose.animation.AnimatedContent(
                                   targetState = activeMainDestination,
+                                  modifier = Modifier.fillMaxSize().clipToBounds(),
                                   transitionSpec = {
                                       SwiffleMotion.screenRoute(
                                           forward = targetState != "home",
@@ -225,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                           com.swiffle.app.ui.settings.SettingsScreen(
                                               onBack = { showSettings = false },
                                               onLogout = {
-                                                  showSettings = false
+                                                  // Let the root workspace-to-welcome handoff run alone.
                                                   kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                                                       com.swiffle.app.auth.OrigamiAuth.signOut(this@MainActivity)
                                                   }

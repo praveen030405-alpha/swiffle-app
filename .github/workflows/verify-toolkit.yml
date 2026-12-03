@@ -1,0 +1,72 @@
+name: Verify Android Toolkit and conversion
+
+on:
+  push:
+    branches: [swiffle-pdf-reader-review]
+    paths:
+      - 'app/src/main/java/com/swiffle/app/ui/convert/**'
+      - 'app/src/androidTest/java/com/swiffle/app/ui/convert/**'
+      - 'app/src/main/java/com/swiffle/app/conversion/ExcelToMarkdownConverter.kt'
+      - 'tools/toolkit/**'
+      - '.github/workflows/verify-toolkit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-toolkit-android
+  cancel-in-progress: true
+
+jobs:
+  native-toolkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 21
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify Toolkit and run native conversion flows
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name reply-motion --path "$ANDROID_AVD_HOME/reply-motion.avd" --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          test -f "$ANDROID_AVD_HOME/reply-motion.ini"
+          "$ANDROID_HOME/emulator/emulator" @reply-motion -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back virtualscene > /tmp/reply-motion-emulator.log 2>&1 &
+          emulator_pid=$!
+          mkdir -p toolkit-screens
+          trap 'adb logcat -d -t 550 > toolkit-screens/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true; tail -40 /tmp/reply-motion-emulator.log' EXIT
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/platform-tools/adb" version
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.convert.ToolkitScreenTest
+          adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm clear com.swiffle.app
+          adb shell wm size 720x1440
+          adb shell wm density 280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          mkdir -p toolkit-screens
+          AUDIT_REVISION="$GITHUB_SHA" timeout 420 python3 tools/toolkit/capture_conversion.py toolkit-screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swiffle-toolkit-screens
+          path: toolkit-screens/
+          if-no-files-found: warn
+          retention-days: 14
