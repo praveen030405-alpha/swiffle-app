@@ -15,3 +15,12 @@
 # This experiment doesn't change Swiffle's PDF renderer or native library set.
 -dontwarn com.gemalto.jp2.JP2Decoder
 -dontwarn com.gemalto.jp2.JP2Encoder
+
+# Firebase discovers these ML Kit providers by manifest class name and calls
+# getDeclaredConstructor(). R8 must preserve the reflected no-arg entry point.
+-keep,allowoptimization class com.google.mlkit.common.internal.CommonComponentRegistrar {
+    public <init>();
+}
+-keep,allowoptimization class com.google.mlkit.vision.common.internal.VisionCommonRegistrar {
+    public <init>();
+}

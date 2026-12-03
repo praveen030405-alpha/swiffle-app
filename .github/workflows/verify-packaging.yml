@@ -53,6 +53,9 @@ jobs:
           args=(-PswifflePreviewMinify="$OPTIMIZE")
           if [[ "$ABI" != universal ]]; then args+=(-PswifflePreviewAbi="$ABI"); fi
           bash ./gradlew :app:assembleDebug --no-daemon '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' "${args[@]}"
+          if [[ "$OPTIMIZE" == true ]]; then
+            grep -E '^# (compiler|compiler_version|pg_map_id):' app/build/outputs/mapping/debug/mapping.txt || true
+          fi
           apk="public-apk/Swiffle-v1.0-${VARIANT}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
@@ -135,11 +138,12 @@ jobs:
           test -f "$ANDROID_AVD_HOME/swiffle-pkg.ini"
           "$ANDROID_HOME/emulator/emulator" @swiffle-pkg -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back virtualscene > evidence/emulator.log 2>&1 &
           emulator_pid=$!
-          trap 'adb logcat -d -t 600 > evidence/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'adb logcat -d -t 850 > evidence/device.log 2>&1 || true; adb logcat -b crash -d > evidence/crash.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
           adb shell input keyevent 82
           sha256sum preview-apk/*.apk | tee evidence/tested-apk.sha256
+          adb shell input keyevent 82
           adb install -g preview-apk/*.apk
           adb shell wm size 720x1440
           adb shell wm density 280
