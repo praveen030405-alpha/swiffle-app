@@ -105,6 +105,27 @@ class PdfSelectionAskTest {
     }
 
     @Test
+    fun replyDoesNotShowIncompleteTokensOrRefadeCompletedParagraphs() {
+        val first = "First finished paragraph."
+        assertTrue(pdfAnswerBlocks("First finished par", finished = false).isEmpty())
+        assertTrue(pdfAnswerBlocks("$first\n", finished = false).isEmpty())
+        assertEquals(listOf(first), pdfAnswerBlocks("$first\n\nSecond par", finished = false))
+        assertEquals(listOf(first), pdfAnswerBlocks("$first\n\nSecond paragraph.", finished = false))
+        assertEquals(listOf(first, "Second paragraph."),
+            pdfAnswerBlocks("$first\n\nSecond paragraph.", finished = true))
+    }
+
+    @Test
+    fun replyPreservesCodeAndTablesUntilWholeBlocksAreReady() {
+        val code = "```text\nline one\n\nline two\n```"
+        val table = "| Item | Value |\n|---|---|\n| A | 42 |"
+        assertTrue(pdfAnswerBlocks("```text\nline one\n\nline t", finished = false).isEmpty())
+        assertEquals(listOf(code), pdfAnswerBlocks("$code\n\n$table", finished = false))
+        assertEquals(listOf(code, table), pdfAnswerBlocks("$code\n\n$table", finished = true))
+        assertEquals(listOf("Short answer."), pdfAnswerBlocks("Short answer.", finished = true))
+    }
+
+    @Test
     fun missingProviderNeverProducesAPlaceholderAnswer() = runTest {
         val states = mutableListOf<PdfSelectionAnswerState>()
         collectPdfSelectionAnswer(flowOf(

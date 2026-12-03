@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +75,43 @@ class LiveMarkdownTextTest {
             finalSuffix > 0.85f && abs(finalPrefix - finalSuffix) < 0.08f)
         assertTrue("Previous glyph changed as the next token settled: $earlyPrefix -> $finalPrefix",
             abs(earlyPrefix - finalPrefix) < 0.08f)
+    }
+
+    @Test
+    fun completedReplyParagraphsAppearTogetherWithoutCharacterFlashes() {
+        val reply = mutableStateOf("First paragraph.\n\n")
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Box(Modifier.background(Color.White)) {
+                    PdfAnswerBlockContent(
+                        pdfAnswerBlocks(reply.value, finished = false),
+                        isDark = false, textPrimary = Color.Black, accent = Color.Black
+                    )
+                }
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(240)
+        val initial = compose.onNodeWithText("First paragraph.").captureToImage()
+        val firstInk = initial.darkestInk(0, initial.width)
+        compose.runOnIdle { reply.value = "First paragraph.\n\nSecond par" }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Second par").assertDoesNotExist()
+
+        compose.runOnIdle { reply.value = "First paragraph.\n\nSecond paragraph.\n\n" }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        val early = compose.onNodeWithText("Second paragraph.").captureToImage()
+        val retained = compose.onNodeWithText("First paragraph.").captureToImage()
+        compose.mainClock.advanceTimeBy(240)
+        val final = compose.onNodeWithText("Second paragraph.").captureToImage()
+
+        val earlyInk = early.darkestInk(0, early.width)
+        val finalInk = final.darkestInk(0, final.width)
+        assertTrue("Completed paragraph didn't fade: $earlyInk -> $finalInk",
+            earlyInk > 0.15f && finalInk - earlyInk > 0.10f)
+        assertTrue("Earlier paragraph changed during the next reveal",
+            abs(retained.darkestInk(0, retained.width) - firstInk) < 0.08f)
     }
 
     private fun ImageBitmap.darkestInk(fromX: Int, untilX: Int): Float {

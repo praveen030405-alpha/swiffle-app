@@ -1,8 +1,5 @@
 package com.swiffle.app.ui.canvas
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -75,6 +72,7 @@ import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
+import com.swiffle.app.theme.ThemeManager
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.hypot
@@ -150,8 +148,13 @@ internal fun PdfAskSwiffleCloud(
             response = state
         }
     }
-    LaunchedEffect(response.thinking) {
-        if (!response.thinking) expanded = true
+    val blocks = remember(response.text, response.streaming) {
+        pdfAnswerBlocks(response.text.trimStart(), finished = !response.streaming)
+    }
+    val answerReady = !response.thinking &&
+        (blocks.isNotEmpty() || response.failure != null || !response.streaming)
+    LaunchedEffect(answerReady) {
+        if (answerReady) expanded = true
     }
     val updateDock by rememberUpdatedState(onDockVisibilityChange)
     LaunchedEffect(expanded, closing) { updateDock(expanded || closing) }
@@ -162,22 +165,31 @@ internal fun PdfAskSwiffleCloud(
         animationSpec = tween(260, easing = SwiffleMotion.Standard),
         label = "pdf_reply_anchor"
     )
-    // The selection overlay stays black glass in both reader themes.
-    val textPrimary = Color(0xFFFFF5F7)
-    val textMuted = Color(0xFFD9C7CE)
-    val accent = Color(0xFFFFAEC7)
+    val isDark = ThemeManager.isDarkThemeActive()
+    val textPrimary = if (isDark) Color(0xFFFFF5F7) else Color(0xFF231A1D)
+    val textMuted = if (isDark) Color(0xFFD9C7CE) else Color(0xFF503F48)
+    val accent = if (isDark) Color(0xFFFFAEC7) else Color(0xFF971939)
+    val glassRim = if (isDark) Color.White.copy(alpha = 0.17f) else Color(0xFFD6BBC4).copy(alpha = 0.68f)
     val rimAlpha by animateFloatAsState(
         targetValue = if (expanded) 0f else 1f,
         animationSpec = tween(155, easing = SwiffleMotion.Standard),
         label = "thinking_rim_fade"
     )
     val sampledBackdrop = if (backdrop != null) backdrop.cropBehind() else Modifier
-    val blackGlassFill = remember(backdrop) {
-        Brush.verticalGradient(
-            0f to Color(0xFF08080A).copy(alpha = if (backdrop == null) 0.95f else 0.64f),
-            0.55f to Color(0xFF0B090C).copy(alpha = if (backdrop == null) 0.96f else 0.78f),
-            1f to Color(0xFF030304).copy(alpha = if (backdrop == null) 0.98f else 0.87f)
-        )
+    val glassFill = remember(backdrop, isDark) {
+        if (isDark) {
+            Brush.verticalGradient(
+                0f to Color(0xFF08080A).copy(alpha = if (backdrop == null) 0.95f else 0.64f),
+                0.55f to Color(0xFF0B090C).copy(alpha = if (backdrop == null) 0.96f else 0.78f),
+                1f to Color(0xFF030304).copy(alpha = if (backdrop == null) 0.98f else 0.87f)
+            )
+        } else {
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (backdrop == null) 0.98f else 0.80f),
+                0.62f to Color(0xFFFFFDFE).copy(alpha = if (backdrop == null) 0.97f else 0.73f),
+                1f to Color(0xFFFAF4F6).copy(alpha = if (backdrop == null) 0.98f else 0.84f)
+            )
+        }
     }
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp *
         if (keyboardVisible) 0.17f else 0.29f).dp.coerceIn(54.dp, 245.dp)
@@ -214,8 +226,8 @@ internal fun PdfAskSwiffleCloud(
                     // Draw the rounded glass around the *animated* bounds, not the final child.
                     .clip(shape)
                     .then(sampledBackdrop)
-                    .background(blackGlassFill)
-                    .border(1.dp, Color.White.copy(alpha = 0.17f), shape)
+                    .background(glassFill)
+                    .border(1.dp, glassRim, shape)
                     .then(thinkingRim)
                     .animateContentSize(
                         animationSpec = tween(300, easing = SwiffleMotion.Standard),
@@ -226,13 +238,14 @@ internal fun PdfAskSwiffleCloud(
                     .padding(start = if (expanded) 14.dp else 17.dp, end = if (expanded) 8.dp else 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_swiffle_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(if (expanded) 19.dp else 16.dp)
-                            .testTag("ask_swiffle_mark")
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    if (expanded && !response.thinking) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_swiffle_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp).testTag("ask_swiffle_mark")
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     if (expanded) {
                         Text(
                             "Swiffle AI", color = textPrimary, fontFamily = ClaudeSerif, fontSize = 20.sp,
@@ -241,7 +254,7 @@ internal fun PdfAskSwiffleCloud(
                         )
                     }
                     if (!expanded || response.thinking) {
-                        SwiffleThinkingWave(isDark = true)
+                        SwiffleThinkingWave(isDark = isDark)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Thinking…", color = if (expanded) textMuted else textPrimary, fontFamily = GoogleSans,
@@ -268,13 +281,11 @@ internal fun PdfAskSwiffleCloud(
                             fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(bottom = 7.dp)
                         )
-                        if (response.text.isNotBlank() || response.failure != null) {
+                        if (blocks.isNotEmpty() || response.failure != null) {
                             key(turn.id) {
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
-                                    if (response.text.isNotBlank()) {
-                                        RichMarkdownBody(
-                                            response.text, true, textPrimary, revealBlocks = true, accent = accent
-                                        )
+                                    if (blocks.isNotEmpty()) {
+                                        PdfAnswerBlockContent(blocks, isDark, textPrimary, accent)
                                     }
                                     response.failure?.let { notice ->
                                         Text(notice, color = textPrimary, fontFamily = GoogleSans,
@@ -289,11 +300,6 @@ internal fun PdfAskSwiffleCloud(
                             response.failure != null && !tooLong -> TextButton(onClick = {
                                 turn = turn.copy(id = turn.id + 1)
                             }) { Text("Retry", color = accent) }
-                            !busy && response.failure == null && response.text.isNotBlank() ->
-                                TextButton(onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Swiffle answer", response.text))
-                                }) { Text("Copy answer", color = accent) }
                             else -> Spacer(Modifier.height(6.dp))
                         }
                         if (!tooLong) {
@@ -302,7 +308,7 @@ internal fun PdfAskSwiffleCloud(
                                 onDraftChange = { draft = boundedPdfReply(it) },
                                 sendEnabled = !busy && draft.isNotBlank(),
                                 onSend = onSend,
-                                isDark = true,
+                                isDark = isDark,
                                 textPrimary = textPrimary,
                                 textMuted = textMuted,
                                 accent = accent
