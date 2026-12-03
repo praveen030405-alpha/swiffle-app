@@ -1,26 +1,31 @@
 package com.swiffle.app.ui.main
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import org.junit.Before
+import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.OrigamiPDFTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** UI tests for [com.swiffle.app.ui.main.MainScreen]. */
+/** Smoke test for the shared app theme in an Android window. */
 class MainScreenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
-  @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
-
-  @Before
-  fun setup() {
-    composeTestRule.setContent { MainScreen(FAKE_DATA) }
-  }
-
-  @Test
-  fun firstItem_exists() {
-    FAKE_DATA.forEach { composeTestRule.onNodeWithText("Hello $it!").assertExists() }
-  }
+    @Test
+    fun sharedThemeUsesCeriseAndRendersContent() {
+        var primary = androidx.compose.ui.graphics.Color.Unspecified
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                primary = MaterialTheme.colorScheme.primary
+                Text("Swiffle")
+            }
+        }
+        compose.onNodeWithText("Swiffle").assertExists()
+        compose.runOnIdle { assertEquals(Maroon600, primary) }
+    }
 }
-
-private val FAKE_DATA = listOf("Sample1", "Sample2", "Sample3")
