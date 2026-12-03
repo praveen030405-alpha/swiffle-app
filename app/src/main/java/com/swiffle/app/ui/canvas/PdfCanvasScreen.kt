@@ -3353,6 +3353,7 @@ fun PdfCanvasScreen(
         focalTiles.clear()
         focalLru.clear()
         val retryTiles = ViewportTileRetry<FocalTileKey>()
+        var tileSide = ViewportRasterPlan.TILE_SIDE
         val tileBudget = (screenWidth.toLong() * screenHeight.toLong() * 7)
             .coerceIn(6L * 1024 * 1024, 30L * 1024 * 1024)
         while (pdfRenderer === renderer) {
@@ -3366,43 +3367,54 @@ fun PdfCanvasScreen(
             val viewportLeft = -baseLeft / zoom
             val viewportTop = -offsetY / zoom
             val visible = latestReaderVisibility.strictlyVisiblePages
-            val wanted = ArrayList<FocalTileKey>()
-            for (pageIndex in visible) {
-                if (pageIndex !in 0 until pageCount) continue
-                val pageLeft = getPageLeftAt1x(pageIndex)
-                val pageTop = getPageTopAt1x(pageIndex)
-                val displayHeight = getPageHeightAt1x(pageIndex)
-                val detected = getEffectiveCrop(pageIndex)
-                val crop = if (!isLandscape && isSmartCropEnabled) detected else PageCrop(0f, 0f, 1f, 1f)
-                val dimensions = pageDimensions.getOrNull(pageIndex) ?: continue
-                val contentWidth = dimensions.first * crop.width
-                val contentHeight = dimensions.second * crop.height
-                if (contentWidth < 1f || contentHeight < 1f) continue
-                val fit = min(pageWidthAt1x / contentWidth, displayHeight / contentHeight)
-                val drawWidth = contentWidth * fit
-                val drawHeight = contentHeight * fit
-                val localLeft = (pageWidthAt1x - drawWidth) / 2f
-                val localTop = (displayHeight - drawHeight) / 2f
-                val viewX = viewportLeft - pageLeft - localLeft
-                val viewY = viewportTop - pageTop - localTop
-                val viewport = RasterWindow(viewX, viewY, viewX + screenWidth / zoom, viewY + screenHeight / zoom)
-                val baseBitmap = pageBitmaps[pageIndex]
-                val effectiveBaseDensity = baseBitmap?.width?.times(crop.width)?.div(drawWidth) ?: 0f
-                if (effectiveBaseDensity >= zoom && baseBitmap != null &&
-                    baseBitmap.height * crop.height / drawHeight >= zoom) continue
-                for (cell in ViewportRasterPlan.cells(drawWidth, drawHeight, zoom, viewport)) {
-                    wanted += FocalTileKey(pageIndex, cell, rasterScale, localLeft, localTop, drawWidth, drawHeight, crop)
+            fun pageTiles(side: Int): Pair<List<FocalTileKey>, List<FocalTileKey>> {
+                val wanted = ArrayList<FocalTileKey>()
+                for (pageIndex in visible) {
+                    if (pageIndex !in 0 until pageCount) continue
+                    val pageLeft = getPageLeftAt1x(pageIndex)
+                    val pageTop = getPageTopAt1x(pageIndex)
+                    val displayHeight = getPageHeightAt1x(pageIndex)
+                    val detected = getEffectiveCrop(pageIndex)
+                    val crop = if (!isLandscape && isSmartCropEnabled) detected else PageCrop(0f, 0f, 1f, 1f)
+                    val dimensions = pageDimensions.getOrNull(pageIndex) ?: continue
+                    val contentWidth = dimensions.first * crop.width
+                    val contentHeight = dimensions.second * crop.height
+                    if (contentWidth < 1f || contentHeight < 1f) continue
+                    val fit = min(pageWidthAt1x / contentWidth, displayHeight / contentHeight)
+                    val drawWidth = contentWidth * fit
+                    val drawHeight = contentHeight * fit
+                    val localLeft = (pageWidthAt1x - drawWidth) / 2f
+                    val localTop = (displayHeight - drawHeight) / 2f
+                    val viewX = viewportLeft - pageLeft - localLeft
+                    val viewY = viewportTop - pageTop - localTop
+                    val viewport = RasterWindow(viewX, viewY, viewX + screenWidth / zoom, viewY + screenHeight / zoom)
+                    val baseBitmap = pageBitmaps[pageIndex]
+                    val effectiveBaseDensity = baseBitmap?.width?.times(crop.width)?.div(drawWidth) ?: 0f
+                    if (effectiveBaseDensity >= zoom && baseBitmap != null &&
+                        baseBitmap.height * crop.height / drawHeight >= zoom) continue
+                    for (cell in ViewportRasterPlan.cells(drawWidth, drawHeight, zoom, viewport, side)) {
+                        wanted += FocalTileKey(pageIndex, cell, rasterScale, localLeft, localTop, drawWidth, drawHeight, crop)
+                    }
                 }
+                val visibleWanted = wanted.filter {
+                    val left = getPageLeftAt1x(it.page) + it.localLeft + it.cell.x / it.rasterScale
+                    val top = getPageTopAt1x(it.page) + it.localTop + it.cell.y / it.rasterScale
+                    RasterWindow(viewportLeft, viewportTop, viewportLeft + screenWidth / zoom, viewportTop + screenHeight / zoom)
+                        .overlaps(left, top, left + it.cell.width / it.rasterScale, top + it.cell.height / it.rasterScale)
+                }
+                return wanted to visibleWanted
             }
+            val calculated = HashMap<Int, Pair<List<FocalTileKey>, List<FocalTileKey>>>(3)
+            fun plans(side: Int) = calculated.getOrPut(side) { pageTiles(side) }
+            // Only reduce the cell size within this viewport session. Reversing it on
+            // every scroll would discard good pixels and visibly flash to the base layer.
+            tileSide = ViewportRasterPlan.budgetedTileSide(tileSide, tileBudget) { side ->
+                plans(side).second.sumOf { it.cell.width.toLong() * it.cell.height * 4 }
+            }
+            val (wanted, visibleWanted) = plans(tileSide)
             if (wanted.isEmpty()) {
                 delay(40)
                 continue
-            }
-            val visibleWanted = wanted.filter {
-                val left = getPageLeftAt1x(it.page) + it.localLeft + it.cell.x / it.rasterScale
-                val top = getPageTopAt1x(it.page) + it.localTop + it.cell.y / it.rasterScale
-                RasterWindow(viewportLeft, viewportTop, viewportLeft + screenWidth / zoom, viewportTop + screenHeight / zoom)
-                    .overlaps(left, top, left + it.cell.width / it.rasterScale, top + it.cell.height / it.rasterScale)
             }
             val prioritized = visibleWanted + (wanted - visibleWanted.toSet())
             // Never evict visible tiles only to render lookahead. Reserve memory before allocating.

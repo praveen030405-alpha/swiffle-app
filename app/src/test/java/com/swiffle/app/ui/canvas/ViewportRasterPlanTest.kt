@@ -52,4 +52,24 @@ class ViewportRasterPlanTest {
         assertEquals(1, retry.next(listOf(1, 2), 202) { false })
     }
 
+    @Test fun fitsAwkwardViewportAlignmentWithoutLoweringRasterDensity() {
+        val viewport = RasterWindow(48f, 48f, 120f, 192f)
+        val zoom = 10f
+        val scale = ViewportRasterPlan.rasterScale(zoom)
+        val byteBudget = 720L * 1440 * 7
+        fun visible(side: Int) = ViewportRasterPlan.cells(1000f, 1400f, zoom, viewport, side).filter {
+            viewport.overlaps(it.x / scale, it.y / scale, (it.x + it.width) / scale, (it.y + it.height) / scale)
+        }
+        fun bytes(side: Int) = visible(side).sumOf { it.width.toLong() * it.height * 4 }
+        assertTrue(bytes(ViewportRasterPlan.TILE_SIDE) > byteBudget)
+        val size = ViewportRasterPlan.budgetedTileSide(ViewportRasterPlan.TILE_SIDE, byteBudget, ::bytes)
+        assertTrue(size < ViewportRasterPlan.TILE_SIDE)
+        assertTrue(bytes(size) <= byteBudget)
+        assertEquals(zoom, scale, 0f)
+        for (x in listOf(48.1f, 119.9f)) for (y in listOf(48.1f, 191.9f)) {
+            assertTrue(visible(size).any { x * scale >= it.x && x * scale < it.x + it.width &&
+                y * scale >= it.y && y * scale < it.y + it.height })
+        }
+    }
+
 }
