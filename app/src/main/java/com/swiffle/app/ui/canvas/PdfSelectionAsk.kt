@@ -15,7 +15,8 @@ internal enum class PdfSelectionIntent(val progress: String) {
 
 internal data class PdfSelectionAsk(
     val excerpt: String,
-    val intent: PdfSelectionIntent
+    val intent: PdfSelectionIntent,
+    val sourcePage: Int = 0
 ) {
     private val heading: String get() = when (intent) {
         PdfSelectionIntent.DEFINE -> "What is"

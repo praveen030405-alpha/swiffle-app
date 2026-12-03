@@ -90,7 +90,8 @@ internal fun PdfAskSwiffleCloud(
     onDockVisibilityChange: (Boolean) -> Unit,
     thinkingBottomInset: Dp,
     answerBottomInset: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSource: (PdfAnswerSource) -> Unit = {}
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -102,6 +103,9 @@ internal fun PdfAskSwiffleCloud(
     var expanded by remember(request) { mutableStateOf(false) }
     var draft by remember(request) { mutableStateOf("") }
     val tooLong = request.excerpt.length > PdfSelectionAsk.MAX_EXCERPT_LENGTH
+    val evidence = remember(request) {
+        if (request.sourcePage > 0) mapOf(request.sourcePage to listOf(request.excerpt)) else emptyMap()
+    }
     var closeLocally by remember(request) { mutableStateOf(false) }
     val closing = closeLocally || dismissRequested
     val dismiss by rememberUpdatedState(onDismiss)
@@ -133,24 +137,32 @@ internal fun PdfAskSwiffleCloud(
                 PDF_ANSWER_FORMATTING_RULES
         collectPdfSelectionAnswer(engine.query(
             userPrompt = instruction,
-            documentContext = pdfSelectionConversationContext(request.excerpt, history.toList()),
+            documentContext = if (evidence.isNotEmpty()) {
+                "The selected excerpt is from physical page ${request.sourcePage}.\n" +
+                    pdfSelectionConversationContext(request.excerpt, history.toList())
+            } else pdfSelectionConversationContext(request.excerpt, history.toList()),
             task = SwiffleAiTask.AskQuestion,
             modelTier = if (request.intent == PdfSelectionIntent.SOLVE ||
                 active.followUp?.let { PdfSelectionAsk.from(it)?.intent == PdfSelectionIntent.SOLVE } == true
             ) SwiffleModelTier.ULTRA else SwiffleModelTier.FLASH,
-            additionalSystemInstructions = rules,
+            additionalSystemInstructions = if (evidence.isNotEmpty()) rules + "\n" + PDF_SOURCE_RULES else rules,
             allowUnconfiguredFallback = false,
             geminiDiscoveryBudgetMs = 1_500L
         )) { state ->
             if (!state.thinking && !state.streaming && state.failure == null && state.text.isNotBlank()) {
-                history.add(PdfSelectionExchange(active.followUp ?: request.displayPrompt, state.text))
+                val clean = if (evidence.isNotEmpty()) parsePdfAnswerSources(state.text, evidence).answer else state.text
+                if (clean.isNotBlank()) history.add(PdfSelectionExchange(active.followUp ?: request.displayPrompt, clean))
                 if (history.size > MAX_PDF_SELECTION_HISTORY) history.removeAt(0)
             }
             response = state
         }
     }
-    val blocks = remember(response.text, response.streaming) {
-        pdfAnswerBlocks(response.text.trimStart(), finished = !response.streaming)
+    val parsed = remember(response.text, evidence, response.streaming) {
+        if (evidence.isEmpty()) ParsedPdfAnswer(response.text, emptyList())
+        else parsePdfAnswerSources(response.text, if (response.streaming) emptyMap() else evidence)
+    }
+    val blocks = remember(parsed.answer, response.streaming) {
+        pdfAnswerBlocks(parsed.answer.trimStart(), finished = !response.streaming)
     }
     val answerReady = !response.thinking &&
         (blocks.isNotEmpty() || response.failure != null || !response.streaming)
@@ -287,6 +299,12 @@ internal fun PdfAskSwiffleCloud(
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
                                     if (blocks.isNotEmpty()) {
                                         PdfAnswerBlockContent(blocks, isDark, textPrimary, accent)
+                                    }
+                                    if (parsed.sources.isNotEmpty() && !response.streaming && response.failure == null) {
+                                        PdfSourceLinks(parsed.sources) { source ->
+                                            closeLocally = true
+                                            onOpenSource(source)
+                                        }
                                     }
                                     response.failure?.let { notice ->
                                         Text(notice, color = textPrimary, fontFamily = GoogleSans,

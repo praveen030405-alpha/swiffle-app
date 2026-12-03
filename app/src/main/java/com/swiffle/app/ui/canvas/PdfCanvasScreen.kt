@@ -6341,7 +6341,7 @@ fun PdfCanvasScreen(
                     selectionController.clearSelection()
                 },
                 onAsk = ask@{
-                    val request = PdfSelectionAsk.from(activeSelection.text) ?: return@ask
+                    val request = PdfSelectionAsk.from(activeSelection.text)?.copy(sourcePage = activeSelection.pageNum) ?: return@ask
                     showDockDuringAskSwiffle = false
                     closeAskSwiffleRequested = false
                     askSwiffleCloudSession += 1
@@ -6421,6 +6421,7 @@ fun PdfCanvasScreen(
                         },
                         thinkingBottomInset = 24.dp,
                         answerBottomInset = 84.dp,
+                        onOpenSource = { source -> jumpToPdfSource(source.page, source.quote) },
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .zIndex(8f)
                             .navigationBarsPadding()
