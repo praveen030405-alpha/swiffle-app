@@ -30,6 +30,7 @@ def wait_for(label, tap=False):
         try:
             nodes = list(tree().iter("node"))
         except (ET.ParseError, subprocess.CalledProcessError):
+            time.sleep(2)
             continue
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
         for target in ("Close app", "Allow", "While using the app", "Got it", label):
