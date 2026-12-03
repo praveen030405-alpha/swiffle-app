@@ -6619,7 +6619,7 @@ fun PdfCanvasScreen(
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .zIndex(8f)
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, bottom = if (showUiBars) 80.dp else 18.dp)
+                            .padding(start = 16.dp, end = 16.dp, bottom = if (showUiBars) 80.dp else 18.dp)
                     )
                 }
             }
