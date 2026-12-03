@@ -5,112 +5,40 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.swiffle.app.R
 import com.swiffle.app.auth.OrigamiAuth
-import com.swiffle.app.theme.ClaudeSans
-import com.swiffle.app.theme.ClaudeSerif
-import com.swiffle.app.theme.SwiffleMotion
-import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.PdfCanvasScreen
 import com.swiffle.app.ui.canvas.PdfPreloader
-import androidx.compose.ui.draw.blur
 import com.swiffle.app.ui.viewer.UniversalDocumentViewerScreen
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import com.swiffle.app.ui.components.swifflePopupBackdrop
-import androidx.compose.runtime.mutableStateMapOf
 
 const val MAX_RECENT_FILES = 15
 
@@ -201,7 +129,7 @@ private val SUPPORTED_DOC_MIME_TYPES = arrayOf(
 
 /**
  * Swiffle Home Screen & Navigation Drawer
- * Unified Dark Void + Obsidian Glassmorphic Editorial Design System matching Onboarding.
+ * Document workspace, with a solid Material hierarchy shared with Settings.
  */
 @Composable
 fun HomeScreen(
@@ -212,32 +140,12 @@ fun HomeScreen(
     onOpenAiChat: () -> Unit = {},
     onLogout: () -> Unit = {}
 ) {
-    val isDark = ThemeManager.isDarkThemeActive()
-    val tokens = rememberHomeTokens(isDark)
-
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val coroutineScope = rememberCoroutineScope()
-    val swiffleLogoPainter = painterResource(id = R.drawable.ic_swiffle_logo)
     val sharedPref = remember { context.getSharedPreferences("OrigamiPrefs", Context.MODE_PRIVATE) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val tabs = remember { listOf("All Documents", "Starred", "Annotated") }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedDrawerItem by remember { mutableStateOf("all_docs") }
-
-    LaunchedEffect(pagerState.currentPage) {
-        selectedTab = pagerState.currentPage
-        selectedDrawerItem = when (pagerState.currentPage) {
-            0 -> "all_docs"
-            1 -> "starred"
-            else -> "annotated"
-        }
-    }
-
-    var searchQuery by remember { mutableStateOf("") }
     var selectedPdfData by remember { mutableStateOf<Pair<Uri, String>?>(null) }
 
     fun getEffectiveAvatar(): String? {
@@ -443,471 +351,62 @@ fun HomeScreen(
         }
     }
 
-    val allDocsListState = rememberLazyListState()
-    val starredListState = rememberLazyListState()
-    val annotatedListState = rememberLazyListState()
-
-    var isPrewarming by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(220)
-        isPrewarming = false
-    }
-
-    val isScrollingFast by remember {
-        derivedStateOf {
-            allDocsListState.isScrollInProgress ||
-                starredListState.isScrollInProgress ||
-                annotatedListState.isScrollInProgress
-        }
-    }
-
-    LaunchedEffect(isScrollingFast) {
-        if (isScrollingFast) {
-            focusManager.clearFocus()
-            keyboardController?.hide()
-        }
-    }
-
-    val configuration = LocalConfiguration.current
-    val screenWidthDp = configuration.screenWidthDp
-    val drawerWidth = minOf(304.dp, (screenWidthDp - 72).coerceAtLeast(264).dp)
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-
-    BackHandler(enabled = drawerState.isOpen) {
-        coroutineScope.launch { drawerState.close() }
-    }
-
     val document = selectedPdfData
     val isPdf = document != null && document.second.substringAfterLast('.', "").lowercase() !in
         listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")
     var opening by remember(document) { mutableStateOf(isPdf) }
-    var profileMenuOpen by remember { mutableStateOf(false) }
-    val documentMenusOpen = remember { mutableStateMapOf<Pair<Int, String>, Boolean>() }
-    Box(Modifier.fillMaxSize().background(tokens.bgVoid)) {
+    fun openPicker() {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        pdfPickerLauncher.launch(SUPPORTED_DOC_MIME_TYPES)
+    }
+    val workspaceState = rememberSaveableStateHolder()
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         if (document == null || opening) {
-            val starredCount = remember(recentFiles, starredUris) {
-                recentFiles.count { starredUris.contains(it.uri.toString()) }
+            workspaceState.SaveableStateProvider("workspace") {
+                QuietHomeWorkspace(
+                    files = recentFiles,
+                    starredUris = starredUris,
+                    showRecentDocs = showRecentDocs,
+                    userName = currentUserName,
+                    userEmail = currentUserEmail,
+                    avatarUrl = currentUserAvatarUrl,
+                    onOpenPdf = ::openPicker,
+                    onOpenTools = onConvert,
+                    onOpenAi = onOpenAiChat,
+                    onOpenSettings = onOpenSettings,
+                    onLogout = onLogout,
+                    onOpenDocument = { file ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        addRecentFile(file.uri, file.name)
+                        PdfPreloader.preload(context, file.uri, file.name, 10)
+                        openDocument(file.uri, file.name)
+                    },
+                    onToggleStar = { toggleStar(it.uri) },
+                    onRemove = { file ->
+                        if (askBeforeDelete) filePendingDelete = file else deleteRecentFile(file)
+                    }
+                )
             }
-
-            ModalNavigationDrawer(
-                modifier = if (opening) Modifier.blur(24.dp) else Modifier.swifflePopupBackdrop(
-                    visible = profileMenuOpen || documentMenusOpen.isNotEmpty()
-                ),
-                drawerState = drawerState,
-                gesturesEnabled = true,
-                scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.65f else 0.36f),
-                drawerContent = {
-                    ObsidianNavigationDrawerContent(
-                        drawerWidth = drawerWidth,
-                        swiffleLogoPainter = swiffleLogoPainter,
-                        tokens = tokens,
-                        selectedDrawerItem = selectedDrawerItem,
-                        documentCount = recentFiles.size,
-                        starredCount = starredCount,
-                        onSelectTab = { itemKey, tabIndex ->
-                            selectedDrawerItem = itemKey
-                            coroutineScope.launch {
-                                drawerState.close()
-                                pagerState.animateScrollToPage(
-                                    page = tabIndex,
-                                    animationSpec = SwiffleMotion.SpringSpatial
-                                )
-                            }
-                        },
-                        onConvert = {
-                            coroutineScope.launch { drawerState.close() }
-                            onConvert()
-                        },
-                        onOpenAiChat = {
-                            coroutineScope.launch { drawerState.close() }
-                            onOpenAiChat()
-                        },
-                        onOpenSettings = {
-                            coroutineScope.launch { drawerState.close() }
-                            onOpenSettings()
-                        },
-                        onLogout = {
-                            coroutineScope.launch { drawerState.close() }
-                            onLogout()
-                        }
-                    )
-                }
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val density = LocalDensity.current
-                    val imeInsets = WindowInsets.ime
-                    val navigationBarInsets = WindowInsets.navigationBars
-                    val imeBottomPx by remember(imeInsets, density) {
-                        derivedStateOf { imeInsets.getBottom(density) }
+            filePendingDelete?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { filePendingDelete = null },
+                    title = { Text("Remove from library?") },
+                    text = { Text("“${target.name}” will no longer appear in recents. The original stays on your device.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { deleteRecentFile(target); filePendingDelete = null },
+                            modifier = Modifier.testTag("confirm_delete_button")
+                        ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { filePendingDelete = null },
+                            modifier = Modifier.testTag("cancel_delete_button")
+                        ) { Text("Cancel") }
                     }
-                    val navBarBottomPx by remember(navigationBarInsets, density) {
-                        derivedStateOf { navigationBarInsets.getBottom(density) }
-                    }
-                    val isImeVisible by remember {
-                        derivedStateOf { imeBottomPx > navBarBottomPx }
-                    }
-                    val imeHeightDp = with(density) { imeBottomPx.toDp() }
-                    val navBarHeightDp = with(density) { navBarBottomPx.toDp() }
-                    var isKeyboardOpen by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(imeInsets, navigationBarInsets, density) {
-                        snapshotFlow {
-                            imeInsets.getBottom(density) > navigationBarInsets.getBottom(density)
-                        }
-                            .distinctUntilChanged()
-                            .collect { open ->
-                                isKeyboardOpen = open
-                            }
-                    }
-
-                    LaunchedEffect(drawerState.targetValue) {
-                        if (drawerState.targetValue == DrawerValue.Open) {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                        }
-                    }
-
-                    Scaffold(
-                        containerColor = Color.Transparent,
-                        contentWindowInsets = WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Horizontal + WindowInsetsSides.Top
-                        ),
-                        modifier = Modifier
-                            .graphicsLayer { clip = true }
-                            .pointerInput(Unit) {
-                                detectTapGestures(onTap = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                })
-                            },
-                        floatingActionButton = {
-                            Box(
-                                modifier = Modifier
-                                    .navigationBarsPadding()
-                                    .imePadding()
-                            ) {
-                                AnimatedVisibility(
-                                    visible = !isImeVisible,
-                                    enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.88f),
-                                    exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.88f)
-                                ) {
-                                    ObsidianMorphicFab(
-                                        isCompact = isScrollingFast,
-                                        tokens = tokens,
-                                        forceCollapse = isKeyboardOpen,
-                                        onAddPdf = {
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            pdfPickerLauncher.launch(SUPPORTED_DOC_MIME_TYPES)
-                                        },
-                                        onConvert = {
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            onConvert()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    ) { paddingValues ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(paddingValues)
-                                .consumeWindowInsets(paddingValues),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .widthIn(max = 600.dp)
-                            ) {
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                // 1. Top Glassmorphic Search & Profile Bar
-                                ObsidianSearchIsland(
-                                    query = searchQuery,
-                                    onQueryChange = { searchQuery = it },
-                                    tokens = tokens,
-                                    currentUserEmail = currentUserEmail,
-                                    currentUserAvatarUrl = currentUserAvatarUrl,
-                                    currentUserName = currentUserName,
-                                    onOpenSettings = onOpenSettings,
-                                    onLogout = onLogout,
-                                    onProfileMenuVisibilityChanged = { profileMenuOpen = it },
-                                    onOpenDrawer = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        coroutineScope.launch {
-                                            if (drawerState.isOpen) drawerState.close() else drawerState.open()
-                                        }
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // 2. Top-left "View all" + Swipeable Horizontal Tool Rectangle Cards
-                                ObsidianToolsCarouselSection(
-                                    tokens = tokens,
-                                    onOpenTools = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        onConvert()
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                // 3. Glassmorphic Connected Segmented Tab Bar
-                                ObsidianSegmentedTabBar(
-                                    tabs = tabs,
-                                    pagerState = pagerState,
-                                    tokens = tokens,
-                                    onSelectTab = { index ->
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(
-                                                page = index,
-                                                animationSpec = SwiffleMotion.SpringSpatial
-                                            )
-                                        }
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                // 4. Horizontal Pager across All Documents / Starred / Annotated
-                                HorizontalPager(
-                                    state = pagerState,
-                                    beyondViewportPageCount = 2,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                ) { pageIndex ->
-                                    val pageListState = when (pageIndex) {
-                                        0 -> allDocsListState
-                                        1 -> starredListState
-                                        else -> annotatedListState
-                                    }
-
-                                    val pageFiles = remember(pageIndex, searchQuery, recentFiles, starredUris, showRecentDocs) {
-                                        if (!showRecentDocs && pageIndex == 0 && searchQuery.isBlank()) {
-                                            emptyList()
-                                        } else {
-                                            val base = if (searchQuery.isBlank()) {
-                                                recentFiles
-                                            } else {
-                                                recentFiles.filter { it.name.contains(searchQuery, ignoreCase = true) }
-                                            }
-                                            when (pageIndex) {
-                                                0 -> base
-                                                1 -> base.filter { starredUris.contains(it.uri.toString()) }
-                                                else -> emptyList()
-                                            }
-                                        }
-                                    }
-
-                                    val listBottomPadding = if (isImeVisible) {
-                                        maxOf(imeHeightDp, navBarHeightDp) + 16.dp
-                                    } else {
-                                        navBarHeightDp + 104.dp
-                                    }
-
-                                    LazyColumn(
-                                        state = pageListState,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(
-                                            top = 6.dp,
-                                            bottom = listBottomPadding
-                                        )
-                                    ) {
-                                        item(key = "section_header_$pageIndex") {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 20.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = when {
-                                                        searchQuery.isNotBlank() -> "SEARCH RESULTS"
-                                                        pageIndex == 0 -> "ALL DOCUMENTS"
-                                                        pageIndex == 1 -> "STARRED"
-                                                        else -> "ANNOTATED"
-                                                    },
-                                                    color = tokens.accentRose,
-                                                    fontFamily = ClaudeSans,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp,
-                                                    letterSpacing = 1.5.sp
-                                                )
-                                                Text(
-                                                    text = "${pageFiles.size} ${if (pageFiles.size == 1) "file" else "files"}",
-                                                    color = tokens.textMuted,
-                                                    fontFamily = ClaudeSans,
-                                                    fontSize = 12.sp,
-                                                    style = TextStyle(fontFeatureSettings = "tnum")
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                        }
-
-                                        if (isPrewarming && recentFiles.isEmpty()) {
-                                            items(4) {
-                                                ObsidianSkeletonDocumentRow(tokens = tokens)
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                            }
-                                        } else if (pageFiles.isEmpty()) {
-                                            item(key = "empty_state_$pageIndex") {
-                                                when (pageIndex) {
-                                                    0 -> ObsidianEmptyStateCard(
-                                                        icon = if (searchQuery.isNotBlank()) Icons.Rounded.Search else Icons.Rounded.FolderOpen,
-                                                        iconTint = tokens.accentRose,
-                                                        title = if (searchQuery.isNotBlank()) {
-                                                            "No matches for \"$searchQuery\""
-                                                        } else {
-                                                            "Your library is clear"
-                                                        },
-                                                        description = if (searchQuery.isNotBlank()) {
-                                                            "Try a different filename or clear the search filter."
-                                                        } else {
-                                                            "Open a PDF, Word, or spreadsheet file to start reading and annotating."
-                                                        },
-                                                        tokens = tokens,
-                                                        actionLabel = if (searchQuery.isNotBlank()) null else "Browse documents",
-                                                        onAction = if (searchQuery.isNotBlank()) {
-                                                            null
-                                                        } else {
-                                                            { pdfPickerLauncher.launch(SUPPORTED_DOC_MIME_TYPES) }
-                                                        }
-                                                    )
-                                                    1 -> ObsidianEmptyStateCard(
-                                                        icon = Icons.Filled.Star,
-                                                        iconTint = tokens.starAmber,
-                                                        title = "No starred documents",
-                                                        description = "Tap the star icon on any file in your library to keep it close at hand.",
-                                                        tokens = tokens
-                                                    )
-                                                    else -> ObsidianEmptyStateCard(
-                                                        icon = Icons.Outlined.EditNote,
-                                                        iconTint = tokens.accentRose,
-                                                        title = "No annotated documents",
-                                                        description = "Notes, highlights, and bookmarks added while reading will collect here.",
-                                                        tokens = tokens
-                                                    )
-                                                }
-                                            }
-                                        } else {
-                                            items(pageFiles, key = { it.uri.toString() }) { file ->
-                                                val menuKey = pageIndex to file.uri.toString()
-                                                val isStarred = starredUris.contains(file.uri.toString())
-                                                ObsidianDocumentRow(
-                                                    file = file,
-                                                    tokens = tokens,
-                                                    isStarred = isStarred,
-                                                    onClick = {
-                                                        addRecentFile(file.uri, file.name)
-                                                        PdfPreloader.preload(context, file.uri, file.name, 10)
-                                                        openDocument(file.uri, file.name)
-                                                    },
-                                                    onDelete = {
-                                                        if (askBeforeDelete) {
-                                                            filePendingDelete = file
-                                                        } else {
-                                                            deleteRecentFile(file)
-                                                        }
-                                                    },
-                                                    onToggleStar = { toggleStar(file.uri) },
-                                                    onMenuVisibilityChanged = { open ->
-                                                        if (open) documentMenusOpen[menuKey] = true
-                                                        else documentMenusOpen.remove(menuKey)
-                                                    }
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Obsidian Glass Delete Confirmation Dialog
-                        filePendingDelete?.let { target ->
-                            val dialogShape = RoundedCornerShape(24.dp)
-                            AlertDialog(
-                                onDismissRequest = { filePendingDelete = null },
-                                shape = dialogShape,
-                                containerColor = if (tokens.isDark) Color(0xFF0E0E13) else tokens.cardTop,
-                                titleContentColor = tokens.textPrimary,
-                                textContentColor = tokens.textSecondary,
-                                title = {
-                                    Text(
-                                        text = "Remove document?",
-                                        fontFamily = ClaudeSerif,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 20.sp,
-                                        color = tokens.textPrimary
-                                    )
-                                },
-                                text = {
-                                    Text(
-                                        text = "Remove \"${target.name}\" from your recent library? The original file stays on your device.",
-                                        fontFamily = ClaudeSans,
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        color = tokens.textSecondary
-                                    )
-                                },
-                                confirmButton = {
-                                    val btnShape = RoundedCornerShape(999.dp)
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(btnShape)
-                                            .background(tokens.dangerRose.copy(alpha = 0.16f))
-                                            .border(0.8.dp, tokens.dangerRose.copy(alpha = 0.45f), btnShape)
-                                            .clickable {
-                                                deleteRecentFile(target)
-                                                filePendingDelete = null
-                                            }
-                                            .padding(horizontal = 18.dp)
-                                            .testTag("confirm_delete_button"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Remove",
-                                            fontFamily = ClaudeSans,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp,
-                                            color = tokens.dangerRose
-                                        )
-                                    }
-                                },
-                                dismissButton = {
-                                    val btnShape = RoundedCornerShape(999.dp)
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(btnShape)
-                                            .border(0.8.dp, tokens.borderSubtle, btnShape)
-                                            .clickable { filePendingDelete = null }
-                                            .padding(horizontal = 18.dp)
-                                            .testTag("cancel_delete_button"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Cancel",
-                                            fontFamily = ClaudeSans,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            color = tokens.textPrimary
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
         if (document != null) {
