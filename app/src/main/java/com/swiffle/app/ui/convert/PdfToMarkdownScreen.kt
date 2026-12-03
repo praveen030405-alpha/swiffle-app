@@ -686,14 +686,14 @@ private fun PdfSourceCard(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(accentViolet.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                        .border(0.9.dp, accentViolet.copy(alpha = 0.38f), RoundedCornerShape(16.dp)),
+                        .background(tokens.accentRose.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
+                        .border(0.9.dp, tokens.accentRose.copy(alpha = 0.38f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PictureAsPdf,
                         contentDescription = "Select PDF",
-                        tint = accentViolet,
+                        tint = tokens.accentRose,
                         modifier = Modifier.size(28.dp)
                     )
                 }

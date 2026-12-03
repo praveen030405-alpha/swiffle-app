@@ -1,0 +1,46 @@
+name: Verify Android reader text motion
+
+on:
+  push:
+    branches: [swiffle-pdf-reader-review]
+    paths:
+      - 'app/src/main/java/com/swiffle/app/ui/canvas/LiveMarkdownText.kt'
+      - 'app/src/androidTest/java/com/swiffle/app/ui/canvas/**'
+      - 'app/build.gradle.kts'
+      - '.github/workflows/verify-reader-motion.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-reader-motion
+  cancel-in-progress: true
+
+jobs:
+  motion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start Android emulator and verify actual Compose rendering
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          echo no | "$sdk/avdmanager" create avd --force --name reply-motion --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" @reply-motion -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/reply-motion-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; tail -40 /tmp/reply-motion-emulator.log' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.LiveMarkdownTextTest
