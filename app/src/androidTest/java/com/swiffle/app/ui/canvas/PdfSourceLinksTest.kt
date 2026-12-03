@@ -51,7 +51,8 @@ class PdfSourceReaderIntegrationTest {
         val file = File.createTempFile("source-link-fixture", ".pdf", context.cacheDir)
         val quote = "The applicable fee is four hundred rupees."
         try {
-            PdfDocument().use { pdf ->
+            val pdf = PdfDocument()
+            try {
                 for (pageNumber in 1..3) {
                     val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 1100, pageNumber).create())
                     val paint = Paint().apply { textSize = 18f; isAntiAlias = true }
@@ -59,7 +60,9 @@ class PdfSourceReaderIntegrationTest {
                     if (pageNumber == 3) page.canvas.drawText(quote, 45f, 480f, paint)
                     pdf.finishPage(page)
                 }
-                file.outputStream().use(pdf::writeTo)
+                file.outputStream().use { pdf.writeTo(it) }
+            } finally {
+                pdf.close()
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW, uri, context, PdfViewerActivity::class.java)
