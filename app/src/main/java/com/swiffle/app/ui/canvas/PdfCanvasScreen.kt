@@ -1151,7 +1151,6 @@ fun PdfCanvasScreen(
     val ocrRectsCache = remember { mutableMapOf<Int, List<CharRect>>() }
 
     var showSelectionOverflow by remember(pdfUri) { mutableStateOf(false) }
-    var headerOverflowOpen by remember(pdfUri) { mutableStateOf(false) }
 
     var showAskSwiffleSheet by remember { mutableStateOf(false) }
 
@@ -3606,9 +3605,9 @@ fun PdfCanvasScreen(
                 .then(
                     if (supportsBlur && (isClosing || pageCount == 0)) Modifier.blur(20.dp)
                     else Modifier.swifflePopupBackdrop(
-                        headerOverflowOpen || showSelectionOverflow || showAskSwiffleSheet ||
-                            showGoToPageDialog || showDetailsDialog || showThumbnails ||
-                            showBookmarks || godVoiceState == 2
+                        // Reader overflows are non-modal; leave the page pixels untouched.
+                        showAskSwiffleSheet || showGoToPageDialog || showDetailsDialog ||
+                            showThumbnails || showBookmarks || godVoiceState == 2
                     )
                 )
 
@@ -5855,7 +5854,6 @@ fun PdfCanvasScreen(
 
             visible = showUiBars && !isSearchExpanded && pageCount > 0,
 
-            onOverflowVisibilityChange = { headerOverflowOpen = it },
             isDark = isDark,
 
             onBack = { triggerClose() },

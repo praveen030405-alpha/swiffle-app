@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,14 +103,10 @@ internal fun PdfSelectionActionPill(
                 IconButton(onClick = { onOverflowChange(true) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, "More selection actions", tint = textColor, modifier = Modifier.size(20.dp))
                 }
-                val menuShape = RoundedCornerShape(24.dp)
-                DropdownMenu(
+                PdfReaderOverflowMenu(
                     expanded = overflowExpanded,
                     onDismissRequest = { onOverflowChange(false) },
-                    modifier = Modifier.swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true),
-                    shape = menuShape,
-                    containerColor = Color.Transparent,
-                    tonalElevation = 0.dp
+                    isDark = isDark
                 ) {
                     fun invoke(action: () -> Unit) {
                         onOverflowChange(false)

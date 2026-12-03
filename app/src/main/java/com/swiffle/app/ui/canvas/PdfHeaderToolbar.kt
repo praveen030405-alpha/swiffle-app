@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.theme.GoogleSans
-import com.swiffle.app.ui.components.swiffleLiquidGlass
 
 /**
  * High-Class Native Material 4 / Material 3 Pro Top App Bar for PDF Immersion Canvas:
@@ -79,21 +78,13 @@ fun PdfHeaderToolbar(
     hasUnsavedEdits: Boolean = false,
     onToggleEditMode: () -> Unit = {},
     onSaveEditedPdf: () -> Unit = {},
-    modifier: Modifier = Modifier,
-    onOverflowVisibilityChange: (Boolean) -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showOverflow by remember { mutableStateOf(false) }
 
-    val notifyOverflow by rememberUpdatedState(onOverflowVisibilityChange)
     LaunchedEffect(visible) {
         if (!visible) showOverflow = false
-    }
-    if (showOverflow && visible) {
-        DisposableEffect(Unit) {
-            notifyOverflow(true)
-            onDispose { notifyOverflow(false) }
-        }
     }
 
     // Windows 11 Fluent WinUI 3 CommandBar Tokens
@@ -259,17 +250,11 @@ fun PdfHeaderToolbar(
                             )
                         }
 
-                        val menuShape = RoundedCornerShape(24.dp)
-                        DropdownMenu(
+                        PdfReaderOverflowMenu(
                             expanded = showOverflow && visible,
                             onDismissRequest = { showOverflow = false },
-                            shape = menuShape,
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp,
-                            shadowElevation = if (isDark) 18.dp else 10.dp,
-                            modifier = Modifier
-                                .widthIn(min = 220.dp, max = 280.dp)
-                                .swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true)
+                            isDark = isDark,
+                            minWidth = 220.dp
                         ) {
                             // Swiffle AI Assistant
                             DropdownMenuItem(
