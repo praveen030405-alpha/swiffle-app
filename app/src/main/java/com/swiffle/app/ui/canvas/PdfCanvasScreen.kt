@@ -1159,9 +1159,12 @@ fun PdfCanvasScreen(
     var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
     var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
     var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
+    var closeAskSwiffleRequested by remember(pdfUri) { mutableStateOf(false) }
+    val askSwiffleBackdrop = rememberPdfPillBackdrop(askSwiffleCloudRequest != null)
 
     fun dismissAskSwiffleCloud() {
         askSwiffleCloudRequest = null
+        closeAskSwiffleRequested = false
         showDockDuringAskSwiffle = true
     }
 
@@ -1783,7 +1786,7 @@ fun PdfCanvasScreen(
             showAskSwiffleSheet = false
 
         } else if (askSwiffleCloudRequest != null) {
-            dismissAskSwiffleCloud()
+            closeAskSwiffleRequested = true
 
         } else if (currentSelection != null) {
             selectionController.clearSelection()
@@ -3691,6 +3694,7 @@ fun PdfCanvasScreen(
                 modifier = Modifier
 
                     .fillMaxSize()
+                    .then(askSwiffleBackdrop?.recordSource() ?: Modifier)
 
                     .pointerInput(isLandscape, screenWidth, screenHeight) {
 
@@ -6276,6 +6280,7 @@ fun PdfCanvasScreen(
                 onAsk = ask@{
                     val request = PdfSelectionAsk.from(activeSelection.text) ?: return@ask
                     showDockDuringAskSwiffle = false
+                    closeAskSwiffleRequested = false
                     askSwiffleCloudSession += 1
                     askSwiffleCloudRequest = request
                     showSelectionOverflow = false
@@ -6343,7 +6348,8 @@ fun PdfCanvasScreen(
                 key(session) {
                     PdfAskSwiffleCloud(
                         request = request,
-                        isDark = isDark,
+                        backdrop = askSwiffleBackdrop,
+                        dismissRequested = closeAskSwiffleRequested,
                         onDismiss = { dismissAskSwiffleCloud() },
                         onDockVisibilityChange = { visible ->
                             if (askSwiffleCloudRequest != null && askSwiffleCloudSession == session) {

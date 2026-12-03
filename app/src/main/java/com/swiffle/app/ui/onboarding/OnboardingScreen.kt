@@ -2,32 +2,23 @@ package com.swiffle.app.ui.onboarding
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,49 +27,27 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,52 +55,24 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import com.swiffle.app.R
 import com.swiffle.app.auth.AuthState
 import com.swiffle.app.auth.OrigamiAuth
 import com.swiffle.app.theme.*
-import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
 import com.swiffle.app.ui.components.GoogleSignInButton
-import com.swiffle.app.ui.components.M3ConnectedLoadingToSuccessTick
 import com.swiffle.app.ui.components.M3ExpressiveMorphingShapeLoader
 import com.swiffle.app.ui.components.MaroonAccentRose
-import com.swiffle.app.ui.components.swiffleLiquidGlass
-import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 
 import com.swiffle.app.ui.components.OnboardingHaptics
-import com.swiffle.app.ui.components.OnboardingImageMemoryManager
-import com.swiffle.app.ui.components.OnboardingPagerMemoryEffect
-import com.swiffle.app.ui.components.OnboardingStageMemoryEffect
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
-import kotlin.math.roundToInt
 
-/**
- * ══════════════════════════════════════════════════════════════════════════════
- *  SWIFFLE PRODUCTION-GRADE FLUID VERTICAL ONBOARDING & IN-PLACE TRANSFORMATION
- * ══════════════════════════════════════════════════════════════════════════════
- * - Vertical Seamless Pager (`VerticalPager`): Advancing between onboarding steps
- *   via "Next" or touch swipe flows vertically with spring physics and vertical
- *   depth parallax.
- * - In-Place Loading -> Success Transformation: A single unified layout where the
- *   morphing shape loader, headline, and status pill smoothly transform in-place
- *   into the animated checkmark seal, readiness cards, and primary workspace CTA.
- * - Clean Professional Wording: Zero font names, zero coding/technical jargon,
- *   and zero external tool names anywhere in copy or canvas visuals.
- */
+/** A short welcome with optional account setup. */
 private enum class OnboardingStage(val index: Int) {
     GATEWAY(0),
-    CREDENTIALS(1),
-    FEATURE_TOUR(2),
-    WORKSPACE_READY(3)
+    CREDENTIALS(1)
 }
 
 @Composable
@@ -145,95 +86,29 @@ fun OnboardingScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val authState by OrigamiAuth.authState.collectAsState()
 
-    var currentStage by remember { mutableStateOf(OnboardingStage.GATEWAY) }
-    var previousStageBeforeTour by remember { mutableStateOf(OnboardingStage.GATEWAY) }
+    var currentStage by rememberSaveable { mutableStateOf(OnboardingStage.GATEWAY) }
     var isSpinningAuth by remember { mutableStateOf(false) }
     var isAuthSuccess by remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
-    var activeTourSubStep by remember { mutableIntStateOf(0) }
-    var tourDepthProgress by remember { mutableFloatStateOf(0f) }
 
-    // Automatically clear inactive screen bitmap caches on every onboarding stage transition
-    OnboardingStageMemoryEffect(currentStageIndex = currentStage.index)
-
-    LaunchedEffect(currentStage) {
-        onStageChanged(currentStage.index)
-        if (currentStage != OnboardingStage.FEATURE_TOUR) {
-            activeTourSubStep = 0
-            tourDepthProgress = if (currentStage == OnboardingStage.WORKSPACE_READY) 1f else 0f
-        }
-    }
+    LaunchedEffect(currentStage) { onStageChanged(currentStage.index) }
 
     fun finishIntoWorkspace() {
         if (isExiting) return
-        coroutineScope.launch {
-            isExiting = true
-            OnboardingImageMemoryManager.clearAllOnboardingBitmapCaches(context)
-            onAllSetReached()
-            delay(180)
-            onOnboardingComplete()
-        }
+        isExiting = true
+        onAllSetReached()
+        // The host's existing route transition handles the visual handoff.
+        onOnboardingComplete()
     }
-
-    fun advanceToFeatureTour(fromStage: OnboardingStage) {
-        previousStageBeforeTour = fromStage
-        currentStage = OnboardingStage.FEATURE_TOUR
-    }
-
-    LaunchedEffect(authState) {
-        when (val state = authState) {
-            is AuthState.Authenticated -> {
-                isSpinningAuth = false
-                isAuthSuccess = true
-                delay(220)
-                if (currentStage == OnboardingStage.GATEWAY || currentStage == OnboardingStage.CREDENTIALS) {
-                    advanceToFeatureTour(currentStage)
-                }
-            }
-            is AuthState.Idle -> {
-                isSpinningAuth = false
-                isAuthSuccess = false
-            }
-            is AuthState.Error -> {
-                isSpinningAuth = false
-                isAuthSuccess = false
-                if (!OrigamiAuth.isUserCancellation(Exception(state.message))) {
-                    snackbarHostState.showSnackbar(state.message)
-                }
-            }
-            else -> {}
-        }
-    }
-
-    val exitAlpha by animateFloatAsState(
-        targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(180),
-        label = "exit_alpha"
-    )
-
-    val exitScale by animateFloatAsState(
-        targetValue = if (isExiting) 1.03f else 1f,
-        animationSpec = SwiffleMotion.SpringSpatial,
-        label = "exit_scale"
-    )
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = Color.Black
     ) { _ ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = exitAlpha
-                    scaleX = exitScale
-                    scaleY = exitScale
-                }
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             StageZeroAuthGate(
                 currentStage = currentStage,
                 onStageChange = { currentStage = it },
-                previousStageBeforeTour = previousStageBeforeTour,
                 authState = authState,
                 isSpinningAuth = isSpinningAuth,
                 isAuthSuccess = isAuthSuccess,
@@ -247,7 +122,10 @@ fun OnboardingScreen(
                         isSpinningAuth = true
                         try {
                             val result = OrigamiAuth.signInWithGoogle(context)
-                            result.onFailure { error ->
+                            result.onSuccess {
+                                isAuthSuccess = true
+                                finishIntoWorkspace()
+                            }.onFailure { error ->
                                 if (!OrigamiAuth.isUserCancellation(error)) {
                                     snackbarHostState.showSnackbar(
                                         error.localizedMessage ?: "Sign-in could not be completed. Check your connection and try again."
@@ -275,7 +153,8 @@ fun OnboardingScreen(
                                 .putString("user_mode", "authenticated")
                                 .apply()
                             isSpinningAuth = false
-                            advanceToFeatureTour(OnboardingStage.CREDENTIALS)
+                            isAuthSuccess = true
+                            finishIntoWorkspace()
                         }
                     }
                 },
@@ -297,7 +176,8 @@ fun OnboardingScreen(
                                 .putString("user_mode", "authenticated")
                                 .apply()
                             isSpinningAuth = false
-                            advanceToFeatureTour(OnboardingStage.CREDENTIALS)
+                            isAuthSuccess = true
+                            finishIntoWorkspace()
                         }
                     }
                 },
@@ -314,14 +194,7 @@ fun OnboardingScreen(
                         val oldGuestAvatar = java.io.File(context.filesDir, "custom_profile_avatar.jpg")
                         if (oldGuestAvatar.exists()) oldGuestAvatar.delete()
                     } catch (_: Exception) {}
-                    advanceToFeatureTour(currentStage)
-                },
-                onEnterWorkspace = {
                     finishIntoWorkspace()
-                },
-                onTourScrollProgressChanged = { stepIdx, depthProgress ->
-                    activeTourSubStep = stepIdx
-                    tourDepthProgress = depthProgress
                 }
             )
         }
@@ -332,15 +205,12 @@ fun OnboardingScreen(
 private fun StageZeroAuthGate(
     currentStage: OnboardingStage,
     onStageChange: (OnboardingStage) -> Unit,
-    previousStageBeforeTour: OnboardingStage,
     authState: AuthState,
     onShowMessage: (String) -> Unit,
     onGoogleSignInClick: () -> Unit,
     onEmailSignInClick: (String, String, Boolean) -> Unit,
     onEmailSignUpClick: (String, String, String) -> Unit,
     onGuestClick: () -> Unit,
-    onEnterWorkspace: () -> Unit,
-    onTourScrollProgressChanged: (Int, Float) -> Unit = { _, _ -> },
     isSpinningAuth: Boolean,
     isAuthSuccess: Boolean = false
 ) {
@@ -391,26 +261,7 @@ private fun StageZeroAuthGate(
                         onGuestClick = onGuestClick
                     )
                 }
-                OnboardingStage.FEATURE_TOUR -> {
-                    InteractiveFeatureTourScreen(
-                        onBackToPreviousStage = {
-                            onStageChange(previousStageBeforeTour)
-                        },
-                        onTourFinished = {
-                            onStageChange(OnboardingStage.WORKSPACE_READY)
-                        },
-                        onScrollProgressChanged = onTourScrollProgressChanged
-                    )
-                }
-                OnboardingStage.WORKSPACE_READY -> {
-                    // Terminal stage: system Back enters workspace
-                    BackHandler {
-                        onEnterWorkspace()
-                    }
-                    WorkspaceLoadingAndAllSetScreen(
-                        onEnterWorkspace = onEnterWorkspace
-                    )
-                }
+
             }
         }
     }
@@ -524,257 +375,79 @@ private fun AuthSanctuaryGateway(
     onGetStarted: () -> Unit,
     onGuestClick: () -> Unit
 ) {
-    var selectedLanguage by remember { mutableStateOf("English (US)") }
-    var showLanguageMenu by remember { mutableStateOf(false) }
-    val availableLanguages = listOf("English (US)", "Español", "Français", "Deutsch", "日本語", "हिन्दी")
-
-    Box(modifier = Modifier.fillMaxSize().swifflePopupBackdrop(showLanguageMenu)) {
-        // 1. Top Glassmorphic Language Selector Pill + Wide Corner-Clean Overflow Menu
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val langPillShape = RoundedCornerShape(999.dp)
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(langPillShape)
-                    .clickable { showLanguageMenu = true }
-                    .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(langPillShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.14f),
-                                    Color.White.copy(alpha = 0.06f)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 0.8.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.28f),
-                                    Color.White.copy(alpha = 0.10f)
-                                )
-                            ),
-                            shape = langPillShape
-                        )
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_internet_globe),
-                        contentDescription = "Select language",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = selectedLanguage,
-                        fontFamily = ClaudeSans,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color(0xFFD8BFC7),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            }
-
-            val menuShape = RoundedCornerShape(24.dp)
-            DropdownMenu(
-                expanded = showLanguageMenu,
-                onDismissRequest = { showLanguageMenu = false },
-                offset = DpOffset(x = 0.dp, y = 8.dp),
-                shape = menuShape,
-                containerColor = Color.Transparent,
-                tonalElevation = 0.dp,
-                shadowElevation = 18.dp,
-                modifier = Modifier
-                    .width(220.dp)
-                    .swiffleLiquidGlass(menuShape, isDark = true, readableBackdrop = true)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                availableLanguages.forEach { lang ->
-                    val isSelected = lang == selectedLanguage
-                    val itemShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(itemShape)
-                            .background(
-                                if (isSelected) {
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.20f),
-                                            Color.White.copy(alpha = 0.10f)
-                                        )
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, Color.Transparent)
-                                    )
-                                }
-                            )
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(
-                                        width = 0.8.dp,
-                                        color = Color.White.copy(alpha = 0.30f),
-                                        shape = itemShape
-                                    )
-                                } else Modifier
-                            )
-                            .clickable {
-                                selectedLanguage = lang
-                                showLanguageMenu = false
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = lang,
-                                fontFamily = ClaudeSans,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) Color.White else Color(0xFFD8BFC7)
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Center Hero (Exact Coordinate Match with SplashScreen — Pure Logo, No Rings/Holes)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        contentAlignment = Alignment.Center
+    ) {
+        val viewportHeight = maxHeight
         Column(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .align(Alignment.Center)
-                .padding(horizontal = 24.dp),
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = viewportHeight)
+                .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Image(
-                painter = painterResource(id = R.drawable.ic_swiffle_logo),
-                contentDescription = "Swiffle Logo",
-                modifier = Modifier.size(112.dp)
+                painter = painterResource(R.drawable.ic_swiffle_logo),
+                contentDescription = null,
+                modifier = Modifier.size(84.dp)
             )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
+            Spacer(Modifier.height(18.dp))
             Text(
                 text = "Swiffle",
                 fontFamily = ClaudeSerif,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 42.sp,
-                lineHeight = 50.sp,
+                fontSize = 40.sp,
+                lineHeight = 48.sp,
                 color = Color.White,
-                textAlign = TextAlign.Center,
-                letterSpacing = (-0.4).sp
+                textAlign = TextAlign.Center
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Read, annotate and convert your documents in one workspace.",
+                text = "Read, mark up, and convert your documents.",
                 fontFamily = ClaudeSans,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
                 color = Color(0xFFD8BFC7),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp)
+                textAlign = TextAlign.Center
             )
-        }
 
-        // 3. Bottom Mild-White Glassmorphic Action Stack
-        Column(
-            modifier = Modifier
-                .widthIn(max = 540.dp)
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+            Spacer(Modifier.height(34.dp))
             GlassWhitePrimaryPillButton(
-                onClick = onGetStarted,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("get_started_button")
+                onClick = onGuestClick,
+                modifier = Modifier.fillMaxWidth().testTag("continue_guest_button")
             ) {
                 Text(
-                    text = "Get started",
+                    text = "Open workspace",
                     fontFamily = ClaudeSans,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
-                    lineHeight = 22.sp,
                     color = Color.White
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            GlassWhiteSecondaryPillButton(
-                onClick = onGuestClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("continue_guest_button")
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = onGetStarted,
+                modifier = Modifier.testTag("get_started_button")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Person,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Continue as guest",
+                    text = "Sign in or create an account",
                     fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    color = Color.White
+                    fontSize = 14.sp,
+                    color = MaroonAccentRose
                 )
             }
+            Text(
+                text = "No account needed to open a PDF.",
+                fontFamily = ClaudeSans,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = Color(0xFFD8BFC7),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -1518,1318 +1191,6 @@ private fun AuthStudioCredentialScreen(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
-        }
-    }
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════════════════
- *  STAGE 2: EDITORIAL VERTICAL ONBOARDING TOUR (`VerticalPager`)
- * ══════════════════════════════════════════════════════════════════════════════
- * Architectural restraint, strict 24dp keyline alignment, single showcase card per
- * step with zero overlapping floating badges or concentric ring clutter, and clean
- * two-line editorial copy.
- */
-private data class FeatureSpecItem(
-    val icon: ImageVector,
-    val label: String
-)
-
-private data class FeatureTourStepData(
-    val stepIndex: Int,
-    @RawRes val videoResId: Int,
-    val overlineCategory: String,
-    val headline: String,
-    val description: String,
-    val specLeft: FeatureSpecItem,
-    val specRight: FeatureSpecItem
-)
-
-@Composable
-private fun InteractiveFeatureTourScreen(
-    onBackToPreviousStage: () -> Unit,
-    onTourFinished: () -> Unit,
-    onScrollProgressChanged: (Int, Float) -> Unit = { _, _ -> }
-) {
-    val steps = remember {
-        listOf(
-            FeatureTourStepData(
-                stepIndex = 0,
-                videoResId = R.raw.workflow_pdf_edit,
-                overlineCategory = "EFFORTLESS EDITING",
-                headline = "Edit documents like a note.",
-                description = "Update paragraphs and refine layouts while keeping original styling intact.",
-                specLeft = FeatureSpecItem(
-                    icon = Icons.Rounded.Draw,
-                    label = "Natural flow"
-                ),
-                specRight = FeatureSpecItem(
-                    icon = Icons.Rounded.Verified,
-                    label = "Layout intact"
-                )
-            ),
-            FeatureTourStepData(
-                stepIndex = 1,
-                videoResId = R.raw.workflow_ai_insight,
-                overlineCategory = "INSTANT CLARITY",
-                headline = "Key takeaways in seconds.",
-                description = "Review long agreements faster with concise summaries and direct page links.",
-                specLeft = FeatureSpecItem(
-                    icon = Icons.Rounded.Description,
-                    label = "Page links"
-                ),
-                specRight = FeatureSpecItem(
-                    icon = Icons.Rounded.Lock,
-                    label = "On-device privacy"
-                )
-            ),
-            FeatureTourStepData(
-                stepIndex = 2,
-                videoResId = R.raw.workflow_table_extract,
-                overlineCategory = "ORGANIZED TABLES",
-                headline = "Turn pages into clean tables.",
-                description = "Capture schedules and financial summaries with structured rows and totals.",
-                specLeft = FeatureSpecItem(
-                    icon = Icons.Rounded.GridOn,
-                    label = "Clean structure"
-                ),
-                specRight = FeatureSpecItem(
-                    icon = Icons.Rounded.TableChart,
-                    label = "Verified totals"
-                )
-            )
-        )
-    }
-
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { steps.size })
-    val coroutineScope = rememberCoroutineScope()
-
-    // Clear off-screen tour page bitmap caches whenever the vertical pager settles on a new step
-    OnboardingPagerMemoryEffect(pagerState = pagerState)
-
-    LaunchedEffect(pagerState) {
-        val lastIdx = (steps.size - 1).coerceAtLeast(1).toFloat()
-        snapshotFlow {
-            val normalized = ((pagerState.currentPage + pagerState.currentPageOffsetFraction) / lastIdx)
-                .coerceIn(0f, 1f)
-            pagerState.currentPage to normalized
-        }.collect { (page, normalized) ->
-            onScrollProgressChanged(page, normalized)
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "vertical_tour_master_clock")
-    val showcaseProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "showcase_cycle_progress"
-    )
-
-    BackHandler {
-        if (pagerState.currentPage > 0) {
-            coroutineScope.launch {
-                pagerState.animateScrollToPage(
-                    page = pagerState.currentPage - 1,
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 290f)
-                )
-            }
-        } else {
-            onBackToPreviousStage()
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 540.dp)
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // 1. Minimalist Top Bar (Back Button · Quiet Step Counter · Text Skip Action)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            if (pagerState.currentPage > 0) {
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(
-                                        page = pagerState.currentPage - 1,
-                                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 290f)
-                                    )
-                                }
-                            } else {
-                                onBackToPreviousStage()
-                            }
-                        }
-                        .testTag("tour_back_button"),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Previous step",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = "0${pagerState.currentPage + 1}  /  0${steps.size}",
-                    fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    letterSpacing = 1.4.sp,
-                    color = Color(0xFFD8BFC7).copy(alpha = 0.78f),
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onTourFinished)
-                        .padding(horizontal = 12.dp)
-                        .testTag("tour_skip_button"),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Text(
-                        text = "Skip",
-                        fontFamily = ClaudeSans,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        color = Color(0xFFD8BFC7).copy(alpha = 0.85f)
-                    )
-                }
-            }
-
-            // 2. Seamless VerticalPager + Subtle Finger-Following Circular Progress Indicator
-            val continuousProgress = (
-                (pagerState.currentPage + pagerState.currentPageOffsetFraction + 1f) / steps.size.toFloat()
-            ).coerceIn(0.08f, 1f)
-
-            var isSwipingWithFinger by remember { mutableStateOf(false) }
-            var activePointerOffset by remember { mutableStateOf(Offset.Zero) }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial
-                            )
-                            val downPos = down.position
-                            activePointerOffset = downPos
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                        ?: event.changes.firstOrNull { it.pressed }
-                                        ?: break
-                                    if (!change.pressed) break
-                                    activePointerOffset = change.position
-                                    if (!isSwipingWithFinger &&
-                                        (change.position - downPos).getDistance() > viewConfiguration.touchSlop
-                                    ) {
-                                        isSwipingWithFinger = true
-                                    }
-                                }
-                            } finally {
-                                isSwipingWithFinger = false
-                            }
-                        }
-                    }
-            ) {
-                VerticalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = 1
-                ) { pageIndex ->
-                    val stepData = steps[pageIndex]
-                    val signedOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
-                    val absOffset = signedOffset.absoluteValue.coerceIn(0f, 1f)
-
-                    val pageScale = lerp(0.95f, 1f, 1f - absOffset)
-                    val pageAlpha = lerp(0.30f, 1f, 1f - absOffset)
-
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp)
-                            .graphicsLayer {
-                                scaleX = pageScale
-                                scaleY = pageScale
-                                alpha = pageAlpha
-                                translationY = signedOffset * 20f
-                            }
-                    ) {
-                        val isCompactViewport = maxHeight < 490.dp
-                        val copyToVisualGap = if (isCompactViewport) 16.dp else 22.dp
-
-                        val contentColumnModifier = if (isCompactViewport) {
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                        } else {
-                            Modifier.fillMaxSize()
-                        }
-
-                        Column(
-                            modifier = contentColumnModifier,
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            if (isCompactViewport) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                            } else {
-                                Spacer(modifier = Modifier.weight(0.32f))
-                            }
-
-                            // 1. TOP EDITORIAL TITLE & DESCRIPTION
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.Start
-                            ) {
-                                Text(
-                                    text = stepData.overlineCategory,
-                                    fontFamily = ClaudeSans,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.5.sp,
-                                    letterSpacing = 1.6.sp,
-                                    color = MaroonAccentRose
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Text(
-                                    text = stepData.headline,
-                                    fontFamily = ClaudeSerif,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 29.sp,
-                                    lineHeight = 35.sp,
-                                    color = Color.White,
-                                    letterSpacing = (-0.4).sp
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                Text(
-                                    text = stepData.description,
-                                    fontFamily = ClaudeSans,
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp,
-                                    color = Color(0xFFD8BFC7).copy(alpha = 0.86f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(copyToVisualGap))
-
-                            // 2. VISUAL REPRESENTATION BELOW DESCRIPTION
-                            EditorialShowcaseStage(
-                                stepIndex = stepData.stepIndex,
-                                progress = showcaseProgress,
-                                verticalParallaxPx = signedOffset * 16f,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            // 3. QUIET INLINE CAPABILITY HIGHLIGHTS ANCHORED BENEATH VISUAL
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                InlineCapabilityHighlight(
-                                    spec = stepData.specLeft,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(0.8.dp)
-                                        .height(16.dp)
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                )
-                                InlineCapabilityHighlight(
-                                    spec = stepData.specRight,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            if (isCompactViewport) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                            } else {
-                                Spacer(modifier = Modifier.weight(0.68f))
-                            }
-                        }
-                    }
-                }
-
-                // Subtle, non-intrusive floating circular progress indicator tracking the finger swipe
-                val density = LocalDensity.current
-                val ringSize = 42.dp
-                val (ringSizePx, edgeMarginPx, fingerLiftPx) = with(density) {
-                    Triple(ringSize.toPx(), 16.dp.toPx(), 54.dp.toPx())
-                }
-                val maxTrackerX = (constraints.maxWidth.toFloat() - ringSizePx - edgeMarginPx)
-                    .coerceAtLeast(edgeMarginPx)
-                val maxTrackerY = (constraints.maxHeight.toFloat() - ringSizePx - edgeMarginPx)
-                    .coerceAtLeast(edgeMarginPx)
-                val targetTrackerOffset = Offset(
-                    x = (activePointerOffset.x - ringSizePx / 2f).coerceIn(edgeMarginPx, maxTrackerX),
-                    y = (activePointerOffset.y - ringSizePx / 2f - fingerLiftPx).coerceIn(edgeMarginPx, maxTrackerY)
-                )
-                val animatedTrackerOffset by animateOffsetAsState(
-                    targetValue = targetTrackerOffset,
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 620f),
-                    label = "swipe_finger_tracker_offset"
-                )
-
-                Box(
-                    modifier = Modifier.offset {
-                        IntOffset(
-                            x = animatedTrackerOffset.x.roundToInt(),
-                            y = animatedTrackerOffset.y.roundToInt()
-                        )
-                    }
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isSwipingWithFinger,
-                        enter = fadeIn(tween(130)) + scaleIn(
-                            animationSpec = tween(150, easing = FastOutSlowInEasing),
-                            initialScale = 0.82f
-                        ),
-                        exit = fadeOut(tween(220)) + scaleOut(
-                            animationSpec = tween(220, easing = FastOutSlowInEasing),
-                            targetScale = 0.88f
-                        )
-                    ) {
-                        SwipeCircularProgressOrb(
-                            progress = continuousProgress,
-                            stepNumber = pagerState.currentPage + 1,
-                            modifier = Modifier
-                                .size(ringSize)
-                                .testTag("swipe_circular_progress")
-                        )
-                    }
-                }
-            }
-
-            // 3. Bottom Navigation Dock (Left Circular Swipe Progress Ring + Right Primary Glass CTA)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(top = 8.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                CircularSwipeProgressBadge(
-                    progress = continuousProgress,
-                    currentStep = pagerState.currentPage + 1,
-                    totalSteps = steps.size,
-                    onClick = {
-                        val nextPage = (pagerState.currentPage + 1) % steps.size
-                        coroutineScope.launch {
-                            pagerState.animateScrollToPage(
-                                page = nextPage,
-                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 290f)
-                            )
-                        }
-                    }
-                )
-
-                val isLastStep = pagerState.currentPage == steps.lastIndex
-                GlassWhitePrimaryPillButton(
-                    onClick = {
-                        if (!isLastStep) {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(
-                                    page = pagerState.currentPage + 1,
-                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 290f)
-                                )
-                            }
-                        } else {
-                            onTourFinished()
-                        }
-                    },
-                    modifier = Modifier
-                        .width(188.dp)
-                        .testTag("tour_next_button")
-                ) {
-                    AnimatedContent(
-                        targetState = isLastStep,
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + slideInVertically { it / 3 }).togetherWith(
-                                fadeOut(tween(130)) + slideOutVertically { -it / 3 }
-                            )
-                        },
-                        label = "bottom_cta_text"
-                    ) { last ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (last) "Finish setup" else "Next",
-                                fontFamily = ClaudeSans,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.5.sp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineCapabilityHighlight(
-    spec: FeatureSpecItem,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = spec.icon,
-            contentDescription = null,
-            tint = MaroonAccentRose,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = spec.label,
-            fontFamily = ClaudeSans,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-            color = Color.White.copy(alpha = 0.88f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Subtle Floating Finger-Following Circular Progress Ring shown only during active swipe gestures.
- */
-@Composable
-private fun SwipeCircularProgressOrb(
-    progress: Float,
-    stepNumber: Int,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(Color(0xFF24101A).copy(alpha = 0.84f))
-            .border(0.7.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp)
-        ) {
-            val strokePx = 2.dp.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(size.width - strokePx, size.height - strokePx)
-
-            drawArc(
-                color = Color.White.copy(alpha = 0.12f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx)
-            )
-
-            drawArc(
-                brush = Brush.linearGradient(
-                    colors = listOf(MaroonAccentRose, Color.White)
-                ),
-                startAngle = -90f,
-                sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-        }
-
-        Text(
-            text = stepNumber.toString(),
-            fontFamily = ClaudeSans,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            color = Color.White.copy(alpha = 0.92f),
-            style = TextStyle(fontFeatureSettings = "tnum")
-        )
-    }
-}
-
-/**
- * Quiet Bottom-Dock Circular Progress Ring synced 1:1 with the `VerticalPager` swipe progression.
- */
-@Composable
-private fun CircularSwipeProgressBadge(
-    progress: Float,
-    currentStep: Int,
-    totalSteps: Int,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .semantics { contentDescription = "Step $currentStep of $totalSteps" }
-            .clickable(onClick = onClick)
-            .testTag("dock_circular_progress_indicator"),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.04f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(3.dp)
-            ) {
-                val strokePx = 1.9.dp.toPx()
-                val inset = strokePx / 2f
-                val arcSize = Size(size.width - strokePx, size.height - strokePx)
-
-                drawArc(
-                    color = Color.White.copy(alpha = 0.12f),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx)
-                )
-
-                drawArc(
-                    brush = Brush.linearGradient(
-                        colors = listOf(MaroonAccentRose, Color.White)
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
-            }
-
-            Text(
-                text = "$currentStep",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
-                color = Color.White.copy(alpha = 0.88f),
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
-        }
-    }
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════════════════
- *  ARCHITECTURAL SHOWCASE CARD (SINGLE CLEAN SURFACE · ZERO CLUTTER)
- * ══════════════════════════════════════════════════════════════════════════════
- */
-@Composable
-private fun EditorialShowcaseStage(
-    stepIndex: Int,
-    progress: Float,
-    verticalParallaxPx: Float,
-    modifier: Modifier = Modifier
-) {
-    val cardShape = RoundedCornerShape(20.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 260.dp)
-            .graphicsLayer {
-                translationY = -verticalParallaxPx * 0.35f
-            }
-            .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF27121C),
-                        Color(0xFF15090F)
-                    )
-                )
-            )
-            .border(
-                width = 0.8.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.18f),
-                        Color(0xFFFCE0E8).copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.04f)
-                    )
-                ),
-                shape = cardShape
-            )
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        when (stepIndex) {
-            0 -> EditorialCardDocumentEditing(progress = progress)
-            1 -> EditorialCardPrivateClarity(progress = progress)
-            else -> EditorialCardOrganizedTables(progress = progress)
-        }
-    }
-}
-
-/**
- * SCENE 01: Clean Editorial Document Sheet with Smooth Highlight Reveal
- */
-@Composable
-private fun EditorialCardDocumentEditing(progress: Float) {
-    // Smooth breathing highlight wave (0f -> 1f -> 1f -> 0f) without erratic cursor blinking
-    val highlightWidth = when {
-        progress < 0.25f -> (progress / 0.25f).coerceIn(0f, 1f)
-        progress < 0.80f -> 1f
-        else -> (1f - (progress - 0.80f) / 0.20f).coerceIn(0f, 1f)
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // Card Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Executive Overview",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.82f)
-            )
-            Text(
-                text = "Page 04",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.55f),
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.8.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Editorial Content Body
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Milestones & Deliverables",
-                fontFamily = ClaudeSerif,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 18.sp,
-                color = Color.White
-            )
-
-            Text(
-                text = "All quarterly goals, partner agreements, and key annotations remain cleanly aligned across every page.",
-                fontFamily = ClaudeSans,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.85f)
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Smooth highlighted annotation bar integrated cleanly inside the document flow
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
-                    .drawBehind {
-                        val insetH = 6.dp.toPx()
-                        val insetV = 4.dp.toPx()
-                        val barWidth = ((size.width - insetH * 2f) * highlightWidth).coerceAtLeast(0f)
-                        if (barWidth > 0f) {
-                            drawRoundRect(
-                                color = MaroonAccentRose.copy(alpha = 0.18f * highlightWidth),
-                                topLeft = Offset(insetH, insetV),
-                                size = Size(barWidth, (size.height - insetV * 2f).coerceAtLeast(0f)),
-                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                            )
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    text = "Original layout and typography preserved.",
-                    fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.5.sp,
-                    color = Color.White
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.8.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Quiet Aligned Card Footer (No floating pills)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF81C784))
-                )
-                Text(
-                    text = "Formatting locked",
-                    fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = Color(0xFFD8BFC7).copy(alpha = 0.78f)
-                )
-            }
-            Text(
-                text = "Saved locally",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.55f)
-            )
-        }
-    }
-}
-
-/**
- * SCENE 02: Clean Key Takeaways Index with Sequential Soft Spotlight
- */
-@Composable
-private fun EditorialCardPrivateClarity(progress: Float) {
-    val activeRow = when {
-        progress < 0.33f -> 0
-        progress < 0.66f -> 1
-        else -> 2
-    }
-
-    val rows = remember {
-        listOf(
-            Triple("Review Schedule", "Completed ahead of target date", "p. 04"),
-            Triple("Coverage Terms", "Full protection for all members", "p. 09"),
-            Triple("Renewal Window", "60-day advance notice period", "p. 14")
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Key Takeaways",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.82f)
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = Color(0xFF81C784),
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "On-device",
-                    fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = Color(0xFFD8BFC7).copy(alpha = 0.75f)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.8.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 3 Balanced Rows (Zero Truncation, Zero Floating Overlays)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            rows.forEachIndexed { idx, (title, summary, pageTag) ->
-                val isSelected = idx == activeRow
-                val rowBgAlpha by animateFloatAsState(
-                    targetValue = if (isSelected) 0.09f else 0.02f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                    label = "clarity_row_bg_$idx"
-                )
-                val rowBorderAlpha by animateFloatAsState(
-                    targetValue = if (isSelected) 0.24f else 0.07f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                    label = "clarity_row_border_$idx"
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = rowBgAlpha))
-                        .border(0.8.dp, Color.White.copy(alpha = rowBorderAlpha), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            fontFamily = ClaudeSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.78f),
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = summary,
-                            fontFamily = ClaudeSans,
-                            fontSize = 11.5.sp,
-                            color = Color(0xFFD8BFC7).copy(alpha = if (isSelected) 0.85f else 0.58f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isSelected) MaroonAccentRose.copy(alpha = 0.26f)
-                                else Color.White.copy(alpha = 0.06f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = pageTag,
-                            fontFamily = ClaudeSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            color = if (isSelected) Color.White else Color(0xFFD8BFC7).copy(alpha = 0.75f),
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * SCENE 03: Clean Financial Summary Table (Tabular Numerals, Zero Colliding Cards)
- */
-@Composable
-private fun EditorialCardOrganizedTables(progress: Float) {
-    val highlightTotal = progress > 0.35f
-    val totalRowAlpha by animateFloatAsState(
-        targetValue = if (highlightTotal) 0.16f else 0.04f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "table_total_highlight"
-    )
-
-    val rows = remember {
-        listOf(
-            Triple("Department", "Q1", "Annual"),
-            Triple("Operations", "$24,200", "$52,600"),
-            Triple("Research", "$19,800", "$51,000"),
-            Triple("Total", "$44,000", "$103,600")
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Quarterly Summary",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
-                color = Color(0xFFD8BFC7).copy(alpha = 0.82f)
-            )
-            Text(
-                text = "Verified Figures",
-                fontFamily = ClaudeSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color(0xFF81C784).copy(alpha = 0.88f)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.8.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Clean Aligned Ledger Table
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.03f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-        ) {
-            rows.forEachIndexed { idx, (label, q1, annual) ->
-                val isHeader = idx == 0
-                val isTotal = idx == rows.lastIndex
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            when {
-                                isHeader -> Color.White.copy(alpha = 0.05f)
-                                isTotal -> MaroonAccentRose.copy(alpha = totalRowAlpha)
-                                else -> Color.Transparent
-                            }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = label,
-                        fontFamily = ClaudeSans,
-                        fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isHeader) Color(0xFFD8BFC7).copy(alpha = 0.72f) else Color.White,
-                        modifier = Modifier.weight(1.3f)
-                    )
-                    Text(
-                        text = q1,
-                        fontFamily = ClaudeSans,
-                        fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isHeader) Color(0xFFD8BFC7).copy(alpha = 0.72f) else Color(0xFFD8BFC7),
-                        textAlign = TextAlign.End,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.weight(0.9f)
-                    )
-                    Text(
-                        text = annual,
-                        fontFamily = ClaudeSans,
-                        fontWeight = if (isHeader || isTotal) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = if (isHeader) 11.5.sp else 13.sp,
-                        color = if (isTotal && highlightTotal) Color.White else if (isHeader) Color(0xFFD8BFC7).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f),
-                        textAlign = TextAlign.End,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (idx < rows.lastIndex) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.8.dp)
-                            .background(Color.White.copy(alpha = 0.07f))
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════════════════
- *  STAGE 3: SEAMLESS IN-PLACE TRANSFORMATION FROM LOADING -> SUCCESS SCREEN
- * ══════════════════════════════════════════════════════════════════════════════
- * - ONE SINGLE UNIFIED LAYOUT that smoothly transforms in-place from the
- *   Loading state into the Success ("You're all set") state without swapping
- *   screens or displaying a static page.
- * - The `M3ExpressiveMorphingShapeLoader` stays continuously mounted, gliding
- *   upward as its center Swiffle emblem morphs into a progressive animated
- *   checkmark seal while the readiness cards and primary CTA unfold in-place.
- */
-@Composable
-private fun WorkspaceLoadingAndAllSetScreen(
-    onEnterWorkspace: () -> Unit
-) {
-    val context = LocalContext.current
-    val sharedPref = remember { context.getSharedPreferences("OrigamiPrefs", Context.MODE_PRIVATE) }
-    val userName = remember {
-        sharedPref.getString("google_user_name", null)?.takeIf { it.isNotBlank() }
-    }
-
-    var isReady by remember { mutableStateOf(false) }
-    var hasTriggeredEnter by remember { mutableStateOf(false) }
-    var loadingStepIndex by remember { mutableIntStateOf(0) }
-    val loadingSteps = remember {
-        listOf(
-            "Preparing your reading and editing tools...",
-            "Applying your privacy preferences...",
-            "Finalizing your workspace..."
-        )
-    }
-
-    fun triggerEnterWorkspaceOnce() {
-        if (!hasTriggeredEnter) {
-            hasTriggeredEnter = true
-            OnboardingHaptics.performStageTransitionHaptic(context)
-            onEnterWorkspace()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        delay(450)
-        loadingStepIndex = 1
-        delay(450)
-        loadingStepIndex = 2
-        delay(450)
-        isReady = true
-        // Deliver signature two-pulse celebratory haptic confirmation as the loader coalesces into the Tick
-        delay(220)
-        OnboardingHaptics.performSuccessTickHaptic(context)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 540.dp)
-                .fillMaxWidth()
-                .align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // 1. Single-Canvas Connected Morphing Loader -> Success Tick
-            //    The 120-vertex M3 Expressive scalloped polygon and inner sweeping arc
-            //    physically coalesce into a closed circular seal and draw the tick in one unbroken stroke.
-            M3ConnectedLoadingToSuccessTick(
-                isCompleted = isReady,
-                size = 148.dp
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // 2. In-Place Morphing Editorial Headline
-            AnimatedContent(
-                targetState = isReady,
-                transitionSpec = {
-                    (fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 3 }).togetherWith(
-                        fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 }
-                    )
-                },
-                label = "in_place_headline_morph"
-            ) { ready ->
-                Text(
-                    text = if (ready) {
-                        if (userName != null) "You're all set, ${userName.substringBefore(" ")}" else "You're all set"
-                    } else {
-                        "Setting up your workspace"
-                    },
-                    fontFamily = ClaudeSerif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 34.sp,
-                    lineHeight = 42.sp,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    letterSpacing = (-0.3).sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 3. Constant-Height Status Pill (zero layout jump during Loading -> Tick transition)
-            val statusLabel = if (isReady) {
-                "Your workspace is ready."
-            } else {
-                loadingSteps[loadingStepIndex]
-            }
-
-            Box(
-                modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.08f),
-                                Color.White.copy(alpha = 0.03f)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = statusLabel,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + slideInVertically { it / 3 }).togetherWith(
-                            fadeOut(tween(150)) + slideOutVertically { -it / 3 }
-                        )
-                    },
-                    label = "connected_status_pill_text"
-                ) { stepText ->
-                    Text(
-                        text = stepText,
-                        fontFamily = ClaudeSans,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.5.sp,
-                        color = if (isReady) Color.White else Color(0xFFD8BFC7)
-                    )
-                }
-            }
-        }
-
-        // 4. Bottom Primary CTA Pill Button (Rises smoothly in-place once the tick locks in)
-        AnimatedVisibility(
-            visible = isReady,
-            enter = fadeIn(tween(320, delayMillis = 180)) + slideInVertically(
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
-                initialOffsetY = { it / 2 }
-            ),
-            exit = fadeOut(tween(150)),
-            modifier = Modifier
-                .widthIn(max = 540.dp)
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
-        ) {
-            GlassWhitePrimaryPillButton(
-                onClick = { triggerEnterWorkspaceOnce() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("enter_workspace_button")
-            ) {
-                Text(
-                    text = "Enter workspace",
-                    fontFamily = ClaudeSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
     }
 }

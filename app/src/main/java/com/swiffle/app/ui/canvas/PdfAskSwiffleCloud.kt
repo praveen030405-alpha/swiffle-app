@@ -10,12 +10,17 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -34,8 +39,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -54,14 +68,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.swiffle.app.R
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
-import com.swiffle.app.ui.components.swiffleLiquidGlass
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.sin
 
 private data class SelectionTurn(val id: Int = 0, val followUp: String? = null)
@@ -70,7 +86,8 @@ private data class SelectionTurn(val id: Int = 0, val followUp: String? = null)
 @Composable
 internal fun PdfAskSwiffleCloud(
     request: PdfSelectionAsk,
-    isDark: Boolean,
+    backdrop: PdfPillBackdrop?,
+    dismissRequested: Boolean,
     onDismiss: () -> Unit,
     onDockVisibilityChange: (Boolean) -> Unit,
     thinkingBottomInset: Dp,
@@ -87,7 +104,21 @@ internal fun PdfAskSwiffleCloud(
     var expanded by remember(request) { mutableStateOf(false) }
     var draft by remember(request) { mutableStateOf("") }
     val tooLong = request.excerpt.length > PdfSelectionAsk.MAX_EXCERPT_LENGTH
-    LaunchedEffect(request, turn, engine) {
+    var closeLocally by remember(request) { mutableStateOf(false) }
+    val closing = closeLocally || dismissRequested
+    val dismiss by rememberUpdatedState(onDismiss)
+    val appear = remember { MutableTransitionState(false).apply { targetState = true } }
+    LaunchedEffect(closing) {
+        if (closing) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            appear.targetState = false
+            snapshotFlow { appear.isIdle && !appear.currentState }.first { it }
+            dismiss()
+        }
+    }
+    LaunchedEffect(request, turn, engine, closing) {
+        if (closing) return@LaunchedEffect
         if (tooLong) {
             response = PdfSelectionAnswerState(
                 thinking = false,
@@ -123,7 +154,7 @@ internal fun PdfAskSwiffleCloud(
         if (!response.thinking) expanded = true
     }
     val updateDock by rememberUpdatedState(onDockVisibilityChange)
-    LaunchedEffect(expanded) { updateDock(expanded) }
+    LaunchedEffect(expanded, closing) { updateDock(expanded || closing) }
 
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val inset by animateDpAsState(
@@ -131,14 +162,28 @@ internal fun PdfAskSwiffleCloud(
         animationSpec = tween(260, easing = SwiffleMotion.Standard),
         label = "pdf_reply_anchor"
     )
-    val textPrimary = if (isDark) Color(0xFFFFF3F6) else Color(0xFF32151E)
-    val textMuted = if (isDark) Color(0xFFD9B5C0) else Color(0xFF704052)
-    val accent = if (isDark) Color(0xFFFFAEC7) else Color(0xFF971939)
+    // The selection overlay stays black glass in both reader themes.
+    val textPrimary = Color(0xFFFFF5F7)
+    val textMuted = Color(0xFFD9C7CE)
+    val accent = Color(0xFFFFAEC7)
+    val rimAlpha by animateFloatAsState(
+        targetValue = if (expanded) 0f else 1f,
+        animationSpec = tween(155, easing = SwiffleMotion.Standard),
+        label = "thinking_rim_fade"
+    )
+    val sampledBackdrop = if (backdrop != null) backdrop.cropBehind() else Modifier
+    val blackGlassFill = remember(backdrop) {
+        Brush.verticalGradient(
+            0f to Color(0xFF08080A).copy(alpha = if (backdrop == null) 0.95f else 0.64f),
+            0.55f to Color(0xFF0B090C).copy(alpha = if (backdrop == null) 0.96f else 0.78f),
+            1f to Color(0xFF030304).copy(alpha = if (backdrop == null) 0.98f else 0.87f)
+        )
+    }
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp *
         if (keyboardVisible) 0.17f else 0.29f).dp.coerceIn(54.dp, 245.dp)
     val shape = RoundedCornerShape(26.dp)
-    val appear = remember { MutableTransitionState(false).apply { targetState = true } }
-    val busy = response.thinking || response.streaming
+    val thinkingRim = if (!expanded || rimAlpha > 0f) thinkingAuroraRim(rimAlpha) else Modifier
+    val busy = response.thinking || response.streaming || closing
     val onSend: () -> Unit = {
         val clean = draft.trim()
         if (!busy && !tooLong && clean.isNotEmpty()) {
@@ -156,14 +201,24 @@ internal fun PdfAskSwiffleCloud(
             enter = fadeIn(tween(140)) + expandHorizontally(
                 animationSpec = tween(235, easing = SwiffleMotion.EmphasizedDecelerate),
                 expandFrom = Alignment.CenterHorizontally, initialWidth = { it / 5 }
-            )
+            ),
+            exit = fadeOut(tween(160)) +
+                shrinkHorizontally(
+                    animationSpec = tween(195, easing = SwiffleMotion.Standard),
+                    shrinkTowards = Alignment.CenterHorizontally, targetWidth = { it / 6 }
+                ) + shrinkVertically(
+                    animationSpec = tween(195, easing = SwiffleMotion.Standard),
+                    shrinkTowards = Alignment.Bottom, targetHeight = { it / 5 }
+                )
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 410.dp)
                     // Draw the rounded glass around the *animated* bounds, not the final child.
-                    .swiffleLiquidGlass(
-                        shape, isDark, readableBackdrop = true
-                    )
+                    .clip(shape)
+                    .then(sampledBackdrop)
+                    .background(blackGlassFill)
+                    .border(1.dp, Color.White.copy(alpha = 0.17f), shape)
+                    .then(thinkingRim)
                     .animateContentSize(
                         animationSpec = tween(300, easing = SwiffleMotion.Standard),
                         alignment = Alignment.BottomCenter
@@ -173,6 +228,13 @@ internal fun PdfAskSwiffleCloud(
                     .padding(start = if (expanded) 14.dp else 17.dp, end = if (expanded) 8.dp else 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_swiffle_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(if (expanded) 19.dp else 16.dp)
+                            .testTag("ask_swiffle_mark")
+                    )
+                    Spacer(Modifier.width(8.dp))
                     if (expanded) {
                         Text(
                             "Swiffle AI", color = textPrimary, fontFamily = ClaudeSerif, fontSize = 20.sp,
@@ -181,7 +243,7 @@ internal fun PdfAskSwiffleCloud(
                         )
                     }
                     if (!expanded || response.thinking) {
-                        SwiffleThinkingWave(isDark)
+                        SwiffleThinkingWave(isDark = true)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Thinking…", color = if (expanded) textMuted else textPrimary, fontFamily = GoogleSans,
@@ -192,7 +254,11 @@ internal fun PdfAskSwiffleCloud(
                     } else if (response.streaming) {
                         Text("Answering…", color = textMuted, fontFamily = GoogleSans, fontSize = 12.sp, maxLines = 1)
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    IconButton(
+                        onClick = { closeLocally = true },
+                        enabled = !closing,
+                        modifier = Modifier.size(48.dp).testTag("ask_swiffle_close")
+                    ) {
                         Icon(Icons.Filled.Close, contentDescription = "Close Swiffle AI",
                             tint = textMuted, modifier = Modifier.size(18.dp))
                     }
@@ -209,7 +275,7 @@ internal fun PdfAskSwiffleCloud(
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
                                     if (response.text.isNotBlank()) {
                                         RichMarkdownBody(
-                                            response.text, isDark, textPrimary, revealBlocks = true, accent = accent
+                                            response.text, true, textPrimary, revealBlocks = true, accent = accent
                                         )
                                     }
                                     response.failure?.let { notice ->
@@ -238,13 +304,52 @@ internal fun PdfAskSwiffleCloud(
                                 onDraftChange = { draft = boundedPdfReply(it) },
                                 sendEnabled = !busy && draft.isNotBlank(),
                                 onSend = onSend,
-                                isDark = isDark,
+                                isDark = true,
                                 textPrimary = textPrimary,
                                 textMuted = textMuted,
                                 accent = accent
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** A moving gradient inside an even-odd one-pixel ring, never over the text. */
+@Composable
+private fun thinkingAuroraRim(alpha: Float): Modifier {
+    val rotation by rememberInfiniteTransition(label = "thinking_aurora").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2900, easing = LinearEasing)),
+        label = "aurora_phase"
+    )
+    return Modifier.drawWithCache {
+        val stroke = 1.dp.toPx()
+        val radius = minOf(26.dp.toPx(), size.minDimension / 2f)
+        val outline = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius)))
+            if (size.width > stroke * 2 && size.height > stroke * 2) {
+                addRoundRect(RoundRect(
+                    stroke, stroke, size.width - stroke, size.height - stroke,
+                    CornerRadius((radius - stroke).coerceAtLeast(0f))
+                ))
+            }
+        }
+        val aurora = Brush.sweepGradient(
+            colors = listOf(Color.Transparent, Color(0xFFF75276), Color(0xFFFFB397),
+                Color(0xFFF39AE4), Color.Transparent),
+            center = Offset(size.width / 2f, size.height / 2f)
+        )
+        val fieldRadius = hypot(size.width, size.height) / 2f + stroke
+        onDrawWithContent {
+            drawContent()
+            if (alpha > 0f) {
+                clipPath(outline) {
+                    rotate(rotation) { drawCircle(aurora, radius = fieldRadius, alpha = alpha * 0.88f) }
                 }
             }
         }

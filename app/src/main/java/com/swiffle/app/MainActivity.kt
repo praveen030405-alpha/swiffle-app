@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
               // Let the first Compose frame match the native cerise starting window while
               // the real destination is already composed underneath. No timed holds.
               withFrameNanos { }
-              launchProgress.animateTo(1f, tween(650, easing = SwiffleMotion.Standard))
+              launchProgress.animateTo(1f, tween(360, easing = SwiffleMotion.Standard))
               showLaunch = false
           }
       }

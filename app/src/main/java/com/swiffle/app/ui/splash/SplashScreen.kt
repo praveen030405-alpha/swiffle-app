@@ -15,11 +15,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.R
-import com.swiffle.app.theme.ClaudeSans
 import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.ui.components.MaroonIvoryText
 import com.swiffle.app.ui.components.SplashCerise
@@ -66,29 +64,19 @@ internal fun SplashScreen(progress: () -> Float) {
             Image(
                 painter = painterResource(id = R.drawable.ic_swiffle_logo),
                 contentDescription = null,
-                modifier = Modifier.size(112.dp)
+                modifier = Modifier.size(84.dp)
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 text = "Swiffle",
                 color = MaroonIvoryText,
-                fontSize = 42.sp,
-                lineHeight = 50.sp,
+                fontSize = 40.sp,
+                lineHeight = 48.sp,
                 letterSpacing = (-0.4).sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = ClaudeSerif
             )
-            // Reserve the same vertical space as the first onboarding header.
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Speed, clarity, and intelligence in every page.",
-                fontFamily = ClaudeSans,
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-                color = Color.Transparent,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp)
-            )
+
         }
     }
 }
