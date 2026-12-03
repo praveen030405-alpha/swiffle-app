@@ -5,6 +5,7 @@ on:
     branches: [swiffle-pdf-reader-review]
     paths:
       - 'app/src/main/java/com/swiffle/app/ui/canvas/LiveMarkdownText.kt'
+      - 'app/src/main/java/com/swiffle/app/ui/canvas/AskSwiffleBottomSheet.kt'
       - 'app/src/androidTest/java/com/swiffle/app/ui/canvas/**'
       - 'app/build.gradle.kts'
       - '.github/workflows/verify-reader-motion.yml'

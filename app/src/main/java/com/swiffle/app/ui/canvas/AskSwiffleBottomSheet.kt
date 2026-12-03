@@ -1478,127 +1478,126 @@ internal fun RichMarkdownBody(
                             textAlign = TextAlign.Start
                         )
                     }
-                    return@key
-                }
-
-                // Heading 1 / 2 / 3 (#, ##, ###)
-                val isH3 = trimmed.startsWith("### ")
-                val isH2 = trimmed.startsWith("## ")
-                val isH1 = trimmed.startsWith("# ")
-
-                if (isH3 || isH2 || isH1) {
-                    val headerClean = trimmed
-                        .replace(Regex("^#+\\s*"), "")
-                        .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
-                        .trim()
-
-                    LiveMarkdownText(
-                        reveal = revealBlocks,
-                        text = AnnotatedString(cleanMarkdownAsterisks(headerClean)),
-                        fontFamily = GoogleSans,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
-                        lineHeight = if (isH1) 26.sp else if (isH2) 23.sp else 21.sp,
-                        color = textPrimary,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                    )
                 } else {
-                    val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
-                    val isNumbered = trimmed.matches(Regex("^\\d+\\..*"))
+                    // Heading 1 / 2 / 3 (#, ##, ###)
+                    val isH3 = trimmed.startsWith("### ")
+                    val isH2 = trimmed.startsWith("## ")
+                    val isH1 = trimmed.startsWith("# ")
 
-                    if (isBullet) {
-                        val bulletBody = trimmed
-                            .removePrefix("•")
-                            .removePrefix("- ")
-                            .removePrefix("* ")
+                    if (isH3 || isH2 || isH1) {
+                        val headerClean = trimmed
+                            .replace(Regex("^#+\\s*"), "")
+                            .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
                             .trim()
-                        val annotatedLine = remember(bulletBody, isDark, accent) { parseMarkdownAnnotatedString(bulletBody, isDark, accent) }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 8.dp)
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiveMarkdownText(
-                                reveal = revealBlocks,
-                                text = annotatedLine,
-                                fontFamily = GoogleSans,
-                                fontSize = 14.sp,
-                                lineHeight = 21.sp,
-                                textAlign = TextAlign.Start,
-                                style = TextStyle(
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                    lineBreak = LineBreak.Paragraph,
-                                    hyphens = Hyphens.Auto
-                                ),
-                                color = textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    } else if (isNumbered) {
-                        val numberPrefix = Regex("^(\\d+\\.)\\s*").find(trimmed)?.groupValues?.get(1) ?: "1."
-                        val numberedBody = trimmed.removePrefix(numberPrefix).trim()
-                        val annotatedLine = remember(numberedBody, isDark, accent) { parseMarkdownAnnotatedString(numberedBody, isDark, accent) }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = numberPrefix,
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                lineHeight = 21.sp,
-                                color = accent
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            LiveMarkdownText(
-                                reveal = revealBlocks,
-                                text = annotatedLine,
-                                fontFamily = GoogleSans,
-                                fontSize = 14.sp,
-                                lineHeight = 21.sp,
-                                textAlign = TextAlign.Start,
-                                style = TextStyle(
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                    lineBreak = LineBreak.Paragraph,
-                                    hyphens = Hyphens.Auto
-                                ),
-                                color = textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    } else {
-                        val annotatedLine = remember(trimmed, isDark, accent) { parseMarkdownAnnotatedString(trimmed, isDark, accent) }
                         LiveMarkdownText(
                             reveal = revealBlocks,
-                            text = annotatedLine,
+                            text = AnnotatedString(cleanMarkdownAsterisks(headerClean)),
                             fontFamily = GoogleSans,
-                            fontSize = 14.sp,
-                            lineHeight = 21.5.sp,
-                            textAlign = TextAlign.Start,
-                            style = TextStyle(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineBreak = LineBreak.Paragraph,
-                                hyphens = Hyphens.Auto
-                            ),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
+                            lineHeight = if (isH1) 26.sp else if (isH2) 23.sp else 21.sp,
                             color = textPrimary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp)
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
                         )
+                    } else {
+                        val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
+                        val isNumbered = trimmed.matches(Regex("^\\d+\\..*"))
+
+                        if (isBullet) {
+                            val bulletBody = trimmed
+                                .removePrefix("•")
+                                .removePrefix("- ")
+                                .removePrefix("* ")
+                                .trim()
+                            val annotatedLine = remember(bulletBody, isDark, accent) { parseMarkdownAnnotatedString(bulletBody, isDark, accent) }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 8.dp)
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                LiveMarkdownText(
+                                    reveal = revealBlocks,
+                                    text = annotatedLine,
+                                    fontFamily = GoogleSans,
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    textAlign = TextAlign.Start,
+                                    style = TextStyle(
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        lineBreak = LineBreak.Paragraph,
+                                        hyphens = Hyphens.Auto
+                                    ),
+                                    color = textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else if (isNumbered) {
+                            val numberPrefix = Regex("^(\\d+\\.)\\s*").find(trimmed)?.groupValues?.get(1) ?: "1."
+                            val numberedBody = trimmed.removePrefix(numberPrefix).trim()
+                            val annotatedLine = remember(numberedBody, isDark, accent) { parseMarkdownAnnotatedString(numberedBody, isDark, accent) }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = numberPrefix,
+                                    fontFamily = GoogleSans,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 21.sp,
+                                    color = accent
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                LiveMarkdownText(
+                                    reveal = revealBlocks,
+                                    text = annotatedLine,
+                                    fontFamily = GoogleSans,
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    textAlign = TextAlign.Start,
+                                    style = TextStyle(
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        lineBreak = LineBreak.Paragraph,
+                                        hyphens = Hyphens.Auto
+                                    ),
+                                    color = textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            val annotatedLine = remember(trimmed, isDark, accent) { parseMarkdownAnnotatedString(trimmed, isDark, accent) }
+                            LiveMarkdownText(
+                                reveal = revealBlocks,
+                                text = annotatedLine,
+                                fontFamily = GoogleSans,
+                                fontSize = 14.sp,
+                                lineHeight = 21.5.sp,
+                                textAlign = TextAlign.Start,
+                                style = TextStyle(
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineBreak = LineBreak.Paragraph,
+                                    hyphens = Hyphens.Auto
+                                ),
+                                color = textPrimary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
