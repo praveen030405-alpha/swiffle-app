@@ -1853,6 +1853,20 @@ fun PdfCanvasScreen(
 
     val MAX_THUMB_CACHE_SIZE = 48
 
+    val pendingThumbnailQueue = remember(pdfUri) { java.util.concurrent.ConcurrentLinkedDeque<Int>() }
+    val queuedThumbnailSet = remember(pdfUri) { java.util.concurrent.ConcurrentHashMap.newKeySet<Int>() }
+
+    fun cacheThumbnail(index: Int, bitmap: Bitmap) {
+        thumbBitmaps[index] = bitmap
+        thumbLruQueue.remove(index)
+        thumbLruQueue.add(index)
+        var bytes = thumbBitmaps.values.sumOf { it.allocationByteCount.toLong() }
+        while (thumbLruQueue.size > MAX_THUMB_CACHE_SIZE || bytes > 10L * 1024 * 1024) {
+            val oldest = thumbLruQueue.removeAt(0)
+            bytes -= thumbBitmaps.remove(oldest)?.allocationByteCount?.toLong() ?: 0L
+        }
+    }
+
     var isUserInteracting by remember { mutableStateOf(false) }
 
 
@@ -3123,16 +3137,7 @@ fun PdfCanvasScreen(
 
                                             }
 
-                                            thumbBitmaps[targetPage] = finalThumb
-
-                                            thumbLruQueue.remove(targetPage)
-
-                                            thumbLruQueue.add(targetPage)
-
-                                            while (thumbLruQueue.size > MAX_THUMB_CACHE_SIZE) {
-                                                val evicted = thumbLruQueue.removeAt(0)
-                                                thumbBitmaps.remove(evicted)
-                                            }
+                                            cacheThumbnail(targetPage, finalThumb)
 
                                         }
 
@@ -3490,19 +3495,7 @@ fun PdfCanvasScreen(
 
                                         }
 
-                                        thumbBitmaps[nextThumb] = finalThumb
-
-                                        thumbLruQueue.remove(nextThumb)
-
-                                        thumbLruQueue.add(nextThumb)
-
-                                        if (thumbLruQueue.size > MAX_THUMB_CACHE_SIZE) {
-
-                                            val evict = thumbLruQueue.removeAt(0)
-
-                                            thumbBitmaps.remove(evict)
-
-                                        }
+                                        cacheThumbnail(nextThumb, finalThumb)
 
                                     }
 
