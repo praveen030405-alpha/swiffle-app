@@ -5,10 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +46,8 @@ import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Non-modal PDF selection answer. The document remains readable and interactive outside
@@ -111,9 +120,7 @@ internal fun PdfAskSwiffleCloud(
                 )
                 Spacer(Modifier.width(8.dp))
                 if (isThinking) {
-                    CircularProgressIndicator(
-                        color = accent, modifier = Modifier.size(12.dp), strokeWidth = 1.7.dp
-                    )
+                    SwiffleThinkingWave(tint = accent)
                     Spacer(Modifier.width(7.dp))
                     Text(
                         "Thinking…", color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
@@ -160,6 +167,36 @@ internal fun PdfAskSwiffleCloud(
                     else -> Spacer(Modifier.height(9.dp))
                 }
             }
+        }
+    }
+}
+
+
+/** Draw the phase in the canvas, not in composition, so only the three dots redraw per frame. */
+@Composable
+private fun SwiffleThinkingWave(tint: Color) {
+    val phase = rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(980, easing = LinearEasing), RepeatMode.Restart),
+        label = "wave_phase"
+    )
+    Canvas(Modifier.size(width = 25.dp, height = 15.dp).testTag("ask_swiffle_thinking_wave")) {
+        val now = phase.value
+        val radius = 2.25.dp.toPx()
+        val pitch = 8.dp.toPx()
+        for (index in 0..2) {
+            val offsetPhase = (now - index * 0.13f + 1f) % 1f
+            val wave = if (offsetPhase < 0.55f) {
+                val pulse = sin(PI * offsetPhase / 0.55f).toFloat()
+                pulse * pulse
+            } else 0f
+            drawCircle(
+                color = tint.copy(alpha = 0.62f + 0.38f * wave),
+                radius = radius * (1f + 0.12f * wave),
+                center = Offset(size.width * 0.5f + (index - 1) * pitch,
+                    size.height * 0.67f - 4.5.dp.toPx() * wave)
+            )
         }
     }
 }

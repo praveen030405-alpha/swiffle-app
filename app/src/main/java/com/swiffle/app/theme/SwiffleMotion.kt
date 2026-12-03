@@ -13,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 
@@ -104,6 +106,39 @@ object SwiffleMotion {
     const val FluentFastDuration = DurationShort4
 
     // ── 4. Canonical M3 Expressive Transition Archetypes ─────────────────────
+
+    /**
+     * Coherent full-screen route motion: pushed routes lead the motion; on back the
+     * departing route leads and reveals the previous screen. The shallow parallax
+     * uses translation and opacity only, so text isn't rescaled or blurred.
+     */
+    fun screenRoute(
+        forward: Boolean,
+        standalone: Boolean = false,
+        rightToLeft: Boolean = false
+    ): ContentTransform {
+        val direction = if (rightToLeft) -1 else 1
+        if (standalone) {
+            val axis = if (forward) 1 else -1
+            return (fadeIn(tween(260, easing = EmphasizedDecelerate)) +
+                slideInVertically(tween(300, easing = Standard)) { (it * 0.025f * axis).toInt() })
+                .togetherWith(fadeOut(tween(170, delayMillis = 55, easing = StandardAccelerate)) +
+                    slideOutVertically(tween(225, easing = Emphasized)) { (-it * 0.015f * axis).toInt() })
+                .apply { targetContentZIndex = 1f }
+        }
+        if (forward) {
+            return (fadeIn(tween(235, easing = EmphasizedDecelerate)) +
+                slideInHorizontally(tween(300, easing = Standard)) { (it * 0.12f * direction).toInt() })
+                .togetherWith(fadeOut(tween(165, delayMillis = 60, easing = StandardAccelerate)) +
+                    slideOutHorizontally(tween(260, easing = Emphasized)) { (-it * 0.03f * direction).toInt() })
+                .apply { targetContentZIndex = 1f }
+        }
+        return (fadeIn(tween(240, easing = EmphasizedDecelerate), initialAlpha = 0.60f) +
+            slideInHorizontally(tween(275, easing = Standard)) { (-it * 0.03f * direction).toInt() })
+            .togetherWith(fadeOut(tween(180, delayMillis = 35, easing = StandardAccelerate)) +
+                slideOutHorizontally(tween(260, easing = Emphasized)) { (it * 0.12f * direction).toInt() })
+            .apply { targetContentZIndex = -1f }
+    }
 
     /**
      * Pattern 1: Container Transform (Hero Card / File -> Full Canvas)
@@ -260,10 +295,10 @@ object SwiffleMotion {
     }
 
     /**
-     * Forward & Backward aliases mapped to Shared-Axis Z for 60fps zero-lag M3 Expressive navigation
+     * Shared directional route motion for nested settings and tool screens.
      */
-    fun horizontalForward(): ContentTransform = sharedAxisZForward()
-    fun horizontalBackward(): ContentTransform = sharedAxisZBackward()
+    fun horizontalForward(): ContentTransform = screenRoute(forward = true)
+    fun horizontalBackward(): ContentTransform = screenRoute(forward = false)
 
     val pageTransitionSpec: AnimatedContentTransitionScope<*>.() -> ContentTransform = {
         sharedAxisZForward()

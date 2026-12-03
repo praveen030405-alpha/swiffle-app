@@ -348,17 +348,18 @@ private fun StageZeroAuthGate(
     val view = androidx.compose.ui.platform.LocalView.current
     var isSignUpMode by remember { mutableStateOf(false) }
 
+    val rightToLeft = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl
     AnimatedContent(
         targetState = currentStage,
         transitionSpec = {
-            if (targetState.index > initialState.index) {
-                SwiffleMotion.sharedAxisZForward()
-            } else {
-                SwiffleMotion.sharedAxisZBackward()
-            }
+            SwiffleMotion.screenRoute(
+                forward = targetState.index > initialState.index,
+                rightToLeft = rightToLeft
+            )
         },
         modifier = Modifier.fillMaxSize(),
-        label = "onboarding_shared_axis_z_transition"
+        label = "onboarding_route_transition"
     ) { stage ->
         Box(modifier = Modifier.fillMaxSize()) {
             when (stage) {
