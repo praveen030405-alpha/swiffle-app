@@ -86,6 +86,10 @@ import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.SwiffleChatMessage
+import com.swiffle.app.ui.canvas.PDF_SOURCE_RULES
+import com.swiffle.app.ui.canvas.PdfAnswerSource
+import com.swiffle.app.ui.canvas.PdfSourceLinks
+import com.swiffle.app.ui.canvas.parsePdfAnswerSources
 import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
 import com.swiffle.app.ui.home.rememberHomeTokens
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -232,6 +236,7 @@ fun SwiffleAiChatScreen(
                 }
             } else null
             val grounding = excerpts?.context() ?: attachmentContext
+            val pdfEvidence = excerpts?.evidenceByPage().orEmpty()
 
             val sessionMemoryContext = buildString {
                 if (!grounding.isNullOrBlank()) {
@@ -261,10 +266,13 @@ fun SwiffleAiChatScreen(
             fun finishReply(finalText: String) {
                 val index = messages.indexOfFirst { it.id == assistantMsgId }
                 if (index < 0) return
+                val parsed = if (source != null) parsePdfAnswerSources(finalText, pdfEvidence) else null
                 messages[index] = messages[index].copy(
                     sourcePdfUri = source,
-                    citedPages = excerpts?.pageNumbers().orEmpty().filter { page -> "[p. $page]" in finalText },
-                    text = finalText, isThinking = false, isStreaming = false, activePhaseText = null,
+                    citedPages = parsed?.sources.orEmpty().map { it.page },
+                    pdfSourceQuotes = parsed?.sources.orEmpty().associate { it.page to it.quote },
+                    text = (parsed?.answer ?: finalText).ifBlank { "No displayable answer was returned." },
+                    isThinking = false, isStreaming = false, activePhaseText = null,
                     thinkingDurationSec = ((System.currentTimeMillis() - thinkingStartMs) / 1000L).toInt()
                 )
                 pendingResponseMsgId = null
@@ -275,7 +283,8 @@ fun SwiffleAiChatScreen(
                 userPrompt = userPrompt,
                 documentContext = sessionMemoryContext.ifBlank { null },
                 task = SwiffleAiTask.AskQuestion,
-                modelTier = selectedModelTier
+                modelTier = selectedModelTier,
+                additionalSystemInstructions = if (source != null) PDF_SOURCE_RULES else null
             ).catch { e ->
                 val idx = messages.indexOfFirst { it.id == assistantMsgId }
                 if (idx != -1) {
@@ -332,12 +341,13 @@ fun SwiffleAiChatScreen(
 
                     is SwiffleAiStreamEvent.Token -> {
                         accumulatedText += event.text
-                        pendingBufferedResponse = accumulatedText
+                        val display = if (source != null) parsePdfAnswerSources(accumulatedText, emptyMap()).answer else accumulatedText
+                        pendingBufferedResponse = display
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (lastPaint == 0L || now - lastPaint >= 32L) {
                             val index = messages.indexOfFirst { it.id == assistantMsgId }
                             if (index >= 0) messages[index] = messages[index].copy(
-                                text = accumulatedText, isThinking = false, isStreaming = true, activePhaseText = null
+                                text = display, isThinking = false, isStreaming = true, activePhaseText = null
                             )
                             lastPaint = now
                         }
@@ -785,15 +795,17 @@ fun SwiffleAiChatScreen(
                                     onRegenerate = { handleRegenerate(msg.id) }
                                 )
                                 if (!msg.isThinking && !msg.isStreaming && !msg.isErrorNotice && msg.text.isNotBlank()) {
-                                    msg.citedPages.forEach { page ->
-                                        androidx.compose.material3.TextButton(onClick = {
-                                            val uri = msg.sourcePdfUri ?: return@TextButton
+                                    msg.sourcePdfUri?.let { uri ->
+                                        PdfSourceLinks(msg.citedPages.mapNotNull { page ->
+                                            msg.pdfSourceQuotes[page]?.let { PdfAnswerSource(page, it) }
+                                        }) { source ->
                                             val intent = Intent(context, com.swiffle.app.ui.canvas.PdfViewerActivity::class.java)
                                                 .setDataAndType(Uri.parse(uri), "application/pdf")
-                                                .putExtra("swiffle.sourcePage", page)
+                                                .putExtra("swiffle.sourcePage", source.page)
+                                                .putExtra("swiffle.sourceQuote", source.quote)
                                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             context.startActivity(intent)
-                                        }) { androidx.compose.material3.Text("Open source page $page") }
+                                        }
                                     }
                                     ChatPdfAction(msg) { uri ->
                                         val index = messages.indexOfFirst { it.id == msg.id && it.text == msg.text }
@@ -1208,6 +1220,13 @@ private fun loadStoredChatSessions(context: Context): List<StoredChatSession> {
                         citedPages = mObj.optJSONArray("citedPages")?.let { pages ->
                             (0 until pages.length()).map { pages.optInt(it) }.filter { it > 0 }
                         }.orEmpty(),
+                        pdfSourceQuotes = mObj.optJSONObject("pdfSourceQuotes")?.let { quotes ->
+                            quotes.keys().asSequence().mapNotNull { key ->
+                                val page = key.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                                val quote = quotes.optString(key).takeIf { it.length in 12..240 } ?: return@mapNotNull null
+                                page to quote
+                            }.take(3).toMap()
+                        }.orEmpty(),
                         sourcePdfUri = mObj.optString("sourcePdfUri").takeIf { it.startsWith("content://") },
                         exportedPdfUri = mObj.optString("pdfUri").ifBlank { null },
                         thinkingText = mObj.optString("thinkingText", "").ifBlank { null },
@@ -1252,6 +1271,11 @@ private fun writeStoredChatSessions(context: Context, sessions: List<StoredChatS
             mObj.put("isUser", msg.isUser)
             mObj.put("text", msg.text)
             if (msg.citedPages.isNotEmpty()) mObj.put("citedPages", JSONArray(msg.citedPages))
+            if (msg.pdfSourceQuotes.isNotEmpty()) {
+                val quotes = JSONObject()
+                msg.pdfSourceQuotes.forEach { (page, quote) -> quotes.put(page.toString(), quote) }
+                mObj.put("pdfSourceQuotes", quotes)
+            }
             msg.sourcePdfUri?.let { mObj.put("sourcePdfUri", it) }
             msg.exportedPdfUri?.let { mObj.put("pdfUri", it) }
             if (!msg.thinkingText.isNullOrBlank()) {

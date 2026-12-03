@@ -102,7 +102,8 @@ data class SwiffleChatMessage(
     val isErrorNotice: Boolean = false,
     val citedPages: List<Int> = emptyList(),
     val sourcePdfUri: String? = null,
-    val exportedPdfUri: String? = null
+    val exportedPdfUri: String? = null,
+    val pdfSourceQuotes: Map<Int, String> = emptyMap()
 )
 
 /**
@@ -179,7 +180,9 @@ internal fun AskSwiffleBottomSheet(
     docTitle: String = "Document",
     firstPageBitmap: Bitmap? = null,
     onDismiss: () -> Unit,
-    onReadAloud: (String) -> Unit
+    onReadAloud: (String) -> Unit,
+    activeSourcePage: Int = 0,
+    onOpenSource: (PdfAnswerSource) -> Unit = {}
 ) {
     if (!visible) return
 
@@ -281,7 +284,8 @@ internal fun AskSwiffleBottomSheet(
     fun streamAiResponse(
         assistantMsgId: String,
         userPrompt: String,
-        contextExcerpt: String
+        contextExcerpt: String,
+        excerptPage: Int
     ) {
         activeStreamingJob?.cancel()
         activeStreamingJob = coroutineScope.launch {
@@ -291,10 +295,13 @@ internal fun AskSwiffleBottomSheet(
             // Rank only the excerpt supplied for this request, never a preceding document's text.
             val docId = "active_pdf_context"
             aiEngine.gemmaEmbeddingEngine.clearDocumentIndex(docId)
-            if (contextExcerpt.isNotBlank()) {
+            val evidence = if (excerptPage > 0 && contextExcerpt.isNotBlank()) {
+                mapOf(excerptPage to listOf(contextExcerpt))
+            } else emptyMap()
+            if (evidence.isNotEmpty()) {
                 aiEngine.gemmaEmbeddingEngine.indexPageText(
                     docId = docId,
-                    pageNum = 1,
+                    pageNum = excerptPage,
                     pageText = contextExcerpt
                 )
             }
@@ -312,8 +319,11 @@ internal fun AskSwiffleBottomSheet(
                     }
                     append("\n")
                 }
-                if (contextExcerpt.isNotBlank()) {
-                    append("Active Document Excerpt:\n\"$contextExcerpt\"\n\n")
+                if (evidence.isNotEmpty()) {
+                    append("Active PDF excerpt, physical page $excerptPage:\n")
+                    append(contextExcerpt)
+                } else {
+                    append("No readable PDF excerpt is available. Do not claim facts from this PDF or cite it.")
                 }
             }
 
@@ -327,7 +337,7 @@ internal fun AskSwiffleBottomSheet(
                 userPrompt = userPrompt,
                 currentPageContext = sessionMemoryContext.ifBlank { null },
                 task = SwiffleAiTask.AskQuestion,
-                additionalSystemInstructions = PDF_ANSWER_FORMATTING_RULES
+                additionalSystemInstructions = PDF_ANSWER_FORMATTING_RULES + "\n" + PDF_SOURCE_RULES
             ).catch {
                 val result = generateLiveIntelligentResponse(
                     prompt = userPrompt,
@@ -375,7 +385,7 @@ internal fun AskSwiffleBottomSheet(
                         accumulatedText += event.text
                         val idx = messages.indexOfFirst { it.id == assistantMsgId }
                         if (idx != -1) {
-                            messages[idx] = messages[idx].copy(text = accumulatedText)
+                            messages[idx] = messages[idx].copy(text = parsePdfAnswerSources(accumulatedText, emptyMap()).answer)
                         }
                     }
                     is SwiffleAiStreamEvent.Completed -> {
@@ -386,7 +396,11 @@ internal fun AskSwiffleBottomSheet(
                             } else {
                                 ((System.currentTimeMillis() - thinkingStartMs) / 1000L).coerceAtLeast(1L).toInt()
                             }
+                            val parsed = parsePdfAnswerSources(accumulatedText.ifBlank { event.fullText }, evidence)
                             messages[idx] = messages[idx].copy(
+                                text = parsed.answer.ifBlank { "No displayable answer was returned." },
+                                citedPages = parsed.sources.map { it.page },
+                                pdfSourceQuotes = parsed.sources.associate { it.page to it.quote },
                                 isStreaming = false,
                                 isThinking = false,
                                 thinkingDurationSec = elapsedSec
@@ -477,7 +491,7 @@ internal fun AskSwiffleBottomSheet(
             listState.animateScrollToItem(index = userMsgIdx, scrollOffset = 0)
         }
 
-        streamAiResponse(assistantMsgId, trimmed, selectedText)
+        streamAiResponse(assistantMsgId, trimmed, selectedText.take(12000), activeSourcePage)
     }
 
     val glassShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -694,6 +708,15 @@ internal fun AskSwiffleBottomSheet(
                                     },
                                     onReadAloud = { onReadAloud(msg.text) }
                                 )
+                                if (!msg.isThinking && !msg.isStreaming && msg.text.isNotBlank()) {
+                                    PdfSourceLinks(
+                                        msg.citedPages.mapNotNull { page -> msg.pdfSourceQuotes[page]?.let { PdfAnswerSource(page, it) } }
+                                    ) { source ->
+                                        activeStreamingJob?.cancel()
+                                        onDismiss()
+                                        onOpenSource(source)
+                                    }
+                                }
 
                             }
                         }

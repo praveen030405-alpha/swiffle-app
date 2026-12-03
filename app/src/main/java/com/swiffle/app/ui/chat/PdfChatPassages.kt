@@ -26,6 +26,8 @@ internal class PdfChatPassages(question: String, private val pageCount: Int) {
         }
     }
 
+    fun evidenceByPage(): Map<Int, List<String>> = selected.groupBy({ it.page }, { it.text })
+
     fun pageNumbers() = selected.map { it.page }.distinct().sorted()
 
     fun context(): String {
@@ -33,7 +35,7 @@ internal class PdfChatPassages(question: String, private val pageCount: Int) {
             "This PDF has $pageCount pages. The requested page is outside that range."
         else "No readable text was found on the selected PDF pages. A scan may need OCR."
         return selected.sortedWith(compareBy<Passage> { it.page }.thenBy { it.offset }).joinToString(
-            separator = "\n\n", prefix = "Excerpts from a $pageCount-page PDF. Cite physical pages as [p. N]. If the excerpts do not answer the question, say so.\n\n"
+            separator = "\n\n", prefix = "Excerpts from a $pageCount-page PDF. Use the exact physical page labels shown. If the excerpts do not answer the question, say so.\n\n"
         ) { "[p. ${it.page}] ${it.text}" }
     }
 }

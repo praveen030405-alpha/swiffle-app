@@ -2,7 +2,7 @@ name: Verify Android reader text motion
 
 on:
   push:
-    branches: [swiffle-pdf-reader-review]
+    branches: [swiffle-pdf-reader-review, swiffle-page-sources-review]
     paths:
       - 'tools/reader/**'
       - 'app/src/main/java/com/swiffle/app/ui/canvas/LiveMarkdownText.kt'
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: preview-reader-and-home
+  group: preview-reader-and-home-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -54,6 +54,10 @@ jobs:
           timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
           timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
           adb shell input keyevent 82
+          if [ "$GITHUB_REF_NAME" = "swiffle-page-sources-review" ]; then
+            bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.PdfSourceLinksTest,com.swiffle.app.ui.canvas.PdfSourceReaderIntegrationTest,com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest
+            exit 0
+          fi
           bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.home.QuietHomeWorkspaceTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest,com.swiffle.app.ui.canvas.PdfHighlightContrastTest
           adb install -r -g app/build/outputs/apk/debug/app-debug.apk
           adb shell pm clear com.swiffle.app

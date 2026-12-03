@@ -39,7 +39,7 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.swiffle.app.ui.chat.PdfChatPassagesTest --tests com.swiffle.app.ui.canvas.ViewportRasterPlanTest --tests com.swiffle.app.ui.canvas.StageBSelectionTest --tests com.swiffle.app.ui.canvas.PdfFormCompatibilityTest --tests com.swiffle.app.ui.canvas.PdfSelectionAskTest --tests com.swiffle.app.ai.GeminiTextRoutingTest --tests com.swiffle.app.ai.offline.GemmaEmbeddingEngineTest --tests com.swiffle.app.ui.canvas.SplashTransitionTest --tests com.swiffle.app.conversion.ExcelToMarkdownConverterTest --tests com.swiffle.app.ui.convert.ScanPerspectiveTest --tests com.swiffle.app.ui.canvas.PdfOpeningBackdropTest
+          ./gradlew :app:testDebugUnitTest --tests com.swiffle.app.ui.chat.PdfChatPassagesTest --tests com.swiffle.app.ui.canvas.ViewportRasterPlanTest --tests com.swiffle.app.ui.canvas.StageBSelectionTest --tests com.swiffle.app.ui.canvas.PdfFormCompatibilityTest --tests com.swiffle.app.ui.canvas.PdfSelectionAskTest --tests com.swiffle.app.ai.GeminiTextRoutingTest --tests com.swiffle.app.ai.offline.GemmaEmbeddingEngineTest --tests com.swiffle.app.ui.canvas.SplashTransitionTest --tests com.swiffle.app.conversion.ExcelToMarkdownConverterTest --tests com.swiffle.app.ui.convert.ScanPerspectiveTest --tests com.swiffle.app.ui.canvas.PdfOpeningBackdropTest --tests com.swiffle.app.ui.canvas.PdfAnswerSourcesTest
           ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK for Release

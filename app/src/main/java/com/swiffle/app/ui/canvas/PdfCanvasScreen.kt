@@ -1114,6 +1114,7 @@ fun PdfCanvasScreen(
     isExternalWindow: Boolean = false,
     transparentOpening: Boolean = isExternalWindow,
     sourcePage: Int = 0,
+    sourceQuote: String? = null,
     onOpeningChanged: (Boolean) -> Unit = {}
 
 ) {
@@ -1155,6 +1156,7 @@ fun PdfCanvasScreen(
     var showAskSwiffleSheet by remember { mutableStateOf(false) }
 
     var askSwiffleText by remember { mutableStateOf("") }
+    var askSwifflePage by remember(pdfUri) { mutableIntStateOf(0) }
 
     var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
     var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
@@ -1970,7 +1972,7 @@ fun PdfCanvasScreen(
 
 
 
-    fun scrollToPage(targetPageIdx: Int) {
+    fun scrollToPage(targetPageIdx: Int, passageY: Float? = null) {
 
         activeFlingJob?.cancel()
 
@@ -1995,7 +1997,21 @@ fun PdfCanvasScreen(
 
         val effectiveTop = if (isLandscape) landscapeTopClearance else topPaddingPx
 
-        val unclampedTarget = effectiveTop - targetYAt1x
+        val passageOffset = passageY?.takeIf { it.isFinite() }?.let { y ->
+            val dimensions = pageDimensions.getOrNull(idx)
+            val width = dimensions?.first ?: pdfPointsWidth
+            val height = dimensions?.second ?: pdfPointsHeight
+            val crop = if (!isLandscape && isSmartCropEnabled) getEffectiveCrop(idx)
+                else PageCrop(0f, 0f, 1f, 1f)
+            val pageHeight = getPageHeightAt1x(idx)
+            if (width > 0f && height > 0f && crop.width > 0f && crop.height > 0f && pageWidthAt1x > 0f) {
+                val fit = min(pageWidthAt1x / (width * crop.width), pageHeight / (height * crop.height))
+                val visiblePageHeight = height * crop.height * fit
+                ((pageHeight - visiblePageHeight) / 2f + (y - height * crop.top) * fit - screenHeight * .20f)
+                    .coerceIn(0f, pageHeight.coerceAtLeast(0f))
+            } else 0f
+        } ?: 0f
+        val unclampedTarget = effectiveTop - targetYAt1x - passageOffset
 
         val clampedY = clampY(unclampedTarget, 1.0f)
 
@@ -2007,12 +2023,37 @@ fun PdfCanvasScreen(
 
 
 
-    var sourcePageOpened by rememberSaveable(pdfUri, sourcePage) { mutableStateOf(false) }
-    LaunchedEffect(pdfUri, sourcePage, pageCount, screenWidth, screenHeight, pageLayoutData.tops.size) {
-        if (!sourcePageOpened && sourcePage in 1..pageCount && screenWidth > 0 && screenHeight > 0 &&
-            sourcePage <= pageLayoutData.tops.size) {
-            scrollToPage(sourcePage - 1)
+    fun jumpToPdfSource(page: Int, quote: String?) {
+        if (page !in 1..pageCount) return
+        val y = if (pdfNativePtr != 0L && !quote.isNullOrBlank()) runCatching {
+            val geometry = PageGeometryCache.getOrLoad(page, pdfNativePtr)
+            val offset = findPdfSourceOffset(geometry.text, quote.take(240))
+            // Geometry is indexed by extracted glyphs. Unknown Unicode alignment falls back to the page.
+            offset?.takeIf { geometry.text.length == geometry.count && it in 0 until geometry.count }
+                ?.let { geometry.getY(it) - geometry.getH(it) }
+        }.getOrNull() else null
+        scrollToPage(page - 1, y)
+    }
+
+    var sourcePageOpened by rememberSaveable(pdfUri, sourcePage, sourceQuote) { mutableStateOf(false) }
+    var sourcePassageOpened by rememberSaveable(pdfUri, sourcePage, sourceQuote) { mutableStateOf(false) }
+    LaunchedEffect(pdfUri, sourcePage, sourceQuote, pdfNativePtr, pageCount, screenWidth,
+        screenHeight, pageLayoutData.tops.size) {
+        if (sourcePage !in 1..pageCount || screenWidth <= 0 || screenHeight <= 0 ||
+            sourcePage > pageLayoutData.tops.size) return@LaunchedEffect
+        val firstOpen = !sourcePageOpened
+        if (firstOpen) {
+            jumpToPdfSource(sourcePage, sourceQuote)
             sourcePageOpened = true
+            sourcePassageOpened = sourceQuote.isNullOrBlank() || pdfNativePtr != 0L
+        } else if (!sourcePassageOpened && pdfNativePtr != 0L) {
+            sourcePassageOpened = true
+            val expectedTop = if (isLandscape) landscapeTopClearance else topPaddingPx
+            val expectedOffset = clampY(expectedTop - getPageTopAt1x(sourcePage - 1), 1f)
+            // If the reader already moved or zoomed, don't yank them back when native text arrives.
+            if (kotlin.math.abs(offsetY - expectedOffset) <= 12f && kotlin.math.abs(scale - 1f) <= .02f) {
+                jumpToPdfSource(sourcePage, sourceQuote)
+            }
         }
     }
 
@@ -5955,11 +5996,13 @@ fun PdfCanvasScreen(
                     },
 
             onOpenAskSwiffle = {
+                val page = visibilityStateState.value.currentPage
                 val pageText = try {
-                    if (pdfNativePtr != 0L && currentPage > 0) {
-                        PageGeometryCache.getOrLoad(currentPage, pdfNativePtr).text
+                    if (pdfNativePtr != 0L && page in 1..pageCount) {
+                        PageGeometryCache.getOrLoad(page, pdfNativePtr).text
                     } else ""
                 } catch (_: Exception) { "" }
+                askSwifflePage = page
                 askSwiffleText = pageText
                 dismissAskSwiffleCloud()
                 showAskSwiffleSheet = true
@@ -6394,6 +6437,8 @@ fun PdfCanvasScreen(
             visible = showAskSwiffleSheet,
 
             selectedText = askSwiffleText,
+            activeSourcePage = askSwifflePage,
+            onOpenSource = { source -> jumpToPdfSource(source.page, source.quote) },
 
             isDark = isDark,
 
