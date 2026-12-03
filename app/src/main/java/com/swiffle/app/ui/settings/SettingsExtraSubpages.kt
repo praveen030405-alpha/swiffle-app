@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
+import com.swiffle.app.ai.SwifflePilotConfig
 import com.swiffle.app.ai.offline.OfflineModelState
 import com.swiffle.app.ai.offline.SwiffleOfflineModels
 import com.swiffle.app.theme.GoogleSans
@@ -53,6 +54,10 @@ fun GoogleCloudAndAiProvidersSubpage(
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
     val accentBlue = Color(0xFF0078D4)
+
+    var pilotEndpoint by remember { mutableStateOf(SwifflePilotConfig.endpoint(context)) }
+    var pilotInvite by remember { mutableStateOf(SwifflePilotConfig.token(context)) }
+    var pilotStatus by remember { mutableStateOf("") }
 
     var selectedProvider by remember {
         mutableStateOf(SwiffleAiConfig.getPreferredProvider(context))
@@ -106,6 +111,38 @@ fun GoogleCloudAndAiProvidersSubpage(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Text("SWIFFLE AI PILOT", color = textPrimary, fontFamily = GoogleSans, fontWeight = FontWeight.Bold)
+            Text(
+                "Optional: use the shared pilot server for chat and images. Selected document excerpts are sent to the chat provider when you ask about a file.",
+                color = textMuted, fontFamily = GoogleSans
+            )
+            OutlinedTextField(
+                value = pilotEndpoint, onValueChange = { pilotEndpoint = it; pilotStatus = "" },
+                label = { Text("Pilot server (HTTPS)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = pilotInvite, onValueChange = { pilotInvite = it; pilotStatus = "" },
+                label = { Text("Pilot invite") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = PasswordVisualTransformation()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    pilotStatus = runCatching {
+                        SwifflePilotConfig.save(context, pilotEndpoint, pilotInvite)
+                        "Pilot settings saved. Chat uses this server when configured."
+                    }.getOrElse { it.message ?: "Pilot settings could not be saved." }
+                }) { Text("Save pilot settings") }
+                TextButton(onClick = {
+                    pilotStatus = runCatching {
+                        SwifflePilotConfig.save(context, "", "")
+                        pilotEndpoint = ""; pilotInvite = ""
+                        "Pilot disconnected."
+                    }.getOrElse { "Pilot settings could not be cleared." }
+                }) { Text("Disconnect") }
+            }
+            if (pilotStatus.isNotBlank()) Text(pilotStatus, color = textPrimary)
+            HorizontalDivider()
+
             // ── SECTION 1: ACTIVE CLOUD AI PROVIDER ───────────────────────────
             Text(
                 text = "ACTIVE CLOUD AI ROUTING",

@@ -85,6 +85,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
@@ -1475,6 +1476,7 @@ internal fun ObsidianChatInputDock(
     onStop: () -> Unit,
     onMicClick: () -> Unit,
     onUploadFiles: () -> Unit,
+    onCreateImage: () -> Unit,
     onPhotos: () -> Unit,
     onCamera: () -> Unit
 ) {
@@ -1538,42 +1540,51 @@ internal fun ObsidianChatInputDock(
             enter = expandVertically(animationSpec = tween(FluentFastDuration)) + fadeIn(),
             exit = shrinkVertically(animationSpec = tween(FluentFastDuration)) + fadeOut()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ObsidianAttachmentChip(
-                    icon = Icons.Rounded.Description,
-                    label = "Document",
-                    tokens = tokens,
-                    testTag = "chat_attach_doc",
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ObsidianAttachmentChip(
+                        icon = Icons.Rounded.Description,
+                        label = "Document",
+                        tokens = tokens,
+                        testTag = "chat_attach_doc",
+                        onClick = {
+                            showAttachmentMenu = false
+                            onUploadFiles()
+                        }
+                    )
+                    ObsidianAttachmentChip(
+                        icon = Icons.Rounded.PhotoLibrary,
+                        label = "Gallery",
+                        tokens = tokens,
+                        testTag = "chat_attach_gallery",
+                        onClick = {
+                            showAttachmentMenu = false
+                            onPhotos()
+                        }
+                    )
+                    ObsidianAttachmentChip(
+                        icon = Icons.Rounded.PhotoCamera,
+                        label = "Camera",
+                        tokens = tokens,
+                        testTag = "chat_attach_camera",
+                        onClick = {
+                            showAttachmentMenu = false
+                            onCamera()
+                        }
+                    )
+                }
+                TextButton(
                     onClick = {
                         showAttachmentMenu = false
-                        onUploadFiles()
-                    }
-                )
-                ObsidianAttachmentChip(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    label = "Gallery",
-                    tokens = tokens,
-                    testTag = "chat_attach_gallery",
-                    onClick = {
-                        showAttachmentMenu = false
-                        onPhotos()
-                    }
-                )
-                ObsidianAttachmentChip(
-                    icon = Icons.Rounded.PhotoCamera,
-                    label = "Camera",
-                    tokens = tokens,
-                    testTag = "chat_attach_camera",
-                    onClick = {
-                        showAttachmentMenu = false
-                        onCamera()
-                    }
-                )
+                        onCreateImage()
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp).testTag("chat_create_image")
+                ) { Text("Create image", fontFamily = ClaudeSans, color = tokens.textPrimary) }
             }
         }
 

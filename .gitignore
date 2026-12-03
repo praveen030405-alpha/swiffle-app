@@ -26,3 +26,6 @@ download_fonts.py
 
 # Environment secrets
 .env
+/pilot-ai/.dev.vars*
+/pilot-ai/.wrangler/
+/pilot-ai/node_modules/

@@ -1,0 +1,19 @@
+name = "swiffle-ai-pilot"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./web"
+binding = "ASSETS"
+run_worker_first = true
+
+[ai]
+binding = "AI"
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "PilotQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PilotQuota"]

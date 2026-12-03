@@ -16,6 +16,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Node for pilot tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test pilot routes
+        run: node --test pilot-ai/test/*.test.mjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -53,6 +61,7 @@ jobs:
           path: Swiffle-v1.0-debug.apk
 
       - name: Create GitHub Release with Downloadable APK
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0-latest

@@ -64,7 +64,7 @@ internal fun ChatPdfAction(message: SwiffleChatMessage, onSaved: (String) -> Uni
     }
 }
 
-internal fun writeChatPdf(markdown: String, output: OutputStream) {
+internal fun writeChatPdf(markdown: String, output: OutputStream, illustration: android.graphics.Bitmap? = null) {
     val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
     val pdf = PdfDocument()
     try {
@@ -136,6 +136,18 @@ internal fun writeChatPdf(markdown: String, output: OutputStream) {
             }
         }
         pdf.finishPage(page)
+        if (illustration != null) {
+            val imagePage = newPage()
+            val scale = minOf(511f / illustration.width, 720f / illustration.height)
+            val width = illustration.width * scale
+            val height = illustration.height * scale
+            val left = (595f - width) / 2
+            imagePage.canvas.drawBitmap(
+                illustration, null, android.graphics.RectF(left, 42f, left + width, 42f + height),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+            pdf.finishPage(imagePage)
+        }
         pdf.writeTo(output)
     } finally {
         pdf.close()

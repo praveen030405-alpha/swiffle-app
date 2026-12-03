@@ -100,7 +100,11 @@ data class SwiffleChatMessage(
     val isErrorNotice: Boolean = false,
     val citedPages: List<Int> = emptyList(),
     val sourcePdfUri: String? = null,
-    val exportedPdfUri: String? = null
+    val exportedPdfUri: String? = null,
+    val generatedImagePrompt: String? = null,
+    val generatedImageFile: String? = null,
+    val isImagePending: Boolean = false,
+    val disableImageRetry: Boolean = false
 )
 
 /**

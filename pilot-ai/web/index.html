@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Swiffle AI Pilot</title><link rel="stylesheet" href="/style.css"><script type="module" src="/client.mjs"></script>
+</head>
+<body>
+<main>
+<header><div class="brand">SWIFFLE <span>PRIVATE PILOT</span></div><h1>Your Swiffle AI workspace</h1><p>Stream a reply or turn an idea into an image. Daily pilot limits: 10 chats and 2 images.</p></header>
+<section aria-labelledby="access-title"><h2 id="access-title">Pilot access</h2><label for="invite">Your invite token</label><input id="invite" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your invite token"><p class="muted">The token stays in this tab. Chat prompts are sent to Groq and image prompts to Cloudflare.</p></section>
+<section aria-labelledby="chat-title"><h2 id="chat-title">Chat</h2><div id="messages" role="log" aria-label="Chat history"></div>
+<form id="chat"><label for="prompt">Message</label><textarea id="prompt" required maxlength="4000" rows="3" placeholder="Ask Swiffle a question"></textarea><div class="actions"><button type="submit">Send</button><button type="button" id="stop" class="secondary" disabled>Stop</button><button type="button" id="clear" class="secondary">New chat</button></div></form><p id="chat-status" role="status"></p></section>
+<section aria-labelledby="image-title"><h2 id="image-title">Create an image</h2><form id="image"><label for="image-prompt">Image description</label><textarea id="image-prompt" required maxlength="1000" rows="3" placeholder="Describe the image you want to create"></textarea><button type="submit">Generate image</button></form><p id="image-status" role="status"></p><div id="images"></div></section>
+</main>
+</body>
+</html>

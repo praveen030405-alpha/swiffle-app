@@ -5,6 +5,7 @@ import com.swiffle.app.ai.client.GeminiApiClient
 import com.swiffle.app.ai.client.GroqApiClient
 import com.swiffle.app.ai.client.OpenRouterApiClient
 import com.swiffle.app.ai.client.PollinationsApiClient
+import com.swiffle.app.ai.client.PilotChatClient
 import com.swiffle.app.ai.offline.GemmaEmbeddingEngine
 import com.swiffle.app.ai.offline.SwiffleOfflineModels
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,13 @@ class SwiffleAiEngine(
             append(userPrompt.trim())
         }
         messages.add(AiChatMessage(role = "user", content = fullUserContent))
+
+        val pilotEndpoint = SwifflePilotConfig.endpoint(context)
+        if (pilotEndpoint.isNotBlank()) {
+            // Do not disclose a pilot prompt to a legacy fallback after an error.
+            emitAll(PilotChatClient.stream(pilotEndpoint, SwifflePilotConfig.token(context), messages))
+            return@flow
+        }
 
         val preferredProvider = SwiffleAiConfig.getPreferredProvider(context)
         val geminiApiKey = SwiffleAiConfig.getGeminiApiKey(context).first()

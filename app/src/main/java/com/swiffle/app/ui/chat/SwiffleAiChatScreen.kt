@@ -51,6 +51,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,6 +128,11 @@ fun SwiffleAiChatScreen(
     val listState = rememberLazyListState()
     val messages = remember { mutableStateListOf<SwiffleChatMessage>() }
     var activeStreamingJob by remember { mutableStateOf<Job?>(null) }
+    var imageJob by remember { mutableStateOf<Job?>(null) }
+    var activeImageId by remember { mutableStateOf<String?>(null) }
+    var showImagePrompt by remember { mutableStateOf(false) }
+    var imagePrompt by remember { mutableStateOf("") }
+    var retryImageId by remember { mutableStateOf<String?>(null) }
     var pendingResponseMsgId by remember { mutableStateOf<String?>(null) }
     var pendingBufferedResponse by remember { mutableStateOf("") }
     var autoScrollPinned by remember { mutableStateOf(true) }
@@ -244,7 +253,7 @@ fun SwiffleAiChatScreen(
                 val history = ArrayDeque<String>()
                 var remaining = 16000
                 for (message in earlierTurns.asReversed()) {
-                    if (message.isErrorNotice || message.text.isBlank()) continue
+                    if (message.generatedImagePrompt != null || message.isErrorNotice || message.text.isBlank()) continue
                     val role = if (message.isUser) "User" else "Assistant"
                     val turn = "$role: ${message.text}"
                     history.addFirst(turn.take(remaining))
@@ -419,6 +428,72 @@ fun SwiffleAiChatScreen(
         }
     }
 
+    fun requestImage(prompt: String, previousImageId: String? = null) {
+        if (imageJob?.isActive == true) return
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty() || trimmed.length > CHAT_IMAGE_PROMPT_LIMIT) return
+        val sessionId = currentSessionId
+        val requestId = UUID.randomUUID().toString()
+        val pending = SwiffleChatMessage(
+            id = requestId,
+            isUser = false,
+            text = "Image creation was interrupted. Try a new request.",
+            generatedImagePrompt = trimmed,
+            isImagePending = true
+        )
+        val previousIndex = messages.indexOfFirst { it.id == previousImageId }
+        if (previousIndex >= 0) {
+            deleteChatImage(context, messages[previousIndex].generatedImageFile)
+            messages[previousIndex] = pending
+        } else {
+            messages.add(SwiffleChatMessage(isUser = true, text = "Create image: $trimmed", generatedImagePrompt = trimmed))
+            messages.add(pending)
+        }
+        persistCurrentConversation()
+        autoScrollPinned = true
+        coroutineScope.launch {
+            delay(40)
+            scrollToChatBottom(smooth = true)
+        }
+        activeImageId = requestId
+        imageJob = coroutineScope.launch {
+            val finished = try {
+                val fileName = generateChatImage(context, trimmed, requestId)
+                pending.copy(text = "Generated image", generatedImageFile = fileName, isImagePending = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ChatImageFailure) {
+                pending.copy(
+                    text = e.message ?: "Could not create the image.",
+                    isImagePending = false,
+                    disableImageRetry = !e.canRetry
+                )
+            } catch (_: Exception) {
+                pending.copy(text = "Could not create the image. Check your connection.", isImagePending = false)
+            }
+            if (currentSessionId == sessionId) {
+                val index = messages.indexOfFirst { it.id == requestId }
+                if (index >= 0) {
+                    messages[index] = finished
+                    persistCurrentConversation()
+                } else {
+                    deleteChatImage(context, finished.generatedImageFile)
+                }
+            } else {
+                val session = loadStoredChatSessions(context).firstOrNull { it.id == sessionId }
+                if (session?.messages?.any { it.id == requestId } == true) {
+                    savedSessions = saveChatSession(context, sessionId, session.messages.map {
+                        if (it.id == requestId) finished else it
+                    })
+                } else {
+                    deleteChatImage(context, finished.generatedImageFile)
+                }
+            }
+            activeImageId = null
+            imageJob = null
+        }
+    }
+
     fun handleSend(query: String) {
         val trimmed = query.trim()
         val currentFileName = attachedFileName
@@ -490,7 +565,7 @@ fun SwiffleAiChatScreen(
     fun handleRegenerate(assistantMsgId: String) {
         val msgIdx = messages.indexOfFirst { it.id == assistantMsgId }
         if (msgIdx <= 0) return
-        val precedingUserMsg = messages.subList(0, msgIdx).lastOrNull { it.isUser } ?: return
+        val precedingUserMsg = messages.subList(0, msgIdx).lastOrNull { it.isUser && it.generatedImagePrompt == null } ?: return
 
         autoScrollPinned = true
         messages[msgIdx] = messages[msgIdx].copy(
@@ -677,7 +752,7 @@ fun SwiffleAiChatScreen(
     val bottomVignetteHeightDp = with(density) { (bottomSystemInsetPx + composerDockHeightPx).toDp() }.coerceAtLeast(102.dp) + 42.dp
 
     val lastCompletedAssistantId = messages.lastOrNull {
-        !it.isUser && !it.isThinking && !it.isStreaming && !it.isErrorNotice && it.text.isNotBlank()
+        !it.isUser && it.generatedImagePrompt == null && !it.isThinking && !it.isStreaming && !it.isErrorNotice && it.text.isNotBlank()
     }?.id
     val rootBgColor = if (isDark) Color(0xFF000000) else tokens.bgVoid
 
@@ -761,6 +836,17 @@ fun SwiffleAiChatScreen(
                                 message = msg,
                                 tokens = tokens
                             )
+                        } else if (msg.generatedImagePrompt != null) {
+                            val retryAllowed = imageJob?.isActive != true
+                            val priorReply = messages.takeWhile { it.id != msg.id }.lastOrNull {
+                                !it.isUser && it.generatedImagePrompt == null && !it.isErrorNotice &&
+                                    !it.isThinking && !it.isStreaming && it.text.isNotBlank()
+                            }?.text
+                            ChatGeneratedImageCard(msg, canRetry = retryAllowed, previousReply = priorReply) {
+                                imagePrompt = msg.generatedImagePrompt
+                                showImagePrompt = true
+                                retryImageId = msg.id
+                            }
                         } else {
                             androidx.compose.foundation.layout.Column {
                                 ObsidianAssistantMessageBubble(
@@ -1010,6 +1096,15 @@ fun SwiffleAiChatScreen(
                         ).show()
                     }
                 },
+                onCreateImage = {
+                    if (imageJob?.isActive == true) {
+                        Toast.makeText(context, "Wait for the current image to finish.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        retryImageId = null
+                        imagePrompt = inputQuery.take(CHAT_IMAGE_PROMPT_LIMIT)
+                        showImagePrompt = true
+                    }
+                },
                 onUploadFiles = {
                     try {
                         filePickerLauncher.launch(arrayOf("application/pdf", "text/*", "*/*"))
@@ -1035,6 +1130,35 @@ fun SwiffleAiChatScreen(
                         cameraLauncher.launch(uri)
                     } catch (_: Exception) {}
                 }
+            )
+        }
+
+        if (showImagePrompt) {
+            AlertDialog(
+                onDismissRequest = { showImagePrompt = false },
+                title = { Text("Create image") },
+                text = {
+                    androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your prompt is sent to the Swiffle image service. Each request, including a retry, uses your pilot allowance.")
+                        OutlinedTextField(
+                            value = imagePrompt,
+                            onValueChange = { imagePrompt = it.take(CHAT_IMAGE_PROMPT_LIMIT) },
+                            label = { Text("Describe the image") },
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = imagePrompt.isNotBlank() && imageJob?.isActive != true,
+                        onClick = {
+                            requestImage(imagePrompt, retryImageId)
+                            showImagePrompt = false
+                        }
+                    ) { Text("Generate") }
+                },
+                dismissButton = { TextButton(onClick = { showImagePrompt = false }) { Text("Cancel") } }
             )
         }
 
@@ -1079,7 +1203,9 @@ fun SwiffleAiChatScreen(
                         activeStreamingJob = null
                         currentSessionId = target.id
                         messages.clear()
-                        messages.addAll(target.messages)
+                        messages.addAll(target.messages.map {
+                            if (it.generatedImagePrompt != null && it.id == activeImageId) it.copy(isImagePending = true) else it
+                        })
                         inputQuery = ""
                         attachedFileName = null
                         attachedPhotoUri = null
@@ -1216,7 +1342,10 @@ private fun loadStoredChatSessions(context: Context): List<StoredChatSession> {
                             null
                         },
                         attachedFileName = mObj.optString("attachedFileName", "").ifBlank { null },
-                        isErrorNotice = mObj.optBoolean("isErrorNotice", false)
+                        isErrorNotice = mObj.optBoolean("isErrorNotice", false),
+                        generatedImagePrompt = mObj.optString("imagePrompt").ifBlank { null },
+                        generatedImageFile = mObj.optString("imageFile").ifBlank { null },
+                        disableImageRetry = mObj.optBoolean("disableImageRetry", false)
                     )
                 )
             }
@@ -1263,6 +1392,9 @@ private fun writeStoredChatSessions(context: Context, sessions: List<StoredChatS
                 mObj.put("attachedFileName", msg.attachedFileName)
             }
             mObj.put("isErrorNotice", msg.isErrorNotice)
+            msg.generatedImagePrompt?.let { mObj.put("imagePrompt", it) }
+            msg.generatedImageFile?.let { mObj.put("imageFile", it) }
+            if (msg.disableImageRetry) mObj.put("disableImageRetry", true)
             msgArray.put(mObj)
         }
         obj.put("messages", msgArray)
@@ -1292,13 +1424,19 @@ private fun saveChatSession(
         messages = messages.toList()
     )
     val existing = loadStoredChatSessions(context).filterNot { it.id == sessionId }
-    val merged = (listOf(updatedSession) + existing).take(CHAT_HISTORY_MAX_SESSIONS)
+    val sorted = listOf(updatedSession) + existing
+    val merged = sorted.take(CHAT_HISTORY_MAX_SESSIONS)
+    sorted.drop(CHAT_HISTORY_MAX_SESSIONS).forEach { session ->
+        session.messages.forEach { deleteChatImage(context, it.generatedImageFile) }
+    }
     writeStoredChatSessions(context, merged)
     return merged
 }
 
 private fun deleteStoredChatSession(context: Context, sessionId: String): List<StoredChatSession> {
-    val remaining = loadStoredChatSessions(context).filterNot { it.id == sessionId }
+    val sessions = loadStoredChatSessions(context)
+    sessions.firstOrNull { it.id == sessionId }?.messages?.forEach { deleteChatImage(context, it.generatedImageFile) }
+    val remaining = sessions.filterNot { it.id == sessionId }
     writeStoredChatSessions(context, remaining)
     return remaining
 }
