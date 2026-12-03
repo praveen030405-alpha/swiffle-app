@@ -1,21 +1,18 @@
 package com.swiffle.app.ui.canvas
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import com.swiffle.app.theme.SwiffleMotion
 
-/** Entries arrive fully laid out. Neither previous blocks nor individual characters animate. */
+private const val MAX_REVEAL_UNITS = 4
+private class PreviouslyVisibleUnits(var count: Int = 0)
+
+/** Layout all published content immediately. Only the newest short run of lines animates. */
 @Composable
 internal fun PdfAnswerBlockContent(
     blocks: List<String>,
@@ -23,16 +20,15 @@ internal fun PdfAnswerBlockContent(
     textPrimary: Color,
     accent: Color
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val seen = remember { PreviouslyVisibleUnits() }
+    val firstNew = maxOf(seen.count, blocks.size - MAX_REVEAL_UNITS)
+    SideEffect { seen.count = blocks.size }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, block) in blocks.withIndex()) {
             key(index, block) {
-                val opacity = remember { Animatable(0.52f) }
-                LaunchedEffect(opacity) {
-                    opacity.animateTo(1f, tween(155, easing = SwiffleMotion.Standard))
-                }
-                Box(Modifier.graphicsLayer { alpha = opacity.value }) {
-                    RichMarkdownBody(block, isDark, textPrimary, accent = accent)
-                }
+                // The value is fixed when this unit first appears. Later tokens cannot refade it.
+                val lineDelay = remember { if (index >= firstNew) (index - firstNew) * 26 else null }
+                RichMarkdownBody(block, isDark, textPrimary, accent = accent, lineRevealDelay = lineDelay)
             }
         }
     }

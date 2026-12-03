@@ -37,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,15 +114,9 @@ fun PdfHeaderToolbar(
         val cutoutEnd: Dp = with(density) { WindowInsets.displayCutout.asPaddingValues().calculateEndPadding(LayoutDirection.Ltr) }
 
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 4.dp,
-                    spotColor = Color.Black.copy(alpha = 0.15f),
-                    ambientColor = Color.Black.copy(alpha = 0.08f)
-                ),
+            modifier = Modifier.fillMaxWidth(),
             color = containerBg,
-            tonalElevation = 3.dp,
+            tonalElevation = 0.dp,
             border = BorderStroke(0.75.dp, borderSpecular)
         ) {
             Column(
@@ -134,7 +127,7 @@ fun PdfHeaderToolbar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(56.dp)
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -202,7 +195,7 @@ fun PdfHeaderToolbar(
                     // Action 1: Search in Document
                     IconButton(
                         onClick = onOpenSearch,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -225,7 +218,7 @@ fun PdfHeaderToolbar(
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             })
                         },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
@@ -239,7 +232,7 @@ fun PdfHeaderToolbar(
                     Box {
                         IconButton(
                             onClick = { showOverflow = true },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -259,7 +252,7 @@ fun PdfHeaderToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Swiffle Intelligence (AI)",
+                                        text = "Ask Swiffle",
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.Bold,
                                         color = textPrimary,
@@ -273,7 +266,7 @@ fun PdfHeaderToolbar(
                                 leadingIcon = {
                                     Icon(
                                         painter = androidx.compose.ui.res.painterResource(id = com.swiffle.app.R.drawable.ic_swiffle_logo),
-                                        contentDescription = "Swiffle AI",
+                                        contentDescription = null,
                                         tint = Color.Unspecified,
                                         modifier = Modifier.size(24.dp)
                                     )
@@ -291,7 +284,7 @@ fun PdfHeaderToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Neural Voice (TTS)",
+                                        text = "Read aloud",
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.Medium,
                                         color = textPrimary,
@@ -343,7 +336,7 @@ fun PdfHeaderToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Reading Tools & Ink",
+                                        text = "Reading tools",
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.Medium,
                                         color = textPrimary,
@@ -469,7 +462,7 @@ fun PdfHeaderToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Document Details",
+                                        text = "Document details",
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.Medium,
                                         color = textPrimary,

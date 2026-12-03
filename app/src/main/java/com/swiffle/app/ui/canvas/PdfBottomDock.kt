@@ -1,51 +1,52 @@
 package com.swiffle.app.ui.canvas
 
-import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.theme.SwiffleMotion
 
-/**
- * Official Windows 11 Fluent CommandBar Dock:
- * - 8px progressive container radius with 1px specular contour border
- * - Dual-layer composite shadow (Elevation 8dp)
- * - 4px AppBarButtons for Thumbnails and Page Jump Selector
- * - Centered floating commanding dock matching Microsoft WinUI 3 specifications
- */
+/** Calm, document-first controls. Drawing and PDF pixel fidelity stay in the reader canvas. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PdfBottomDock(
     visible: Boolean,
@@ -57,212 +58,98 @@ fun PdfBottomDock(
     onToggleEditMode: () -> Unit = {},
     onToggleTts: () -> Unit = {},
     onOpenTtsSheet: () -> Unit = {},
-    onOpenThumbnails: () -> Unit,
-    onOpenJumpSheet: () -> Unit,
+    onOpenThumbnails: () -> Unit = {},
+    onOpenJumpSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val config = LocalConfiguration.current
-    val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val layoutDirection = LocalLayoutDirection.current
+    val insets = WindowInsets.navigationBars.asPaddingValues()
+    val layout = LocalLayoutDirection.current
+    val sheet = if (isDark) Color(0xFF191719) else Color(0xFFFCFAFB)
+    val line = if (isDark) Color(0xFF383339) else Color(0xFFE6DEE2)
+    val text = if (isDark) Color(0xFFF8EFF3) else Color(0xFF272125)
+    val selected = if (isDark) Color(0xFF40202C) else Color(0xFFF6E4EB)
+    val accent = ReaderChromeColors.foreground(isDark)
+    val pageText = if (pageCount > 0) "$currentPage / $pageCount" else "–"
+    val pageDescription = if (pageCount > 0) "Go to page, current page $currentPage of $pageCount" else "Go to page"
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(220)) + slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        ),
-        exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = tween(180)
-        ),
+        enter = fadeIn(tween(140)) + slideInVertically(tween(190, easing = SwiffleMotion.Standard)) { it / 2 },
+        exit = fadeOut(tween(125)) + slideOutVertically(tween(170, easing = SwiffleMotion.Standard)) { it / 2 },
         modifier = modifier
     ) {
-        val navBarInsets = WindowInsets.navigationBars.asPaddingValues()
-        val navBarBottom = navBarInsets.calculateBottomPadding()
-        val navBarStart = navBarInsets.calculateStartPadding(layoutDirection)
-        val navBarEnd = navBarInsets.calculateEndPadding(layoutDirection)
-
-        val bottomMargin = if (isLandscape) 14.dp + navBarBottom else 20.dp + navBarBottom
-        val startMargin = 16.dp + navBarStart
-        val endMargin = 16.dp + navBarEnd
-
-        // Windows 11 Fluent Tokens
-        val commandBarBg = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF)
-        val specularBorder = if (isDark) Color(0x33FFFFFF) else Color(0x18000000)
-        val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
-        val textSecondary = if (isDark) Color(0xFFAAAAAA) else Color(0xFF666666)
-        val separatorColor = if (isDark) Color(0x22FFFFFF) else Color(0x12000000)
-        val hoverPressBg = if (isDark) Color(0x1AFFFFFF) else Color(0x0A000000)
-
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = bottomMargin, start = startMargin, end = endMargin),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = 16.dp + insets.calculateStartPadding(layout),
+                end = 16.dp + insets.calculateEndPadding(layout),
+                bottom = 14.dp + insets.calculateBottomPadding()
+            ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            // Windows 11 Fluent CommandBar Container (8px corner radius, 1px contour border)
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = commandBarBg,
-                border = BorderStroke(1.dp, specularBorder),
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = RoundedCornerShape(8.dp),
-                        spotColor = Color.Black.copy(alpha = 0.22f),
-                        ambientColor = Color.Black.copy(alpha = 0.08f)
-                    )
+                modifier = Modifier.widthIn(max = 324.dp).fillMaxWidth().testTag("pdf_reader_dock"),
+                shape = RoundedCornerShape(20.dp),
+                color = sheet,
+                border = BorderStroke(1.dp, line),
+                shadowElevation = 3.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. Fluent AppBarButton: Thumbnails Grid (4px corner radius)
-                    val thumbInteraction = remember { MutableInteractionSource() }
-                    val thumbPressed by thumbInteraction.collectIsPressedAsState()
-                    val thumbScale by animateFloatAsState(
-                        targetValue = if (thumbPressed) 0.94f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "thumbScale"
+                    ReaderDockAction(
+                        icon = Icons.Outlined.GridView, label = "Pages", spoken = "Pages, show thumbnails",
+                        fill = Color.Transparent, ink = text, onClick = onOpenThumbnails,
+                        modifier = Modifier.weight(1f).testTag("pdf_reader_pages")
                     )
-
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { scaleX = thumbScale; scaleY = thumbScale }
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (thumbPressed) hoverPressBg else Color.Transparent)
-                            .clickable(interactionSource = thumbInteraction, indication = null) {
-                                onOpenThumbnails()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.GridView,
-                                contentDescription = "Thumbnails",
-                                tint = textPrimary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Text(
-                                text = "Pages",
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = textPrimary
-                            )
-                        }
-                    }
-
-                    // 2. WinUI 3 AppBarSeparator: 1px vertical divider
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(18.dp)
-                            .background(separatorColor)
+                    ReaderDockAction(
+                        icon = Icons.Rounded.UnfoldMore, label = pageText, spoken = pageDescription,
+                        fill = selected, ink = accent, onClick = onOpenJumpSheet,
+                        modifier = Modifier.weight(1.28f).testTag("pdf_reader_goto")
                     )
-
-                    // 3. Fluent AppBarButton: Page Jump Selector (4px corner radius)
-                    val pageInteraction = remember { MutableInteractionSource() }
-                    val pagePressed by pageInteraction.collectIsPressedAsState()
-                    val pageScale by animateFloatAsState(
-                        targetValue = if (pagePressed) 0.94f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "pageScale"
+                    ReaderDockAction(
+                        icon = Icons.Outlined.Edit, label = if (isEditMode) "Done" else "Edit",
+                        spoken = if (isEditMode) "Exit PDF editing" else "Edit PDF",
+                        fill = if (isEditMode) selected else Color.Transparent,
+                        ink = if (isEditMode) accent else text, onClick = onToggleEditMode,
+                        modifier = Modifier.weight(1f).testTag("pdf_reader_edit")
                     )
-
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { scaleX = pageScale; scaleY = pageScale }
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (pagePressed) hoverPressBg else Color.Transparent)
-                            .clickable(interactionSource = pageInteraction, indication = null) {
-                                onOpenJumpSheet()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = if (pageCount > 0) "$currentPage of $pageCount" else "Page ...",
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = textPrimary
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.UnfoldMore,
-                                contentDescription = "Jump to page",
-                                tint = textSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-
-                    // 4. WinUI 3 AppBarSeparator: 1px vertical divider
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(18.dp)
-                            .background(separatorColor)
-                    )
-
-                    // 5. Fluent AppBarButton: Realistic PDF Editor Toggle
-                    val editInteraction = remember { MutableInteractionSource() }
-                    val editPressed by editInteraction.collectIsPressedAsState()
-                    val editScale by animateFloatAsState(
-                        targetValue = if (editPressed) 0.94f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "editScale"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { scaleX = editScale; scaleY = editScale }
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                if (isEditMode) ReaderChromeColors.Fill
-                                else if (editPressed) hoverPressBg
-                                else Color.Transparent
-                            )
-                            .clickable(interactionSource = editInteraction, indication = null) {
-                                onToggleEditMode()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit PDF",
-                                tint = if (isEditMode) Color.White else textPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (isEditMode) "Editing" else "Edit",
-                                fontFamily = GoogleSans,
-                                fontWeight = if (isEditMode) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = if (isEditMode) Color.White else textPrimary
-                            )
-                        }
-                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReaderDockAction(
+    icon: ImageVector,
+    label: String,
+    spoken: String,
+    fill: Color,
+    ink: Color,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(15.dp),
+        color = fill,
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = spoken
+            role = Role.Button
+        }
+    ) {
+        Column(
+            Modifier.padding(horizontal = 3.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+        ) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+            Text(
+                label, fontFamily = GoogleSans, color = ink, fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

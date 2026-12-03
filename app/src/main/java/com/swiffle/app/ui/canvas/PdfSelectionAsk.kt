@@ -1,5 +1,11 @@
 package com.swiffle.app.ui.canvas
 
+internal const val PDF_ANSWER_FORMATTING_RULES =
+    "Start with the direct answer in a short sentence. Bold only the decisive phrase, result, or key figure. " +
+    "For a genuine yes/no question with a supported binary answer, use **Yes** or **No** followed by the reason; " +
+    "if the source is inconclusive or the answer is conditional, say that instead. Do not add yes/no to other answers. " +
+    "Use short Markdown headings only for longer answers and keep supporting text unbolded."
+
 /** Local intent routing; the model only receives the excerpt after Ask Swiffle is tapped. */
 internal enum class PdfSelectionIntent(val progress: String) {
     DEFINE("Looking up the term…"),
@@ -30,7 +36,7 @@ internal data class PdfSelectionAsk(
         PdfSelectionIntent.SOLVE -> "Solve the practical question in the selected PDF excerpt, step by step."
     }
 
-    val responseRules: String get() = commonSelectionRules + "\n" + when (intent) {
+    val responseRules: String get() = commonSelectionRules + "\n" + PDF_ANSWER_FORMATTING_RULES + "\n" + when (intent) {
         PdfSelectionIntent.DEFINE ->
             "Lead with a plain-language definition. Clarify ambiguous acronyms rather than guessing. Add an example only if helpful."
         PdfSelectionIntent.EXPLAIN ->

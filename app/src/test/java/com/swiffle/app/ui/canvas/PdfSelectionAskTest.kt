@@ -105,10 +105,10 @@ class PdfSelectionAskTest {
     }
 
     @Test
-    fun replyDoesNotShowIncompleteTokensOrRefadeCompletedParagraphs() {
+    fun replyPublishesCompleteLinesWithoutDisplayingAnIncompleteToken() {
         val first = "First finished paragraph."
         assertTrue(pdfAnswerBlocks("First finished par", finished = false).isEmpty())
-        assertTrue(pdfAnswerBlocks("$first\n", finished = false).isEmpty())
+        assertEquals(listOf(first), pdfAnswerBlocks("$first\n", finished = false))
         assertEquals(listOf(first), pdfAnswerBlocks("$first\n\nSecond par", finished = false))
         assertEquals(listOf(first), pdfAnswerBlocks("$first\n\nSecond paragraph.", finished = false))
         assertEquals(listOf(first, "Second paragraph."),
@@ -123,6 +123,27 @@ class PdfSelectionAskTest {
         assertEquals(listOf(code), pdfAnswerBlocks("$code\n\n$table", finished = false))
         assertEquals(listOf(code, table), pdfAnswerBlocks("$code\n\n$table", finished = true))
         assertEquals(listOf("Short answer."), pdfAnswerBlocks("Short answer.", finished = true))
+    }
+
+    @Test
+    fun replyKeepsHeadingsListsAndPairedEmphasisTogether() {
+        val heading = "## Working notes"
+        assertTrue(pdfAnswerBlocks("$heading\n\n", finished = false).isEmpty())
+        assertEquals(listOf("$heading\n\nStart here."),
+            pdfAnswerBlocks("$heading\n\nStart here.\n", finished = false))
+        assertTrue(pdfAnswerBlocks("A **bold\n", finished = false).isEmpty())
+        assertEquals(listOf("A **bold answer**."),
+            pdfAnswerBlocks("A **bold\nanswer**.\n", finished = false))
+        val list = "1. First\n2. Second"
+        assertTrue(pdfAnswerBlocks("$list\n", finished = false).isEmpty())
+        assertEquals(listOf(list), pdfAnswerBlocks("$list\n\n", finished = false))
+    }
+
+    @Test
+    fun selectionFormattingRequestsBinaryLeadsOnlyForSupportedYesNoAnswers() {
+        val request = checkNotNull(PdfSelectionAsk.from("What is this document about?"))
+        assertTrue(request.responseRules.contains("supported binary answer"))
+        assertTrue(request.responseRules.contains("Do not add yes/no to other answers"))
     }
 
     @Test

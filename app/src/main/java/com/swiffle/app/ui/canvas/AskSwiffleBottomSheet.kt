@@ -326,7 +326,8 @@ internal fun AskSwiffleBottomSheet(
                 docId = docId,
                 userPrompt = userPrompt,
                 currentPageContext = sessionMemoryContext.ifBlank { null },
-                task = SwiffleAiTask.AskQuestion
+                task = SwiffleAiTask.AskQuestion,
+                additionalSystemInstructions = PDF_ANSWER_FORMATTING_RULES
             ).catch {
                 val result = generateLiveIntelligentResponse(
                     prompt = userPrompt,
@@ -1064,7 +1065,7 @@ internal fun AssistantMessageBubble(
 
             AnimatedVisibility(
                 visible = !message.isThinking && answerBlocks.isNotEmpty(),
-                enter = fadeIn(tween(130, easing = LinearOutSlowInEasing)),
+                enter = EnterTransition.None,
                 exit = fadeOut(tween(110))
             ) {
                 Column {
@@ -1367,7 +1368,8 @@ internal fun RichMarkdownBody(
     isDark: Boolean,
     textPrimary: Color,
     revealBlocks: Boolean = false,
-    accent: Color = Color(0xFFDE3163)
+    accent: Color = Color(0xFFDE3163),
+    lineRevealDelay: Int? = null
 ) {
     // 1. Sanitize raw HTML tags like <br>, <br/>, <p>, <div>
     val sanitizedText = text
@@ -1384,6 +1386,7 @@ internal fun RichMarkdownBody(
     var inCodeBlock = false
     var codeLanguage = ""
     var codeStart = 0
+    var codeMarker = ""
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1392,12 +1395,17 @@ internal fun RichMarkdownBody(
         for ((index, line) in lines.withIndex()) {
             val trimmed = line.trim()
 
-            // Fenced code block detection (```language)
-            if (trimmed.startsWith("```")) {
+            // Fenced code: closing must match the original marker and length.
+            val fence = trimmed.takeWhile { it == '`' || it == '~' }
+            val fenceCandidate = fence.length >= 3 && fence.all { it == fence.first() }
+            if (fenceCandidate && (!inCodeBlock || (
+                    fence.first() == codeMarker.first() && fence.length >= codeMarker.length &&
+                        trimmed.length == fence.length
+                    ))) {
                 if (!inCodeBlock) {
                     // Start of code block: Flush table if active
                     if (inTable && tableLines.isNotEmpty()) {
-                        MarkdownRevealBlock(tableStart, revealBlocks) {
+                        MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
                             MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
                         }
                         tableLines.clear()
@@ -1405,12 +1413,13 @@ internal fun RichMarkdownBody(
                     }
                     inCodeBlock = true
                     codeStart = index
-                    codeLanguage = trimmed.removePrefix("```").trim()
+                    codeMarker = fence
+                    codeLanguage = trimmed.removePrefix(fence).trim()
                     codeLines.clear()
                 } else {
                     // End of code block
                     inCodeBlock = false
-                    MarkdownRevealBlock(codeStart, revealBlocks) {
+                    MarkdownRevealBlock(codeStart, revealBlocks || lineRevealDelay != null) {
                         MarkdownCodeBlockCard(codeLanguage, codeLines.joinToString("\n"), isDark)
                     }
                     codeLines.clear()
@@ -1433,7 +1442,7 @@ internal fun RichMarkdownBody(
             } else if (inTable) {
                 // Render accumulated table
                 if (tableLines.isNotEmpty()) {
-                    MarkdownRevealBlock(tableStart, revealBlocks) {
+                    MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
                         MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
                     }
                     tableLines.clear()
@@ -1475,6 +1484,7 @@ internal fun RichMarkdownBody(
                         Spacer(modifier = Modifier.width(8.dp))
                         LiveMarkdownText(
                             reveal = revealBlocks,
+                            lineRevealDelay = lineRevealDelay?.plus(index.coerceAtMost(3) * 20),
                             text = remember(quoteBody, isDark, accent) { parseMarkdownAnnotatedString(quoteBody, isDark, accent) },
                             fontFamily = GoogleSans,
                             fontSize = 13.sp,
@@ -1497,6 +1507,7 @@ internal fun RichMarkdownBody(
 
                         LiveMarkdownText(
                             reveal = revealBlocks,
+                            lineRevealDelay = lineRevealDelay?.plus(index.coerceAtMost(3) * 20),
                             text = AnnotatedString(cleanMarkdownAsterisks(headerClean)),
                             fontFamily = GoogleSans,
                             fontWeight = FontWeight.Bold,
@@ -1533,6 +1544,7 @@ internal fun RichMarkdownBody(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 LiveMarkdownText(
                                     reveal = revealBlocks,
+                                    lineRevealDelay = lineRevealDelay?.plus(index.coerceAtMost(3) * 20),
                                     text = annotatedLine,
                                     fontFamily = GoogleSans,
                                     fontSize = 14.sp,
@@ -1569,6 +1581,7 @@ internal fun RichMarkdownBody(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 LiveMarkdownText(
                                     reveal = revealBlocks,
+                                    lineRevealDelay = lineRevealDelay?.plus(index.coerceAtMost(3) * 20),
                                     text = annotatedLine,
                                     fontFamily = GoogleSans,
                                     fontSize = 14.sp,
@@ -1587,6 +1600,7 @@ internal fun RichMarkdownBody(
                             val annotatedLine = remember(trimmed, isDark, accent) { parseMarkdownAnnotatedString(trimmed, isDark, accent) }
                             LiveMarkdownText(
                                 reveal = revealBlocks,
+                                lineRevealDelay = lineRevealDelay?.plus(index.coerceAtMost(3) * 20),
                                 text = annotatedLine,
                                 fontFamily = GoogleSans,
                                 fontSize = 14.sp,
@@ -1610,13 +1624,13 @@ internal fun RichMarkdownBody(
 
         // Show a partial Markdown table or code block while the stream is still open.
         if (inCodeBlock && codeLines.isNotEmpty()) {
-            MarkdownRevealBlock(codeStart, revealBlocks) {
+            MarkdownRevealBlock(codeStart, revealBlocks || lineRevealDelay != null) {
                 MarkdownCodeBlockCard(codeLanguage, codeLines.joinToString("\n"), isDark)
             }
         }
 
         if (inTable && tableLines.isNotEmpty()) {
-            MarkdownRevealBlock(tableStart, revealBlocks) {
+            MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
                 MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
             }
         }

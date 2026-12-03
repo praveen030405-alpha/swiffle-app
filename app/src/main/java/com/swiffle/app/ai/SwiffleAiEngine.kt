@@ -258,7 +258,8 @@ class SwiffleAiEngine(
         userPrompt: String,
         currentPageContext: String? = null,
         task: SwiffleAiTask = SwiffleAiTask.AskQuestion,
-        modelTier: SwiffleModelTier? = null
+        modelTier: SwiffleModelTier? = null,
+        additionalSystemInstructions: String? = null
     ): Flow<SwiffleAiStreamEvent> = flow {
         val search = withContext(Dispatchers.Default) {
             gemmaEmbeddingEngine.searchSimilarChunks(docId, userPrompt, topK = 3) {
@@ -290,7 +291,8 @@ class SwiffleAiEngine(
             userPrompt = userPrompt,
             documentContext = combinedContext,
             task = task,
-            modelTier = modelTier
+            modelTier = modelTier,
+            additionalSystemInstructions = additionalSystemInstructions
         ))
     }
 

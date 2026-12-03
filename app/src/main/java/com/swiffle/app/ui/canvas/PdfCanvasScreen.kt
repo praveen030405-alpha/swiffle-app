@@ -1767,9 +1767,14 @@ fun PdfCanvasScreen(
 
             browserTabManager.minimizeActiveTab()
 
-        } else if (showThumbnails) {
+        } else if (showThumbnails || showBookmarks) {
 
             showThumbnails = false
+            showBookmarks = false
+
+        } else if (showDetailsDialog) {
+
+            showDetailsDialog = false
 
         } else if (showGoToPageDialog) {
 
@@ -3634,11 +3639,11 @@ fun PdfCanvasScreen(
                 .fillMaxSize()
                 .then(
                     if (supportsBlur && (isClosing || pageCount == 0)) Modifier.blur(20.dp)
-                    else Modifier.swifflePopupBackdrop(
-                        // Reader overflows are non-modal; leave the page pixels untouched.
-                        showAskSwiffleSheet || showGoToPageDialog || showDetailsDialog ||
-                            showThumbnails || showBookmarks || godVoiceState == 2
-                    )
+                    else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || showThumbnails || showBookmarks)) {
+                        // Blur the background document layer only while a utility sheet is open.
+                        Modifier.blur(10.dp)
+                    } else Modifier.swifflePopupBackdrop(showAskSwiffleSheet || godVoiceState == 2)
+                    // Reader overflows are non-modal and leave the document sharp.
                 )
 
                 .then(
@@ -5902,7 +5907,7 @@ fun PdfCanvasScreen(
                 if (!isTtsPlaying) toggleTts()
             },
 
-            onOpenBookmarks = { showThumbnails = true },
+            onOpenBookmarks = { showThumbnails = false; showBookmarks = true },
 
             onOpenToolkit = { showRadialToolkit = true },
 
@@ -6122,7 +6127,7 @@ fun PdfCanvasScreen(
             },
             onToggleTts = toggleTts,
             onOpenTtsSheet = { godVoiceState = 2 },
-            onOpenThumbnails = { showThumbnails = true },
+            onOpenThumbnails = { showBookmarks = false; showThumbnails = true },
             onOpenJumpSheet = { showGoToPageDialog = true },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
         )
@@ -6357,7 +6362,7 @@ fun PdfCanvasScreen(
                             }
                         },
                         thinkingBottomInset = 24.dp,
-                        answerBottomInset = 80.dp,
+                        answerBottomInset = 84.dp,
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .zIndex(8f)
                             .navigationBarsPadding()
@@ -6517,6 +6522,7 @@ fun PdfCanvasScreen(
         PdfOutlineSheet(
 
             visible = showThumbnails || showBookmarks,
+            initialBookmarks = showBookmarks,
 
             pageCount = pageCount,
 

@@ -1,6 +1,7 @@
 package com.swiffle.app.ui.canvas
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.LocalTextStyle
@@ -8,6 +9,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,9 +38,23 @@ internal fun LiveMarkdownText(
     fontStyle: FontStyle? = null,
     lineHeight: TextUnit = TextUnit.Unspecified,
     textAlign: TextAlign = TextAlign.Unspecified,
-    style: TextStyle = LocalTextStyle.current
+    style: TextStyle = LocalTextStyle.current,
+    lineRevealDelay: Int? = null
 ) {
-    val displayText = if (reveal) {
+    var measuredLines by remember(text.text) { mutableStateOf(emptyList<IntRange>()) }
+    val displayText = if (lineRevealDelay != null) {
+        val clock = remember { Animatable(0f) }
+        LaunchedEffect(clock) {
+            clock.animateTo(245f, tween(245, delayMillis = lineRevealDelay, easing = LinearEasing))
+        }
+        val progress = clock.value
+        if (progress >= 244f || text.isEmpty()) text else {
+            val lines = measuredLines.ifEmpty { listOf(0 until text.length) }
+            remember(text, color, lines, progress) {
+                withVisualLineReveal(text, color, lines, progress)
+            }
+        }
+    } else if (reveal) {
         val plain = text.text
         val previous = remember { LastRenderedText() }
         val start = remember(plain) { appendedMarkdownStart(previous.value, plain) }
@@ -55,8 +73,35 @@ internal fun LiveMarkdownText(
         text = displayText, modifier = modifier, color = color,
         fontSize = fontSize, fontFamily = fontFamily, fontWeight = fontWeight,
         fontStyle = fontStyle, lineHeight = lineHeight, textAlign = textAlign,
-        style = style
+        style = style,
+        onTextLayout = if (lineRevealDelay == null) null else { layout ->
+            measuredLines = List(layout.lineCount) { i ->
+                layout.getLineStart(i) until layout.getLineEnd(i)
+            }
+        }
     )
+}
+
+/** Give each actual wrapped line its own brief fade, keeping geometry and styles intact. */
+private fun withVisualLineReveal(
+    text: AnnotatedString,
+    foreground: Color,
+    lines: List<IntRange>,
+    elapsed: Float
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    lines.forEachIndexed { i, range ->
+        if (range.isEmpty()) return@forEachIndexed
+        val alpha = 0.30f + 0.70f * ((elapsed - i.coerceAtMost(4) * 22f) / 150f).coerceIn(0f, 1f)
+        if (alpha >= 0.999f) return@forEachIndexed
+        fun fade(color: Color) = SpanStyle(color = color.copy(alpha = color.alpha * alpha))
+        addStyle(fade(foreground), range.first, range.last + 1)
+        for ((style, from, to) in text.spanStyles) {
+            val start = maxOf(range.first, from)
+            val end = minOf(range.last + 1, to)
+            if (style.color != Color.Unspecified && start < end) addStyle(fade(style.color), start, end)
+        }
+    }
 }
 
 /** Use colored spans, not a graphics layer: the prefix never goes through the fade. */
