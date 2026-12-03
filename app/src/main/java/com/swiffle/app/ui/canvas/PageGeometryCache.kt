@@ -3,7 +3,6 @@ package com.swiffle.app.ui.canvas
 import android.util.Log
 import com.swiffle.app.NativeEngine
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.hypot
 
 /**
@@ -171,9 +170,14 @@ class FlatPageGeometry(
 }
 
 object PageGeometryCache {
-    private val cache = ConcurrentHashMap<Int, FlatPageGeometry>()
+    private val cache = LinkedHashMap<Pair<Long, Int>, FlatPageGeometry>(16, .75f, true)
+    private val capacity = 12
 
-    fun get(pageNum: Int): FlatPageGeometry? = cache[pageNum]
+    private fun put(key: Pair<Long, Int>, value: FlatPageGeometry) = synchronized(cache) {
+        cache[key] = value
+        while (cache.size > capacity) cache.remove(cache.keys.first())
+    }
+
 
     /**
      * Loads and flattens page geometry into contiguous primitive FloatArray.
@@ -181,7 +185,8 @@ object PageGeometryCache {
      * Never permanently caches empty geometry when native pointer is 0L.
      */
     fun getOrLoad(pageNum: Int, nativePtr: Long): FlatPageGeometry {
-        cache[pageNum]?.let { existing ->
+        val key = nativePtr to pageNum
+        synchronized(cache) { cache[key] }?.let { existing ->
             if (existing.count > 0) return existing
             // If cached version was empty but we now have a valid native pointer, re-extract!
             if (nativePtr == 0L) return existing
@@ -193,7 +198,7 @@ object PageGeometryCache {
         }
 
         val jsonStr = try {
-            NativeEngine.extractPageGeometryFromPtr(nativePtr, pageNum)
+            NativeEngine.readPageGeometry(nativePtr, pageNum)
         } catch (e: Exception) {
             Log.e("PageGeometryCache", "Error extracting geometry for page $pageNum", e)
             ""
@@ -201,7 +206,7 @@ object PageGeometryCache {
 
         if (jsonStr.isBlank() || jsonStr == "{}" || jsonStr == "[]") {
             val empty = FlatPageGeometry(pageNum, "", FloatArray(0), 0)
-            cache[pageNum] = empty
+            put(key, empty)
             return empty
         }
 
@@ -232,17 +237,17 @@ object PageGeometryCache {
                 coords = coords,
                 count = len
             )
-            cache[pageNum] = flat
+            if (flat.count <= 40_000) put(key, flat)
             flat
         } catch (e: Exception) {
             Log.e("PageGeometryCache", "Error parsing geometry JSON for page $pageNum", e)
             val empty = FlatPageGeometry(pageNum, "", FloatArray(0), 0)
-            cache[pageNum] = empty
+            put(key, empty)
             empty
         }
     }
 
     fun clear() {
-        cache.clear()
+        synchronized(cache) { cache.clear() }
     }
 }

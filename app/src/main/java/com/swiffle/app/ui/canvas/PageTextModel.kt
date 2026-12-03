@@ -3,7 +3,6 @@ package com.swiffle.app.ui.canvas
 import android.util.Log
 import com.swiffle.app.NativeEngine
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Universal Endpoint for text positions within a PDF document.
@@ -622,10 +621,17 @@ class PageTextModel(
  * Thread-safe global cache for PageTextModel instances.
  */
 object PageTextModelCache {
-    private val cache = ConcurrentHashMap<Int, PageTextModel>()
+    private val cache = LinkedHashMap<Pair<Long, Int>, PageTextModel>(16, .75f, true)
+    private val capacity = 12
+
+    private fun put(key: Pair<Long, Int>, value: PageTextModel) = synchronized(cache) {
+        cache[key] = value
+        while (cache.size > capacity) cache.remove(cache.keys.first())
+    }
 
     fun getOrBuild(pageNum: Int, nativePtr: Long): PageTextModel {
-        cache[pageNum]?.let { existing ->
+        val key = nativePtr to pageNum
+        synchronized(cache) { cache[key] }?.let { existing ->
             if (existing.lines.isNotEmpty()) return existing
             if (nativePtr == 0L) return existing
         }
@@ -635,7 +641,7 @@ object PageTextModelCache {
         }
 
         val jsonStr = try {
-            NativeEngine.extractPageGeometryFromPtr(nativePtr, pageNum)
+            NativeEngine.readPageGeometry(nativePtr, pageNum)
         } catch (e: Exception) {
             Log.e("PageTextModelCache", "Error extracting geometry for page $pageNum", e)
             ""
@@ -643,12 +649,12 @@ object PageTextModelCache {
 
         val model = PageTextModel.fromGeometryJson(pageNum, jsonStr)
         if (model.lines.isNotEmpty()) {
-            cache[pageNum] = model
+            if (model.glyphCount <= 25_000) put(key, model)
         }
         return model
     }
 
     fun clear() {
-        cache.clear()
+        synchronized(cache) { cache.clear() }
     }
 }

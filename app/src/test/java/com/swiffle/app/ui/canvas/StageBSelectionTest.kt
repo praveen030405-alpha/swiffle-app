@@ -39,6 +39,36 @@ class StageBSelectionTest {
     }
 
     @Test
+    fun longPressInMarginDoesNotSelectAnUnrelatedWord() {
+        val model = createTwoLineModel()
+        val controller = SelectionController()
+        assertTrue(!controller.selectWord(1, model, 155f, 16f))
+        assertTrue(!controller.selectWord(1, model, 19f, 55f))
+        assertEquals(null, controller.currentSelection)
+    }
+
+    @Test
+    fun dragWithinSameGlyphReusesTheSelection() {
+        val model = createTwoLineModel()
+        val controller = SelectionController()
+        controller.selectWord(1, model, 20f, 16f)
+        val original = controller.currentSelection
+        controller.startDrag("end", Offset.Zero)
+        controller.updateDrag(60f, 16f, model, Offset(60f, 16f))
+        assertTrue(original === controller.currentSelection)
+    }
+
+    @Test
+    fun overlappingHighlightOnlyMatchesTheSamePageAndLine() {
+        val a = HighlightBand(0, 10f, 8f, 20f, 20f)
+        val marks = PdfSavedHighlights.add(emptyList(), 1, listOf(a)).orEmpty()
+        assertEquals(1, PdfSavedHighlights.overlapping(marks, 1, listOf(a.copy(left = 15f))).size)
+        assertTrue(PdfSavedHighlights.overlapping(marks, 2, listOf(a)).isEmpty())
+        assertTrue(PdfSavedHighlights.overlapping(marks, 1, listOf(a.copy(lineIndex = 1))).isEmpty())
+        assertTrue(PdfSavedHighlights.overlapping(marks, 1, listOf(a.copy(left = 20f, right = 25f))).isEmpty())
+    }
+
+    @Test
     fun testWordSelectionInitializesEndpointsAccurately() {
         val model = createTwoLineModel()
         val controller = SelectionController()

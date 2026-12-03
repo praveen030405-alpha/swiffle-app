@@ -83,28 +83,11 @@ class SelectionController {
         pdfX: Float,
         pdfY: Float
     ): Boolean {
-        if (pageModel.lines.isEmpty()) return false
-        val ep = pageModel.nearestEndpoint(pdfX, pdfY)
-        val line = pageModel.lines.getOrNull(ep.lineIndex) ?: return false
+        val word = findPressedWord(pageModel, pdfX, pdfY) ?: return false
+        val line = pageModel.lines.getOrNull(word.lineIndex) ?: return false
 
-        val charIdx = pageModel.getCharIndex(ep)
-        val word = pageModel.words.firstOrNull { charIdx in it.charStart..it.charEnd }
-            ?: pageModel.words.filter { it.lineIndex == line.lineIndex }
-                .minByOrNull { kotlin.math.abs(it.charStart - charIdx) }
-
-        val startEp: Endpoint
-        val endEp: Endpoint
-
-        if (word != null) {
-            val startLine = pageModel.lines.getOrNull(word.lineIndex) ?: line
-            val sGlyph = (word.glyphStart - startLine.glyphStart).coerceIn(0, (startLine.glyphCount - 1).coerceAtLeast(0))
-            val eGlyph = (word.glyphEnd - startLine.glyphStart).coerceIn(0, (startLine.glyphCount - 1).coerceAtLeast(0))
-            startEp = Endpoint(pageNum - 1, word.lineIndex, sGlyph)
-            endEp = Endpoint(pageNum - 1, word.lineIndex, eGlyph)
-        } else {
-            startEp = ep
-            endEp = ep
-        }
+        val startEp = Endpoint(pageNum - 1, word.lineIndex, word.glyphStart - line.glyphStart)
+        val endEp = Endpoint(pageNum - 1, word.lineIndex, word.glyphEnd - line.glyphStart)
 
         setSelection(pageNum, pageModel, startEp, endEp)
         return true
@@ -133,6 +116,7 @@ class SelectionController {
     ) {
         val s = minOf(start, end)
         val e = maxOf(start, end)
+        if (startEndpoint == s && endEndpoint == e && currentSelection?.pageNum == pageNum) return
         startEndpoint = s
         endEndpoint = e
 
@@ -204,6 +188,11 @@ class SelectionController {
 
         val targetEp = pageModel.nearestEndpoint(pdfX, pdfY)
 
+        // A touch exactly on the stationary endpoint should not flip the handle.
+        if (targetEp == anchor) {
+            setSelection(pageModel.pageNum, pageModel, anchor, anchor)
+            return
+        }
         if (targetEp < anchor) {
             // Dragged point is before the stationary anchor
             draggingHandle = "start"
@@ -243,4 +232,30 @@ class SelectionController {
         dragAnchorEndpoint = null
         justEndedDrag = false
     }
+}
+
+/** Dragging can clamp to the nearest glyph; beginning a selection requires a nearby word. */
+internal fun findPressedWord(page: PageTextModel, x: Float, y: Float): TextWord? {
+    if (!x.isFinite() || !y.isFinite()) return null
+    var closest: TextWord? = null
+    var distance = Float.POSITIVE_INFINITY
+    for (line in page.lines) {
+        val verticalSlop = (line.height * 0.23f).coerceIn(1.5f, 5f)
+        if (y < line.top - verticalSlop || y > line.bottom + verticalSlop) continue
+        for (word in page.words) {
+            if (word.lineIndex < line.lineIndex) continue
+            if (word.lineIndex > line.lineIndex) break
+            val start = page.glyphs.getOrNull(word.glyphStart) ?: continue
+            val end = page.glyphs.getOrNull(word.glyphEnd) ?: continue
+            val dx = maxOf(minOf(start.left, end.left) - x, x - maxOf(start.right, end.right), 0f)
+            if (dx > (line.height * 0.28f).coerceIn(2f, 6f)) continue
+            val dy = maxOf(line.top - y, y - line.bottom, 0f)
+            val rank = dx + dy * 3f
+            if (rank < distance) {
+                distance = rank
+                closest = word
+            }
+        }
+    }
+    return closest
 }

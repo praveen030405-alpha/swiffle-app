@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.max
 
 /**
  * High-performance enterprise preloader for Origami PDF.
@@ -90,10 +89,9 @@ object PdfPreloader {
                     return@launch
                 }
 
+                renderer.use {
                 val pCount = renderer.pageCount
                 if (pCount <= 0) {
-                    renderer.close()
-                    fd.close()
                     return@launch
                 }
 
@@ -105,7 +103,7 @@ object PdfPreloader {
                 val scanLimit = minOf(pCount, 40)
                 for (i in 0 until scanLimit) {
                     try {
-                        val p = renderer.openPage(i)
+                        renderer.openPage(i).use { p ->
                         val pw = p.width.toFloat()
                         val ph = p.height.toFloat()
                         dimsList.add(Pair(pw, ph))
@@ -114,7 +112,7 @@ object PdfPreloader {
                             initHeight = ph
                             initRatio = if (ph > 0) pw / ph else initRatio
                         }
-                        p.close()
+                        }
                     } catch (_: Throwable) {
                         dimsList.add(Pair(initWidth, initHeight))
                     }
@@ -124,24 +122,24 @@ object PdfPreloader {
                 }
 
                 // Preload at most 2 pages to prevent heap pressure
-                val preloadCount = minOf(maxPages, pCount).coerceAtMost(2)
+                val preloadCount = minOf(maxPages, pCount).coerceAtMost(1)
                 val bitmaps = ConcurrentHashMap<Int, Bitmap>()
                 val crops = ConcurrentHashMap<Int, PageCrop>()
 
                 // Eagerly pre-render up to 2 pages in background for instant 0ms reveal
                 for (i in 0 until preloadCount) {
                     try {
-                        val page = renderer.openPage(i)
+                        renderer.openPage(i).use { page ->
                         val pw = page.width.toFloat()
                         val ph = page.height.toFloat()
                         val ratio = if (ph > 0) pw / ph else initRatio
 
-                        val baseTargetWidth = 2000.coerceAtMost(max(1400, (pw * 2.2f).toInt()))
+                        val baseTargetWidth = (context.resources.displayMetrics.widthPixels * 1.35f).toInt().coerceIn(1080, 1800)
                         val rawTargetHeight = (baseTargetWidth / ratio).toInt().coerceAtLeast(1)
-                        val maxGpuDim = 4096
+                        val maxGpuDim = 2560
                         val (targetWidth, targetHeight) = if (rawTargetHeight > maxGpuDim) {
                             val downscale = maxGpuDim.toFloat() / rawTargetHeight
-                            Pair((baseTargetWidth * downscale).toInt().coerceAtLeast(1080), maxGpuDim)
+                            Pair((baseTargetWidth * downscale).toInt().coerceAtLeast(1), maxGpuDim)
                         } else {
                             Pair(baseTargetWidth, rawTargetHeight)
                         }
@@ -159,12 +157,9 @@ object PdfPreloader {
                             val detectedCrop = detectPageCrop(bmp)
                             crops[i] = detectedCrop
                         }
-                        page.close()
+                        }
                     } catch (_: Throwable) {}
                 }
-
-                renderer.close()
-                fd.close()
 
                 if (bitmaps.isNotEmpty() && bitmaps.values.none { it.isRecycled }) {
                     preloadedCache[uri] = PreloadedPdf(
@@ -177,6 +172,7 @@ object PdfPreloader {
                         bitmaps = bitmaps,
                         crops = crops
                     )
+                }
                 }
             } catch (_: Throwable) {} finally {
                 activeJobs.remove(uri)

@@ -1143,6 +1143,10 @@ fun PdfCanvasScreen(
     val currentSelection = selectionController.currentSelection
     val draggingHandle = selectionController.draggingHandle
     val magnifierPosition = selectionController.magnifierPosition
+    var savedHighlights by remember(pdfUri) { mutableStateOf(PdfSavedHighlights.read(context, pdfUri.toString())) }
+    val savedHighlightsByPage = remember(savedHighlights) {
+        savedHighlights.groupBy { it.page }.mapValues { (_, marks) -> marks.flatMap { it.bands } }
+    }
 
     val ocrRectsCache = remember { mutableMapOf<Int, List<CharRect>>() }
 
@@ -1413,6 +1417,25 @@ fun PdfCanvasScreen(
     var pdfRenderer by remember { mutableStateOf<PdfRenderer?>(null) }
 
     var pageCount by remember { mutableIntStateOf(0) }
+
+    var xfaNoticeVisible by remember(pdfUri) { mutableStateOf(false) }
+    var dismissedXfaNotice by rememberSaveable(pdfUri) { mutableStateOf(false) }
+    LaunchedEffect(pdfUri, pageCount, submittedPassword) {
+        // Dynamic XFA's compatibility document is ordinarily a single placeholder page.
+        // Probe only after a page is available; normal multipage reading pays no parsing cost.
+        if (pageCount == 1 && !dismissedXfaNotice) {
+            xfaNoticeVisible = withContext(Dispatchers.IO) {
+                probeXfaCompatibility(context, pdfUri, submittedPassword)
+            }
+        }
+    }
+    if (xfaNoticeVisible && !dismissedXfaNotice) {
+        PdfXfaCompatibilityDialog(context, pdfUri) {
+            dismissedXfaNotice = true
+            xfaNoticeVisible = false
+        }
+    }
+
     androidx.compose.runtime.DisposableEffect(pdfUri, pageCount == 0) {
         onOpeningChanged(pageCount == 0)
         onDispose { onOpeningChanged(false) }
@@ -1799,33 +1822,20 @@ fun PdfCanvasScreen(
 
 
 
-    // Focal-Viewport Crisp Vector Tile: Holds an ultra-sharp, 1:1 screen-resolution render of the active zoomed viewport
-
-    data class FocalTile(
-
-        val pageIdx: Int,
-
-        val bitmap: Bitmap,
-
-        val pageLeftAt1x: Float,
-
-        val pageTopAt1x: Float,
-
-        val docCropLeft: Float,
-
-        val docCropTop: Float,
-
-        val docCropWidth: Float,
-
-        val docCropHeight: Float,
-
-        val scale: Float
-
+    data class FocalTileKey(
+        val page: Int,
+        val cell: RasterCell,
+        val rasterScale: Float,
+        val localLeft: Float,
+        val localTop: Float,
+        val drawWidth: Float,
+        val drawHeight: Float,
+        val crop: PageCrop
     )
 
-    val focalTiles = remember { mutableStateMapOf<Int, FocalTile>() }
-
-    var currentFocalTile by remember { mutableStateOf<FocalTile?>(null) }
+    // Cache screen-resolution tiles, never a whole zoomed page or a duplicate hardware copy.
+    val focalTiles = remember(pdfUri) { mutableStateMapOf<FocalTileKey, Bitmap>() }
+    val focalLru = remember(pdfUri) { LinkedHashSet<FocalTileKey>() }
 
     var activeFlingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -1841,9 +1851,7 @@ fun PdfCanvasScreen(
 
     val thumbLruQueue = remember { mutableListOf<Int>() }
 
-    val MAX_CACHE_SIZE = 24
-
-    val MAX_THUMB_CACHE_SIZE = 120
+    val MAX_THUMB_CACHE_SIZE = 48
 
     var isUserInteracting by remember { mutableStateOf(false) }
 
@@ -1863,9 +1871,7 @@ fun PdfCanvasScreen(
 
         val memClass = activityManager?.memoryClass ?: 192
 
-        val baseBudget = (memClass * 1024L * 1024L / 4).coerceIn(48L * 1024L * 1024L, 96L * 1024L * 1024L)
-
-        if (isLandscape) baseBudget.coerceAtMost(80L * 1024L * 1024L) else baseBudget
+        (memClass * 1024L * 1024L / 6).coerceIn(16L * 1024L * 1024L, 40L * 1024L * 1024L)
 
     }
 
@@ -1948,9 +1954,8 @@ fun PdfCanvasScreen(
 
         settledOffsetX = 0f
 
-        currentFocalTile = null
-
         focalTiles.clear()
+        focalLru.clear()
 
         val idx = targetPageIdx.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
@@ -2127,26 +2132,19 @@ fun PdfCanvasScreen(
                     android.util.Log.d("PdfCanvas", "Opening NativeEngine PDF at: $path")
 
                     val ptr = com.swiffle.app.NativeEngine.openPdfIfAvailable(path)
-
-                    android.util.Log.d("PdfCanvas", "NativeEngine ptr obtained: $ptr")
-
-                    withContext(Dispatchers.Main) {
-
-                        if (!isDisposed) {
-
-                            pdfNativePtr = ptr
-
-                            PageGeometryCache.clear()
-
-                        } else if (ptr != 0L) {
-
-                            com.swiffle.app.NativeEngine.closePdf(ptr)
-
+                    var published = false
+                    try {
+                        withContext(Dispatchers.Main) {
+                            if (!isDisposed && pdfNativePtr == 0L && ptr != 0L) {
+                                pdfNativePtr = ptr
+                                published = true
+                            }
                         }
-
+                    } finally {
+                        if (!published && ptr != 0L) com.swiffle.app.NativeEngine.closePdfSafely(ptr)
                     }
 
-                    if (ptr != 0L && !isDisposed) {
+                    if (published && !isDisposed) {
 
                         PageGeometryCache.getOrLoad(1, ptr)
 
@@ -2171,7 +2169,8 @@ fun PdfCanvasScreen(
             var success = false
 
             while (retryCount < 5 && !success && !isDisposed) {
-
+                var pendingRenderer: PdfRenderer? = null
+                var rendererPublished = false
                 try {
 
                     // Check if already preloaded in background
@@ -2205,6 +2204,7 @@ fun PdfCanvasScreen(
                             break // exit retry loop, wait for user password
                         }
 
+                        pendingRenderer = r
                         val pCount = r.pageCount
 
 
@@ -2214,6 +2214,7 @@ fun PdfCanvasScreen(
                             withContext(Dispatchers.Main) {
                                 if (!isDisposed) {
                                     pdfRenderer = r
+                                    rendererPublished = true
                                     pageCount = preloaded.pageCount
                                     pageDimensions = preloaded.dimensions
                                     pdfPointsWidth = preloaded.initialPWidth
@@ -2235,10 +2236,6 @@ fun PdfCanvasScreen(
                                     }
 
                                     pageCropsVersion++
-
-                                } else {
-
-                                    r.close()
 
                                 }
 
@@ -2356,7 +2353,7 @@ fun PdfCanvasScreen(
 
 
 
-                        val preloadLimit = minOf(2, pCount)
+                        val preloadLimit = minOf(1, pCount)
 
                         val initialBitmaps = HashMap<Int, Bitmap>(preloadLimit)
 
@@ -2368,7 +2365,7 @@ fun PdfCanvasScreen(
 
                             try {
 
-                                val page = r.openPage(pageIdx)
+                                r.openPage(pageIdx).use { page ->
 
                                 val pw = page.width.toFloat()
 
@@ -2384,17 +2381,18 @@ fun PdfCanvasScreen(
 
 
 
-                                val baseTargetWidth = 3000.coerceAtMost(max(1800, (pw * 3.4f).toInt()))
+                                val deviceWidth = context.resources.displayMetrics.widthPixels
+                                val baseTargetWidth = (deviceWidth * 1.35f).toInt().coerceIn(1080, 1800)
 
                                 val rawTargetHeight = (baseTargetWidth / ratio).toInt().coerceAtLeast(1)
 
-                                val maxGpuDim = 4096
+                                val maxGpuDim = 2560
 
                                 val (targetWidth, targetHeight) = if (rawTargetHeight > maxGpuDim) {
 
                                     val downscale = maxGpuDim.toFloat() / rawTargetHeight
 
-                                    Pair((baseTargetWidth * downscale).toInt().coerceAtLeast(1080), maxGpuDim)
+                                    Pair((baseTargetWidth * downscale).toInt().coerceAtLeast(1), maxGpuDim)
 
                                 } else {
 
@@ -2430,7 +2428,7 @@ fun PdfCanvasScreen(
 
                                 }
 
-                                page.close()
+                                }
 
                             } catch (_: Throwable) {}
 
@@ -2445,6 +2443,7 @@ fun PdfCanvasScreen(
                             if (!isDisposed) {
 
                                 pdfRenderer = r
+                                    rendererPublished = true
 
                                 pageCount = pCount
 
@@ -2504,92 +2503,6 @@ fun PdfCanvasScreen(
 
                                 initialBitmaps.values.forEach { it.recycle() }
 
-                                r.close()
-
-                            }
-
-                        }
-
-
-
-                        // Lightweight background thumbnail pre-warm for the top of the document (up to 8 pages).
-
-                        // Never scans 500-1000 pages in a row, keeping renderMutex 100% free for active viewport reading!
-
-                        if (pCount > 1) {
-
-                            initScope.launch(Dispatchers.IO) {
-
-                                try {
-
-                                    val prewarmLimit = minOf(8, pCount)
-
-                                    for (pIdx in 0 until prewarmLimit) {
-
-                                        if (isDisposed) break
-
-                                        var secretThumb: Bitmap? = null
-
-                                        renderMutex.withLock {
-
-                                            val safeR = pdfRenderer
-
-                                            if (safeR != null && !thumbBitmaps.containsKey(pIdx)) {
-
-                                                try {
-
-                                                    val p = safeR.openPage(pIdx)
-
-                                                    val targetRatio = if (p.height > 0) p.width.toFloat() / p.height.toFloat() else initialRatio
-
-                                                    val tw = 180
-
-                                                    val th = (tw / targetRatio).toInt().coerceIn(120, 260)
-
-                                                    val tBmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-
-                                                    tBmp.eraseColor(android.graphics.Color.WHITE)
-
-                                                    val m = android.graphics.Matrix()
-
-                                                    m.postScale(tBmp.width.toFloat() / p.width, tBmp.height.toFloat() / p.height)
-
-                                                    p.render(tBmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                                                    secretThumb = tBmp
-
-                                                    p.close()
-
-                                                } catch (_: Throwable) {}
-
-                                            }
-
-                                        }
-
-                                        if (secretThumb != null) {
-
-                                            withContext(Dispatchers.Main) {
-
-                                                if (!isDisposed) {
-
-                                                    thumbBitmaps[pIdx] = secretThumb
-
-                                                    thumbLruQueue.remove(pIdx)
-
-                                                    thumbLruQueue.add(pIdx)
-
-                                                }
-
-                                            }
-
-                                        }
-
-                                        kotlinx.coroutines.yield()
-
-                                    }
-
-                                } catch (_: Exception) {}
-
                             }
 
                         }
@@ -2606,14 +2519,13 @@ fun PdfCanvasScreen(
 
                     }
 
-                } catch (e: Exception) { 
-
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     android.util.Log.e("PdfCanvas", "Init Error Attempt $retryCount", e)
-
                     retryCount++
-
                     delay(200)
-
+                } finally {
+                    if (!rendererPublished) runCatching { pendingRenderer?.close() }
                 }
 
             }
@@ -2631,62 +2543,33 @@ fun PdfCanvasScreen(
 
         
 
-        onDispose { 
+        onDispose {
             isDisposed = true
             job.cancel()
             nativeJob.cancel()
             PdfPreloader.remove(pdfUri)
-
-            // Clear Compose bitmap references immediately on Main thread so no ongoing draw references them
-
-            currentFocalTile = null
-
+            val closingRenderer = pdfRenderer
+            val closingNative = pdfNativePtr
+            pdfRenderer = null
+            pdfNativePtr = 0L
+            focalTiles.clear()
+            focalLru.clear()
             pageBitmaps.clear()
-
             pageBitmapScales.clear()
-
             thumbBitmaps.clear()
-
             lruQueue.clear()
-
             thumbLruQueue.clear()
 
-            
-
-            // Close native handles asynchronously on IO dispatcher without manual .recycle()
-
-            // Android Runtime NativeAllocationRegistry automatically reclaims bitmap pixel memory safely
-
-            initScope.launch(Dispatchers.IO) {
-
-                try {
-
-                    renderMutex.withLock {
-
-                        try {
-
-                            if (pdfNativePtr != 0L) {
-
-                                com.swiffle.app.NativeEngine.closePdf(pdfNativePtr)
-
-                                pdfNativePtr = 0L
-
-                            }
-
-                            PageTextModelCache.clear()
-                            PdfLinkEngine.clearCache()
-
-                            pdfRenderer?.close() 
-
-
-                        } catch (e: Exception) { android.util.Log.e("PdfCanvas", "Renderer close error", e) }
-
-                        pdfRenderer = null
-
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                renderMutex.withLock {
+                    try {
+                        if (closingNative != 0L) com.swiffle.app.NativeEngine.closePdfSafely(closingNative)
+                    } finally {
+                        try { closingRenderer?.close() } catch (e: Exception) {
+                            android.util.Log.w("PdfCanvas", "Renderer close error", e)
+                        }
                     }
-
-                } catch (e: Exception) { android.util.Log.e("PdfCanvas", "Dispose error", e) }
-
+                }
             }
         }
     }
@@ -2787,7 +2670,7 @@ fun PdfCanvasScreen(
 
     
 
-    val visibilityStateState = remember(pageLayoutData, screenWidth, screenHeight, pageCount, isLandscape, offsetY, scale) {
+    val visibilityStateState = remember(pageLayoutData, screenWidth, screenHeight, pageCount, isLandscape) {
 
         derivedStateOf {
 
@@ -2897,6 +2780,8 @@ fun PdfCanvasScreen(
         }
     }
 
+    val latestReaderVisibility by rememberUpdatedState(visibilityStateState.value)
+
     // Synchronize currentPage state cleanly without mutating state inside derivedStateOf
     LaunchedEffect(visibilityStateState.value.currentPage) {
         val newPage = visibilityStateState.value.currentPage
@@ -2940,113 +2825,29 @@ fun PdfCanvasScreen(
 
 
 
-    // Proactive Memory Stewardship: Never hard-recycle active Compose bitmaps
-
     DisposableEffect(context) {
-
         val memoryCallbacks = object : android.content.ComponentCallbacks2 {
-
             override fun onTrimMemory(level: Int) {
-
-                when (level) {
-
-                    android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-
-                        // User switched apps: trim distant lookahead buffers only; PROTECT visible pages
-
-                        PdfPreloader.clearAllCache()
-
-                        val cur = currentPage - 1
-
-                        val protectedSet = setOf(cur - 1, cur, cur + 1)
-
-                        val strictlyVisible = visibilityStateState.value.strictlyVisiblePages.toSet()
-
-                        val toEvict = lruQueue.filter { p -> !strictlyVisible.contains(p) && !protectedSet.contains(p) }
-
-                        for (pageIdx in toEvict) {
-
-                            lruQueue.remove(pageIdx)
-
-                            pageBitmaps.remove(pageIdx)
-
-                            pageBitmapScales.remove(pageIdx)
-
-                        }
-
-                        currentFocalTile = null
-
-                        focalTiles.clear()
-
-                    }
-
-                    android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
-
-                    android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-
-                        val strictlyVisible = visibilityStateState.value.strictlyVisiblePages.toSet()
-
-                        val toEvict = lruQueue.filter { p -> !strictlyVisible.contains(p) }
-
-                        for (pageIdx in toEvict) {
-
-                            lruQueue.remove(pageIdx)
-
-                            pageBitmaps.remove(pageIdx)
-
-                            pageBitmapScales.remove(pageIdx)
-
-                        }
-
-                        currentFocalTile = null
-
-                        focalTiles.clear()
-
-                    }
-
-                }
-
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
             }
-
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
-
             override fun onLowMemory() {
-
                 PdfPreloader.clearAllCache()
-
-                val strictlyVisible = visibilityStateState.value.strictlyVisiblePages.toSet()
-
-                val toEvict = lruQueue.filter { p -> !strictlyVisible.contains(p) }
-
-                for (pageIdx in toEvict) {
-
-                    lruQueue.remove(pageIdx)
-
-                    pageBitmaps.remove(pageIdx)
-
-                    pageBitmapScales.remove(pageIdx)
-
+                val visible = latestReaderVisibility.strictlyVisiblePages.toSet()
+                for (page in lruQueue.filter { it !in visible }) {
+                    lruQueue.remove(page)
+                    pageBitmaps.remove(page)
+                    pageBitmapScales.remove(page)
                 }
-
-                currentFocalTile = null
-
+                thumbBitmaps.clear()
+                thumbLruQueue.clear()
                 focalTiles.clear()
-
+                focalLru.clear()
             }
-
         }
-
         context.registerComponentCallbacks(memoryCallbacks)
-
-        onDispose {
-
-            context.unregisterComponentCallbacks(memoryCallbacks)
-
-        }
-
+        onDispose { context.unregisterComponentCallbacks(memoryCallbacks) }
     }
-
-
 
     var lastLandscapeState by remember { mutableStateOf<Boolean?>(null) }
     var userReadingPageBeforeRotation by rememberSaveable { mutableIntStateOf(1) }
@@ -3074,7 +2875,6 @@ fun PdfCanvasScreen(
                 val newY = clampY(effectiveTop - targetTop, 1.0f)
                 offsetY = newY
                 settledOffsetY = newY
-                currentFocalTile = null
                 currentPage = userReadingPageBeforeRotation
                 // Retain existing bitmaps during rotation so screen is NEVER blank or white.
                 // New orientation tiles will naturally overwrite and replace them in < 20ms.
@@ -3110,7 +2910,7 @@ fun PdfCanvasScreen(
 
 
 
-    LaunchedEffect(pdfRenderer, foregroundResumeTrigger) {
+    LaunchedEffect(pdfRenderer, foregroundResumeTrigger, screenWidth, screenHeight) {
         if (pdfRenderer == null) return@LaunchedEffect
         
         withContext(Dispatchers.IO) {
@@ -3123,9 +2923,9 @@ fun PdfCanvasScreen(
 
                 // 1. Snapshot Viewport & Gesture Dynamics
 
-                val strictlyVisible = visibilityStateState.value.strictlyVisiblePages.toSet()
+                val strictlyVisible = latestReaderVisibility.strictlyVisiblePages.toSet()
 
-                val centerPage = (visibilityStateState.value.currentPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                val centerPage = (latestReaderVisibility.currentPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
                 val isMoving = isUserInteracting
 
@@ -3145,22 +2945,6 @@ fun PdfCanvasScreen(
 
 
 
-                // Keep strictly visible pages refreshed at the MRU end of lruQueue
-
-                strictlyVisible.forEach { vPage ->
-
-                    if (pageBitmaps.containsKey(vPage)) {
-
-                        lruQueue.remove(vPage)
-
-                        lruQueue.add(vPage)
-
-                    }
-
-                }
-
-                
-
                 // 2. Identify highest-priority task:
 
                 // PRIORITY 1: Strictly visible pages missing crisp high-res -> Render Crisp Texture directly!
@@ -3177,38 +2961,20 @@ fun PdfCanvasScreen(
 
                 // Check Priority 1: Strictly visible page missing crisp high-res
 
-                val visibleNeedingHighRes = strictlyVisible.firstOrNull { 
-                    val bmp = pageBitmaps[it]
-                    val bmpScale = pageBitmapScales[it] ?: 1.0f
-                    val needsLandscapeHighRes = isLandscape && bmp != null && bmp.width < 1000
-                    bmp == null || bmp.isRecycled || needsLandscapeHighRes || (settledScale > 1.15f && settledScale > bmpScale * 1.12f && !isMoving)
+                val visibleNeedingHighRes = strictlyVisible.firstOrNull {
+                    pageBitmaps[it]?.let { bmp -> !bmp.isRecycled } != true
                 }
-
                 if (visibleNeedingHighRes != null) {
                     targetPage = visibleNeedingHighRes
                     isHighResTask = true
                 } else {
-                    // Check Priority 2: Lookahead HIGH-RES pre-rendering (Next 2 pages in scroll direction)
-                    val upcomingLookaheadPages = if (scrollDown) {
-                        listOfNotNull(
-                            (centerPage + 1).takeIf { it < pageCount },
-                            (centerPage + 2).takeIf { it < pageCount },
-                            (centerPage - 1).takeIf { it >= 0 }
-                        )
-                    } else {
-                        listOfNotNull(
-                            (centerPage - 1).takeIf { it >= 0 },
-                            (centerPage - 2).takeIf { it >= 0 },
-                            (centerPage + 1).takeIf { it < pageCount }
-                        )
-                    }
-                    val lookaheadNeedingHighRes = upcomingLookaheadPages.firstOrNull { 
-                        val bmp = pageBitmaps[it]
-                        bmp == null || bmp.isRecycled
-                    }
-
-                    if (lookaheadNeedingHighRes != null) {
-                        targetPage = lookaheadNeedingHighRes
+                    // Full-page fit textures are for visible pages. Warm just the next
+                    // page when a conservative allocation reserve is available.
+                    val adjacent = centerPage + if (scrollDown) 1 else -1
+                    val reserved = pageBitmaps.values.sumOf { it.allocationByteCount.toLong() }
+                    val canWarm = !isMoving && reserved + 16L * 1024 * 1024 < dynamicMemoryBudgetBytes
+                    if (canWarm && adjacent in 0 until pageCount && pageBitmaps[adjacent] == null) {
+                        targetPage = adjacent
                         isHighResTask = true
                     } else {
                         // Check Priority 3: Wider lookahead previews (up to 8 pages) for instant high-speed flings
@@ -3380,23 +3146,9 @@ fun PdfCanvasScreen(
 
                                     // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-                                    val crop = getEffectiveCrop(targetPage)
-
-                                    val isCropped = !isLandscape && isSmartCropEnabled && (crop.width < 0.99f || crop.height < 0.99f || crop.left > 0.01f || crop.top > 0.01f)
-
-                                    val contentLeft = if (isCropped) crop.left * page.width else 0f
-
-                                    val contentTop = if (isCropped) crop.top * page.height else 0f
-
-                                    val contentW = if (isCropped) crop.width * page.width else page.width.toFloat()
-
-                                    val contentH = if (isCropped) crop.height * page.height else page.height.toFloat()
-
-
-
-                                    val isVisible = strictlyVisible.contains(targetPage)
-
-                                    val effectiveZoom = if (isVisible && settledScale > 1.05f) settledScale.coerceAtMost(3.0f) else 1.35f
+                                    // High zoom uses viewport tiles instead of upscaling or
+                                    // allocating larger and larger full-page bitmaps.
+                                    val effectiveZoom = 1.35f
 
                                     val maxTargetW = if (isLandscape) 1440f else 1800f
 
@@ -3432,25 +3184,29 @@ fun PdfCanvasScreen(
 
 
 
-                                    // PdfRenderer requires ARGB_8888 bitmap format
-
-                                    val bmp = try {
-
-                                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-
-                                    } catch (e: OutOfMemoryError) {
-
-                                        System.gc()
-
-                                        try {
-
-                                            Bitmap.createBitmap(max(1, w / 2), max(1, h / 2), Bitmap.Config.ARGB_8888)
-
-                                        } catch (e2: Throwable) { null }
-
+                                    val estimatedBytes = w.toLong() * h * 4
+                                    val accepted = withContext(Dispatchers.Main) {
+                                        val protected = latestReaderVisibility.strictlyVisiblePages.toSet()
+                                        var total = pageBitmaps.values.sumOf { it.allocationByteCount.toLong() } + estimatedBytes
+                                        val victims = lruQueue.iterator()
+                                        while (total > dynamicMemoryBudgetBytes && victims.hasNext()) {
+                                            val victim = victims.next()
+                                            if (victim !in protected && victim != targetPage) {
+                                                total -= pageBitmaps.remove(victim)?.allocationByteCount?.toLong() ?: 0L
+                                                pageBitmapScales.remove(victim)
+                                                victims.remove()
+                                            }
+                                        }
+                                        targetPage in protected || total <= dynamicMemoryBudgetBytes
                                     }
-
-                                    
+                                    val bmp = if (accepted) {
+                                        try {
+                                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                        } catch (ex: OutOfMemoryError) {
+                                            android.util.Log.w("PdfCanvas", "Fit page allocation failed", ex)
+                                            null
+                                        }
+                                    } else null
 
                                     if (bmp != null) {
 
@@ -3464,10 +3220,14 @@ fun PdfCanvasScreen(
 
                                         val detectedCrop = detectPageCrop(bmp)
 
-                                        
+
 
                                         withContext(Dispatchers.Main) {
 
+                                            val actualDimensions = page.width.toFloat() to page.height.toFloat()
+                                            if (targetPage in pageDimensions.indices && pageDimensions[targetPage] != actualDimensions) {
+                                                pageDimensions = pageDimensions.toMutableList().also { it[targetPage] = actualDimensions }
+                                            }
                                             if (!pageCrops.containsKey(targetPage)) {
 
                                                 pageCrops[targetPage] = detectedCrop
@@ -3484,43 +3244,7 @@ fun PdfCanvasScreen(
 
                                             lruQueue.add(targetPage)
 
-                                            
 
-                                            // Dynamic Memory-Budget LRU: Bound cached full-res bitmaps dynamically based on device RAM
-
-                                            val currentVisible = visibilityStateState.value.strictlyVisiblePages.toSet()
-
-                                            val currentProtected = (max(0, targetPage - 2)..min(pageCount - 1, targetPage + 2)).toSet()
-
-                                            
-
-                                            fun currentCacheBytes(): Long {
-
-                                                var sum = 0L
-
-                                                for (pageKey in lruQueue) {
-
-                                                    pageBitmaps[pageKey]?.let { sum += it.allocationByteCount }
-
-                                                }
-
-                                                return sum
-
-                                            }
-
-
-
-                                            val maxLruEntries = if (isLandscape) 10 else 18
-                                            while ((lruQueue.size > maxLruEntries || currentCacheBytes() > dynamicMemoryBudgetBytes) && lruQueue.isNotEmpty()) {
-                                                val evictIdx = lruQueue.indexOfFirst { !currentProtected.contains(it) && !currentVisible.contains(it) }
-                                                if (evictIdx != -1) {
-                                                    val evicted = lruQueue.removeAt(evictIdx)
-                                                    pageBitmaps.remove(evicted)
-                                                    pageBitmapScales.remove(evicted)
-                                                } else {
-                                                    break
-                                                }
-                                            }
 
                                         }
 
@@ -3535,9 +3259,8 @@ fun PdfCanvasScreen(
                             }
 
                         } catch (e: Throwable) {
-
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             android.util.Log.e("PdfCanvas", "Render error page=$targetPage", e)
-
                         }
 
                     }
@@ -3550,11 +3273,11 @@ fun PdfCanvasScreen(
 
                 }
 
-                
+
 
                 // Micro-yield to allow UI thread and gesture loop full responsiveness
 
-                kotlinx.coroutines.yield()
+                delay(12)
 
             }
 
@@ -3570,317 +3293,128 @@ fun PdfCanvasScreen(
 
     // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-    // When the user zooms in (> 1.8x) and settles, rasterize ONLY the visible screen viewport
-
-    // at exact 1:1 physical device pixels. Every vector serif, symbol, and stroke is rendered
-
-    // directly by Android's native PDF engine without bi-cubic smoothing blur!
-
-
-
-    LaunchedEffect(settledScale, settledOffsetX, settledOffsetY, isUserInteracting, isLandscape, currentPage, pdfRenderer) {
-
-        if (pdfRenderer == null || isUserInteracting || screenWidth <= 0f || screenHeight <= 0f) {
-
-            return@LaunchedEffect
-
-        }
-
-        val shouldRenderFocal = (settledScale >= 1.35f || (isLandscape && settledScale >= 0.95f))
-
-        if (!shouldRenderFocal) {
-
-            currentFocalTile = null
-
-            focalTiles.clear()
-
-            return@LaunchedEffect
-
-        }
-
-        
-
-        withContext(Dispatchers.IO) {
-
-            val visiblePages = visibilityStateState.value.strictlyVisiblePages
-
-            if (visiblePages.isEmpty()) return@withContext
-
-            
-
-            withContext(Dispatchers.Main) {
-
-                val toRemove = focalTiles.keys.filter { !visiblePages.contains(it) }
-
-                toRemove.forEach { focalTiles.remove(it) }
-
+    LaunchedEffect(pdfRenderer, screenWidth, screenHeight, isLandscape, isSmartCropEnabled) {
+        val renderer = pdfRenderer ?: return@LaunchedEffect
+        if (screenWidth <= 0f || screenHeight <= 0f) return@LaunchedEffect
+        focalTiles.clear()
+        focalLru.clear()
+        val tileBudget = (screenWidth.toLong() * screenHeight.toLong() * 7)
+            .coerceIn(6L * 1024 * 1024, 30L * 1024 * 1024)
+        while (pdfRenderer === renderer) {
+            val zoom = scale
+            if (zoom < 0.95f || showThumbnails || showBookmarks) {
+                delay(36)
+                continue
             }
-
-            
-
-            for (targetPage in visiblePages) {
-
-                val pageLeftAt1x = getPageLeftAt1x(targetPage)
-
-                val pageTopAt1x = getPageTopAt1x(targetPage)
-
-                val curPageHeight = getPageHeightAt1x(targetPage)
-
-                
-
-                // Compute content bounds taking uniform aspect ratio and centering into account
-
-                val crop = getEffectiveCrop(targetPage)
-
-                val isCropped = !isLandscape && isSmartCropEnabled && (crop.width < 0.99f || crop.height < 0.99f || crop.left > 0.01f || crop.top > 0.01f)
-
-                
-
-                val dim = pageDimensions.getOrNull(targetPage)
-
-                val rawW = dim?.first?.takeIf { it > 10f } ?: 595f
-
-                val rawH = dim?.second?.takeIf { it > 10f } ?: 842f
-
-                val contentBaseW = if (isCropped) crop.width * rawW else rawW
-
-                val contentBaseH = if (isCropped) crop.height * rawH else rawH
-
-                
-
-                val baseScaleX = pageWidthAt1x / contentBaseW
-
-                val baseScaleY = curPageHeight / contentBaseH
-
-                val baseScale = min(baseScaleX, baseScaleY)
-
-                val drawW = contentBaseW * baseScale
-
-                val drawH = contentBaseH * baseScale
-
-                val extraX = (pageWidthAt1x - drawW) / 2f
-
-                val extraY = (curPageHeight - drawH) / 2f
-
-                
-
-                val pageContentLeft = pageLeftAt1x + extraX
-
-                val pageContentTop = pageTopAt1x + extraY
-
-                
-
-                // Compute viewport bounding box in 1x document coordinates
-
-                val baseDocCenter = pageWidthAt1x / 2f
-
-                val halfViewDocW = (screenWidth / settledScale) / 2f
-
-                val docViewLeft = baseDocCenter - halfViewDocW - (settledOffsetX / settledScale)
-
-                val docViewRight = baseDocCenter + halfViewDocW - (settledOffsetX / settledScale)
-
-                val docViewTop = (-settledOffsetY / settledScale)
-
-                val docViewBottom = ((-settledOffsetY + screenHeight) / settledScale)
-
-                
-
-                val intersectLeft = max(pageContentLeft, docViewLeft)
-
-                val intersectTop = max(pageContentTop, docViewTop)
-
-                val intersectRight = min(pageContentLeft + drawW, docViewRight)
-
-                val intersectBottom = min(pageContentTop + drawH, docViewBottom)
-
-                
-
-                val cropW = intersectRight - intersectLeft
-
-                val cropH = intersectBottom - intersectTop
-
-                
-
-                if (cropW <= 10f || cropH <= 10f) continue
-
-                
-
-                val screenW = (cropW * settledScale).toInt().coerceAtLeast(1)
-
-                val screenH = (cropH * settledScale).toInt().coerceAtLeast(1)
-
-                
-
-                renderMutex.withLock {
-
-                    val safeR = pdfRenderer ?: return@withLock
-
-                    try {
-
-                        val page = safeR.openPage(targetPage)
-
-                        try {
-
-                            val focalBmp = try {
-
-                                Bitmap.createBitmap(screenW, screenH, Bitmap.Config.ARGB_8888)
-
-                            } catch (_: Throwable) { null }
-
-                            
-
-                            if (focalBmp != null) {
-
-                                focalBmp.eraseColor(android.graphics.Color.WHITE)
-
-                                
-
-                                val contentLeft = if (isCropped) crop.left * page.width else 0f
-
-                                val contentTop = if (isCropped) crop.top * page.height else 0f
-
-                                val actualContentW = if (isCropped) crop.width * page.width else page.width.toFloat()
-
-                                val actualContentH = if (isCropped) crop.height * page.height else page.height.toFloat()
-
-                                
-
-                                val pageTileScaleX = (drawW * settledScale) / actualContentW
-
-                                val pageTileScaleY = (drawH * settledScale) / actualContentH
-
-                                val pageTileScale = min(pageTileScaleX, pageTileScaleY)
-
-                                
-
-                                val relDocX = (intersectLeft - pageContentLeft) * settledScale
-
-                                val relDocY = (intersectTop - pageContentTop) * settledScale
-
-                                
-
-                                val m = android.graphics.Matrix()
-
-                                if (isCropped) {
-
-                                    m.postTranslate(-contentLeft, -contentTop)
-
-                                }
-
-                                m.postScale(pageTileScale, pageTileScale)
-
-                                m.postTranslate(-relDocX, -relDocY)
-
-                                
-
-                                page.render(focalBmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                                // Google Principle: Hardware Bitmaps offload zoomed pixels to GraphicBuffer/GPU, reducing RSS Anon
-
-                                val hwTileBmp = try {
-
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-
-                                        focalBmp.copy(Bitmap.Config.HARDWARE, false)
-
-                                    } else null
-
-                                } catch (_: Throwable) { null }
-
-                                val finalTileBmp = if (hwTileBmp != null) {
-
-                                    focalBmp.recycle()
-
-                                    hwTileBmp
-
-                                } else {
-
-                                    focalBmp
-
-                                }
-
-                                
-
-                                withContext(Dispatchers.Main) {
-
-                                    if ((scale >= 1.4f || (isLandscape && scale >= 0.95f)) && !isUserInteracting) {
-
-                                        val tile = FocalTile(
-
-                                            pageIdx = targetPage,
-
-                                            bitmap = finalTileBmp,
-
-                                            pageLeftAt1x = pageLeftAt1x,
-
-                                            pageTopAt1x = pageTopAt1x,
-
-                                            docCropLeft = intersectLeft,
-
-                                            docCropTop = intersectTop,
-
-                                            docCropWidth = cropW,
-
-                                            docCropHeight = cropH,
-
-                                            scale = settledScale
-
-                                        )
-
-                                        val oldTile = focalTiles.put(targetPage, tile)
-
-                                        try {
-
-                                            if (oldTile != null && oldTile.bitmap != finalTileBmp && !oldTile.bitmap.isRecycled) {
-
-                                                oldTile.bitmap.recycle()
-
-                                            }
-
-                                        } catch (_: Throwable) {}
-
-                                        currentFocalTile = tile
-
-                                    }
-
-                                }
-
-                            }
-
-                        } finally {
-
-                            page.close()
-
-                        }
-
-                    } catch (e: Exception) {
-
-                        android.util.Log.e("PdfCanvas", "Focal tile render error page=$targetPage", e)
-
-                    }
-
+            val rasterScale = ViewportRasterPlan.rasterScale(zoom)
+            val baseLeft = (screenWidth - pageWidthAt1x * zoom) / 2f + offsetX
+            val viewportLeft = -baseLeft / zoom
+            val viewportTop = -offsetY / zoom
+            val visible = latestReaderVisibility.strictlyVisiblePages
+            val wanted = ArrayList<FocalTileKey>()
+            for (pageIndex in visible) {
+                if (pageIndex !in 0 until pageCount) continue
+                val pageLeft = getPageLeftAt1x(pageIndex)
+                val pageTop = getPageTopAt1x(pageIndex)
+                val displayHeight = getPageHeightAt1x(pageIndex)
+                val detected = getEffectiveCrop(pageIndex)
+                val crop = if (!isLandscape && isSmartCropEnabled) detected else PageCrop(0f, 0f, 1f, 1f)
+                val dimensions = pageDimensions.getOrNull(pageIndex) ?: continue
+                val contentWidth = dimensions.first * crop.width
+                val contentHeight = dimensions.second * crop.height
+                if (contentWidth < 1f || contentHeight < 1f) continue
+                val fit = min(pageWidthAt1x / contentWidth, displayHeight / contentHeight)
+                val drawWidth = contentWidth * fit
+                val drawHeight = contentHeight * fit
+                val localLeft = (pageWidthAt1x - drawWidth) / 2f
+                val localTop = (displayHeight - drawHeight) / 2f
+                val viewX = viewportLeft - pageLeft - localLeft
+                val viewY = viewportTop - pageTop - localTop
+                val viewport = RasterWindow(viewX, viewY, viewX + screenWidth / zoom, viewY + screenHeight / zoom)
+                val baseBitmap = pageBitmaps[pageIndex]
+                val effectiveBaseDensity = baseBitmap?.width?.times(crop.width)?.div(drawWidth) ?: 0f
+                if (effectiveBaseDensity >= zoom && baseBitmap != null &&
+                    baseBitmap.height * crop.height / drawHeight >= zoom) continue
+                for (cell in ViewportRasterPlan.cells(drawWidth, drawHeight, zoom, viewport)) {
+                    wanted += FocalTileKey(pageIndex, cell, rasterScale, localLeft, localTop, drawWidth, drawHeight, crop)
                 }
-
             }
-
+            if (wanted.isEmpty()) {
+                delay(40)
+                continue
+            }
+            val visibleWanted = wanted.filter {
+                val left = getPageLeftAt1x(it.page) + it.localLeft + it.cell.x / it.rasterScale
+                val top = getPageTopAt1x(it.page) + it.localTop + it.cell.y / it.rasterScale
+                RasterWindow(viewportLeft, viewportTop, viewportLeft + screenWidth / zoom, viewportTop + screenHeight / zoom)
+                    .overlaps(left, top, left + it.cell.width / it.rasterScale, top + it.cell.height / it.rasterScale)
+            }
+            val prioritized = visibleWanted + (wanted - visibleWanted.toSet())
+            // Never evict visible tiles only to render lookahead. Reserve memory before allocating.
+            val target = prioritized.firstOrNull { it !in focalTiles }
+            if (target == null) {
+                delay(24)
+                continue
+            }
+            var cost = focalTiles.values.sumOf { it.allocationByteCount.toLong() } + target.cell.width * target.cell.height * 4L
+            val protected = visibleWanted.toHashSet()
+            val lru = focalLru.iterator()
+            while (cost > tileBudget && lru.hasNext()) {
+                val victim = lru.next()
+                if (victim !in protected) {
+                    cost -= focalTiles.remove(victim)?.allocationByteCount?.toLong() ?: 0L
+                    lru.remove()
+                }
+            }
+            if (cost > tileBudget) {
+                delay(40)
+                continue
+            }
+            val bitmap = withContext(Dispatchers.IO) {
+                renderMutex.withLock {
+                    if (pdfRenderer !== renderer) return@withLock null
+                    try {
+                        renderer.openPage(target.page).use { page ->
+                            val image = Bitmap.createBitmap(target.cell.width, target.cell.height, Bitmap.Config.ARGB_8888)
+                            try {
+                                image.eraseColor(android.graphics.Color.WHITE)
+                                val c = target.crop
+                                val transform = android.graphics.Matrix().apply {
+                                    postTranslate(-c.left * page.width, -c.top * page.height)
+                                    postScale(
+                                        target.drawWidth * target.rasterScale / (c.width * page.width),
+                                        target.drawHeight * target.rasterScale / (c.height * page.height)
+                                    )
+                                    postTranslate(-target.cell.x.toFloat(), -target.cell.y.toFloat())
+                                }
+                                page.render(image, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                image
+                            } catch (failure: Throwable) {
+                                image.recycle() // never published to the canvas
+                                throw failure
+                            }
+                        }
+                    } catch (failure: OutOfMemoryError) {
+                        android.util.Log.w("PdfCanvas", "Viewport tile allocation failed", failure)
+                        null
+                    } catch (failure: Exception) {
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        android.util.Log.w("PdfCanvas", "Viewport tile could not be rendered", failure)
+                        null
+                    }
+                }
+            }
+            if (bitmap != null && pdfRenderer === renderer) {
+                focalTiles[target] = bitmap
+                focalLru.remove(target)
+                focalLru.add(target)
+                // Let the draw pipeline publish newly sharpened pixels and gestures run.
+                kotlinx.coroutines.yield()
+            } else {
+                delay(100)
+            }
         }
-
     }
-
-
-
-    // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-
-    // HIGH-PRIORITY ON-DEMAND THUMBNAIL ENGINE (Ensures ALL outline pages get thumbnails)
-
-    // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-
-    val pendingThumbnailQueue = remember { java.util.concurrent.ConcurrentLinkedDeque<Int>() }
-
-    val queuedThumbnailSet = remember { java.util.concurrent.ConcurrentHashMap.newKeySet<Int>() }
-
-
 
     LaunchedEffect(pdfRenderer) {
 
@@ -3966,13 +3500,7 @@ fun PdfCanvasScreen(
 
                                             val evict = thumbLruQueue.removeAt(0)
 
-                                            val evictedBmp = thumbBitmaps.remove(evict)
-
-                                            try {
-
-                                                if (evictedBmp != null && !evictedBmp.isRecycled) evictedBmp.recycle()
-
-                                            } catch (_: Throwable) {}
+                                            thumbBitmaps.remove(evict)
 
                                         }
 
@@ -4232,7 +3760,7 @@ fun PdfCanvasScreen(
                                         val sBulbY = sAnchorY + hRad
                                         val eBulbX = eAnchorX + hRad
                                         val eBulbY = eAnchorY + hRad
-                                        val touchRad = 65f * density.density
+                                        val touchRad = 24f * density.density
                                         activePointers.any { p ->
                                             val pos = p.position
                                             val dS = minOf(kotlin.math.hypot(pos.x - sBulbX, pos.y - sBulbY), kotlin.math.hypot(pos.x - sAnchorX, pos.y - sAnchorY))
@@ -4458,7 +3986,7 @@ fun PdfCanvasScreen(
                                 val change = event.changes.firstOrNull() ?: continue
 
                                 val activeSel = selectionController.currentSelection
-                                if (change.pressed && !selectionController.isHandleDragging && activeSel != null && activeSel.rects.isNotEmpty()) {
+                                if (change.pressed && !change.previousPressed && !selectionController.isHandleDragging && activeSel != null && activeSel.rects.isNotEmpty()) {
                                     val selPage = activeSel.pageNum - 1
                                     val pageTopAt1x = getPageTopAt1x(selPage)
                                     val pageLeftAt1x = getPageLeftAt1x(selPage)
@@ -4525,7 +4053,7 @@ fun PdfCanvasScreen(
                                     val distEnd = minOf(distEndBulb, distEndAnchor)
 
                                     // Comfortable touch grabbing target
-                                    val touchRadius = 65f * density.density
+                                    val touchRadius = 24f * density.density
 
                                     val canGrabStart = distStart < touchRadius
                                     val canGrabEnd = distEnd < touchRadius
@@ -4551,24 +4079,8 @@ fun PdfCanvasScreen(
 
                                 } else if (change.pressed && selectionController.isHandleDragging && activeSel != null) {
 
-                                    // Predictive Zero-Latency Extrapolation
-                                    val history = change.historical
-                                    var predictedTouch = change.position
-                                    if (history.size >= 2) {
-                                        val last = history.last()
-                                        val prev = history[history.size - 2]
-                                        val dt = last.uptimeMillis - prev.uptimeMillis
-                                        if (dt > 0) {
-                                            val dx = last.position.x - prev.position.x
-                                            val dy = last.position.y - prev.position.y
-                                            predictedTouch = Offset(
-                                                change.position.x + (dx / dt.toFloat()) * 16f,
-                                                change.position.y + (dy / dt.toFloat()) * 16f
-                                            )
-                                        }
-                                    }
-
-                                    val touch = predictedTouch
+                                    // Track the actual finger position so rapid moves don't overshoot text.
+                                    val touch = change.position
                                     // Map the finger touch back to the text cursor hotspot
                                     val cursorScreenX = touch.x - selectionController.dragTouchAnchorOffset.x
                                     val cursorScreenY = touch.y - selectionController.dragTouchAnchorOffset.y
@@ -5186,45 +4698,24 @@ fun PdfCanvasScreen(
 
 
 
-                            // FOCAL-VIEWPORT CRISP VECTOR OVERLAY
-
-                            val ft = focalTiles[i] ?: if (currentFocalTile?.pageIdx == i) currentFocalTile else null
-
-                            if (ft != null && !ft.bitmap.isRecycled && scale >= 1.15f) {
-
-                                try {
-
-                                    withTransform({
-
-                                        translate(left = ft.docCropLeft, top = ft.docCropTop)
-
-                                        scale(
-
-                                            scaleX = ft.docCropWidth / ft.bitmap.width,
-
-                                            scaleY = ft.docCropHeight / ft.bitmap.height,
-
-                                            pivot = Offset.Zero
-
-                                        )
-
-                                    }) {
-
-                                        drawImage(
-
-                                            image = ft.bitmap.asImageBitmap(),
-
-                                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium
-
-                                        )
-
-                                    }
-
-                                } catch (_: Throwable) {}
-
+                            // Draw only whole-quality tiles for this zoom bucket. The base remains
+                            // underneath while entering a newly exposed region or pinch level.
+                            val tileCrop = if (isLandscape) PageCrop(0f, 0f, 1f, 1f) else getEffectiveCrop(i)
+                            val currentBucket = ViewportRasterPlan.rasterScale(scale)
+                            for ((key, tile) in focalTiles) {
+                                if (key.page != i || key.rasterScale != currentBucket || key.crop != tileCrop ||
+                                    kotlin.math.abs(key.drawWidth + key.localLeft * 2f - pageWidthAt1x) > 0.5f ||
+                                    kotlin.math.abs(key.drawHeight + key.localTop * 2f - curPageHeight) > 0.5f) continue
+                                withTransform({
+                                    translate(
+                                        left = pageLeftAt1x + key.localLeft + key.cell.x / key.rasterScale,
+                                        top = pageTopAt1x + key.localTop + key.cell.y / key.rasterScale
+                                    )
+                                    scale(1f / key.rasterScale, 1f / key.rasterScale, pivot = Offset.Zero)
+                                }) {
+                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+                                }
                             }
-
-
 
                             // Geometric Search Result Page Highlight
 
@@ -5340,6 +4831,17 @@ fun PdfCanvasScreen(
                             // NATIVE TEXT SELECTION: LINE HIGHLIGHTS & TEARDROP HANDLES (Portrait)
 
                             // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+
+                            savedHighlightsByPage[i + 1]?.let { bands ->
+                                val ptsW = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
+                                val ptsH = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
+                                HighlightRenderer.draw(this, bands,
+                                    if (ptsW > 0f) pageWidthAt1x / ptsW else 1f,
+                                    if (ptsH > 0f) curPageHeight / ptsH else 1f,
+                                    pageLeftAt1x, pageTopAt1x, Color(0xFFFFDF4E).copy(alpha = if (isDark) 0.34f else 0.52f),
+                                    isDark = isDark,
+                                    cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
+                            }
 
                             val activeSelection = selectionController.currentSelection
                             if (activeSelection != null && activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
@@ -5752,49 +5254,24 @@ fun PdfCanvasScreen(
 
 
 
-                            // FOCAL-VIEWPORT CRISP VECTOR OVERLAY
-
-                            val ft = focalTiles[i] ?: if (currentFocalTile?.pageIdx == i) currentFocalTile else null
-
-                            if (ft != null && !ft.bitmap.isRecycled && (scale >= 1.15f || (isLandscape && scale >= 0.95f))) {
-
-                                try {
-
-                                    val relCropLeft = ft.docCropLeft - pageLeftAt1x
-
-                                    val relCropTop = ft.docCropTop - pageTopAt1x
-
-                                    withTransform({
-
-                                        translate(left = relCropLeft, top = relCropTop)
-
-                                        scale(
-
-                                            scaleX = ft.docCropWidth / ft.bitmap.width,
-
-                                            scaleY = ft.docCropHeight / ft.bitmap.height,
-
-                                            pivot = Offset.Zero
-
-                                        )
-
-                                    }) {
-
-                                        drawImage(
-
-                                            image = ft.bitmap.asImageBitmap(),
-
-                                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium
-
-                                        )
-
-                                    }
-
-                                } catch (_: Throwable) {}
-
+                            // Draw only whole-quality tiles for this zoom bucket. The base remains
+                            // underneath while entering a newly exposed region or pinch level.
+                            val tileCrop = if (isLandscape) PageCrop(0f, 0f, 1f, 1f) else getEffectiveCrop(i)
+                            val currentBucket = ViewportRasterPlan.rasterScale(scale)
+                            for ((key, tile) in focalTiles) {
+                                if (key.page != i || key.rasterScale != currentBucket || key.crop != tileCrop ||
+                                    kotlin.math.abs(key.drawWidth + key.localLeft * 2f - pageWidthAt1x) > 0.5f ||
+                                    kotlin.math.abs(key.drawHeight + key.localTop * 2f - curPageHeight) > 0.5f) continue
+                                withTransform({
+                                    translate(
+                                        left = 0f + key.localLeft + key.cell.x / key.rasterScale,
+                                        top = 0f + key.localTop + key.cell.y / key.rasterScale
+                                    )
+                                    scale(1f / key.rasterScale, 1f / key.rasterScale, pivot = Offset.Zero)
+                                }) {
+                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+                                }
                             }
-
-
 
                             // Geometric Search Result Page Highlight
 
@@ -5900,6 +5377,17 @@ fun PdfCanvasScreen(
                             // NATIVE TEXT SELECTION: LINE HIGHLIGHTS & TEARDROP HANDLES (Landscape)
 
                             // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+
+                            savedHighlightsByPage[i + 1]?.let { bands ->
+                                val ptsW = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
+                                val ptsH = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
+                                HighlightRenderer.draw(this, bands,
+                                    if (ptsW > 0f) pageWidthAt1x / ptsW else 1f,
+                                    if (ptsH > 0f) curPageHeight / ptsH else 1f,
+                                    0f, 0f, Color(0xFFFFDF4E).copy(alpha = if (isDark) 0.34f else 0.52f),
+                                    isDark = isDark,
+                                    cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
+                            }
 
                             val activeSelection = selectionController.currentSelection
                             if (activeSelection != null && activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
@@ -6337,7 +5825,7 @@ fun PdfCanvasScreen(
                     currentSpokenWord = ""
                     lastHighlightedCharIndex = 0
                     ttsScope.launch {
-                        val pageText = com.swiffle.app.NativeEngine.extractPageTextFromPtr(pdfNativePtr, currentPage)
+                        val pageText = com.swiffle.app.NativeEngine.readPageText(pdfNativePtr, currentPage)
                         localTextToRead = if (pageText.trim().isNotBlank()) pageText else "No text found on this page."
                         currentTextToReadState = localTextToRead
                         tts.synthesizeAndPlay(localTextToRead)
@@ -6371,7 +5859,7 @@ fun PdfCanvasScreen(
 
             ttsScope.launch {
                 if (pdfNativePtr != 0L) {
-                    val pageText = com.swiffle.app.NativeEngine.extractPageTextFromPtr(pdfNativePtr, currentPage)
+                    val pageText = com.swiffle.app.NativeEngine.readPageText(pdfNativePtr, currentPage)
                     if (pageText.trim().isNotBlank()) localTextToRead = pageText
                 }
                 currentTextToReadState = localTextToRead
@@ -6431,10 +5919,10 @@ fun PdfCanvasScreen(
                 pageBitmapScales.clear()
 
                 lruQueue.clear()
+                focalTiles.clear()
+                focalLru.clear()
 
-                currentFocalTile = null
-
-            },
+                    },
 
             onOpenAskSwiffle = {
                 val pageText = try {
@@ -6701,7 +6189,8 @@ fun PdfCanvasScreen(
 
         val activeSelection = currentSelection
 
-        if (activeSelection != null && activeSelection.rects.isNotEmpty() && draggingHandle == null) {
+        if (activeSelection != null && activeSelection.rects.isNotEmpty() && draggingHandle == null &&
+            activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages) {
 
             val selPage = activeSelection.pageNum - 1
 
@@ -6809,6 +6298,83 @@ fun PdfCanvasScreen(
 
                     ) {
 
+                        Row(
+                            modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                        // 1. Copy Action
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clip = android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text)
+                                clipboard.setPrimaryClip(clip)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                selectionController.clearSelection()
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
+                        }
+
+                        // Divider
+                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
+
+                        val selectionBands = remember(activeSelection) {
+                            PageTextModelCache.getOrBuild(activeSelection.pageNum, pdfNativePtr)
+                                .getHighlightBandsForCharRange(activeSelection.startIndex, activeSelection.endIndex)
+                        }
+                        if (selectionBands.isNotEmpty()) {
+                            val overlapping = remember(savedHighlights, selectionBands, activeSelection.pageNum) {
+                                PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, selectionBands)
+                            }
+                            TextButton(onClick = {
+                                val updated = if (overlapping.isEmpty()) {
+                                    PdfSavedHighlights.add(savedHighlights, activeSelection.pageNum, selectionBands)
+                                } else savedHighlights - overlapping.toSet()
+                                if (updated == null) {
+                                    android.widget.Toast.makeText(context, "Highlight limit reached. Select a smaller section or remove an old highlight.", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    PdfSavedHighlights.write(context, pdfUri.toString(), updated)
+                                    savedHighlights = updated
+                                    selectionController.clearSelection()
+                                }
+                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(if (overlapping.isEmpty()) "Highlight" else "Remove highlight",
+                                    fontSize = 13.sp, fontFamily = GoogleSans,
+                                    color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
+                            }
+                            Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
+                        }
+
+                        // 2. Select all Action
+                        TextButton(
+                            onClick = {
+                                val page = activeSelection.pageNum
+                                val pageModel = PageTextModelCache.getOrBuild(page, pdfNativePtr)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectionController.selectAll(page, pageModel)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+
+                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
+
+                            Spacer(Modifier.width(6.dp))
+
+                            Text("Select all", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
+
+                        }
+
+
+
+                        // Divider
+
+                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
+
+
+
                         val detectedUrl = remember(activeSelection.text) {
                             PdfLinkEngine.extractFirstUrl(activeSelection.text)
                         }
@@ -6870,52 +6436,6 @@ fun PdfCanvasScreen(
 
                         // Divider
                         Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-                        // 1. Copy Action
-                        TextButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text)
-                                clipboard.setPrimaryClip(clip)
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectionController.clearSelection()
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-                        }
-
-                        // Divider
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-                        // 2. Select all Action
-                        TextButton(
-                            onClick = {
-                                val page = activeSelection.pageNum
-                                val pageModel = PageTextModelCache.getOrBuild(page, pdfNativePtr)
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectionController.selectAll(page, pageModel)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-
-                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-
-                            Spacer(Modifier.width(6.dp))
-
-                            Text("Select all", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-
-                        }
-
-
-
-                        // Divider
-
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-
 
                         // 3. Ask Swiffle Action (Clean purple text & icon, NO background overlay)
 
@@ -7010,6 +6530,8 @@ fun PdfCanvasScreen(
                         Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
 
 
+
+                        }
 
                         // 4. 3 Dots Overflow
 
@@ -7467,8 +6989,7 @@ fun PdfCanvasScreen(
                                 pageBitmaps.clear()
                                 thumbBitmaps.clear()
                                 focalTiles.clear()
-                                currentFocalTile = null
-                                pdfReloadGeneration++
+                                                    pdfReloadGeneration++
                                 isEditModeActive = false
                             }
                         }

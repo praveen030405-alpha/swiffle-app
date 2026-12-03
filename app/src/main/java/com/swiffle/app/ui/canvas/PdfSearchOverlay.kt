@@ -116,7 +116,7 @@ fun PdfSearchOverlay(
             for (pageNum in searchOrder) {
                 if (!isActive) break
 
-                val jsonStr = com.swiffle.app.NativeEngine.searchPageFromPtr(pdfNativePtr, pageNum, searchQuery)
+                val jsonStr = com.swiffle.app.NativeEngine.searchPage(pdfNativePtr, pageNum, searchQuery)
                 if (jsonStr.isNotBlank() && jsonStr != "[]") {
                     try {
                         val jsonArray = JSONArray(jsonStr)
