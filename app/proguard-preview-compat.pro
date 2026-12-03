@@ -29,10 +29,22 @@
 # literal JNI names, including InputData$Audio even for text embeddings.
 -keep class com.google.ai.edge.litertlm.** { *; }
 
-# Spreadsheet loading uses ServiceLoader plus generated XMLBeans schema bindings.
-# Preserve these vendor namespaces in the preview; keep rules do not broaden
-# file access or enable formulas or macros.
--keep class org.apache.poi.** { *; }
--keep class org.apache.xmlbeans.** { *; }
--keep class org.openxmlformats.schemas.** { *; }
--keep class com.microsoft.schemas.** { *; }
+# WorkbookFactory discovers these implementations via META-INF/services.
+-keep,allowoptimization class org.apache.poi.hssf.usermodel.HSSFWorkbookFactory {
+    public <init>();
+}
+-keep,allowoptimization class org.apache.poi.xssf.usermodel.XSSFWorkbookFactory {
+    public <init>();
+}
+
+# XMLBeans dispatches to the schema holder and constructors by generated names.
+# Keep dynamic entry points, not the entire OOXML schema API: the bundled lite
+# schemas intentionally omit unused types referenced by some interface methods.
+-keep,allowoptimization class org.apache.poi.schemas.ooxml.system.ooxml.TypeSystemHolder {
+    public static ** typeSystem;
+}
+-keep,allowoptimization class org.openxmlformats.schemas.spreadsheetml.**.impl.** {
+    public <init>(org.apache.xmlbeans.SchemaType);
+}
+-keepnames class org.openxmlformats.schemas.**
+-keepnames class com.microsoft.schemas.**
