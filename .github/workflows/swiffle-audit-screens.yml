@@ -1,0 +1,84 @@
+name: Capture Swiffle Android audit screens
+
+on:
+  push:
+    branches: ['swiffle-audit*', 'audit/**']
+    paths: ['app/**', 'tools/audit/**', '.github/workflows/swiffle-audit-screens.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiffle-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 21
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: baseline
+            ref: bea1872fff65b3e7830c8eae381036e14d5c7438
+          - name: candidate
+            ref: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: audit-app
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the exact Android revision
+        working-directory: audit-app
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          bash ./gradlew :app:assembleDebug --no-daemon
+      - name: Capture native Android screens
+        env:
+          AUDIT_REVISION: ${{ matrix.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-screens
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-audit-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name swiffle-audit --path "$ANDROID_AVD_HOME/swiffle-audit.avd" --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" @swiffle-audit -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > audit-screens/emulator.log 2>&1 &
+          pid=$!
+          trap 'adb logcat -d -t 450 > audit-screens/device.log 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          timeout 150 adb wait-for-device
+          timeout 150 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell wm size 720x1440
+          adb shell wm density 280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell settings put global window_animation_scale 0.25
+          adb shell settings put global transition_animation_scale 0.25
+          adb shell cmd uimode night no
+          adb install -g audit-app/app/build/outputs/apk/debug/app-debug.apk
+          timeout 520 python3 tools/audit/capture_android.py audit-screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swiffle-android-audit-${{ matrix.name }}
+          path: audit-screens/
+          if-no-files-found: warn
+          retention-days: 14
