@@ -5,6 +5,13 @@ plugins {
     alias(libs.plugins.secrets)
 }
 
+// Opt-in size experiments; normal debug and release builds are unchanged.
+val previewAbi = providers.gradleProperty("swifflePreviewAbi").orNull
+val previewMinify = providers.gradleProperty("swifflePreviewMinify").map(String::toBooleanStrict).orElse(false).get()
+require(previewAbi == null || previewAbi in setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")) {
+    "Unsupported swifflePreviewAbi: $previewAbi"
+}
+
 android {
     namespace = "com.swiffle.app"
     compileSdk = 36
@@ -15,6 +22,9 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (previewAbi != null) {
+            ndk.abiFilters.add(previewAbi)
+        }
     }
 
     buildTypes {
@@ -27,7 +37,14 @@ android {
             )
         }
         debug {
-            isMinifyEnabled = false
+            isMinifyEnabled = previewMinify
+            // Keep resource binaries fixed in the first experiment: isolate R8 code savings.
+            if (previewMinify) {
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro"
+                )
+            }
         }
     }
     compileOptions {

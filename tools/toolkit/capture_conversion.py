@@ -292,20 +292,21 @@ def inspect_image_and_camera():
     return_toolkit()
 
 
-adb("shell", "cmd", "uimode", "night", "yes")
-open_app()
-tap("Open workspace", "Continue as guest", "Get started")
-tap("Tools", "~Workspace tools")
-capture("01-toolkit", "Toolkit")
-fixture_pdf(OUT / FIXTURE)
-sample_workbook(OUT / WORKBOOK)
-install_fixture(FIXTURE)
-install_fixture(WORKBOOK)
-for name, flow in [('pdf-flow', inspect_pdf), ('excel-flow', inspect_excel), ('image-camera-flow', inspect_image_and_camera)]:
-    if not try_capture(name, flow):
-        return_toolkit()
-    else:
-        MANIFEST['screens'][name] = {"status": "passed"}
-        save_manifest()
-if any(MANIFEST['screens'].get(name,{}).get('status') != 'passed' for name in ('pdf-flow', 'excel-flow', 'image-camera-flow')):
-    sys.exit("One or more native converter checks did not pass.")
+if __name__ == "__main__":
+    adb("shell", "cmd", "uimode", "night", "yes")
+    open_app()
+    tap("Open workspace", "Continue as guest", "Get started")
+    tap("Tools", "~Workspace tools")
+    capture("01-toolkit", "Toolkit")
+    fixture_pdf(OUT / FIXTURE)
+    sample_workbook(OUT / WORKBOOK)
+    install_fixture(FIXTURE)
+    install_fixture(WORKBOOK)
+    for name, flow in [('pdf-flow', inspect_pdf), ('excel-flow', inspect_excel), ('image-camera-flow', inspect_image_and_camera)]:
+        if not try_capture(name, flow):
+            return_toolkit()
+        else:
+            MANIFEST['screens'][name] = {"status": "passed"}
+            save_manifest()
+    if any(MANIFEST['screens'].get(name,{}).get('status') != 'passed' for name in ('pdf-flow', 'excel-flow', 'image-camera-flow')):
+        sys.exit("One or more native converter checks did not pass.")

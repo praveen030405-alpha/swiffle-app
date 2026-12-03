@@ -1,0 +1,162 @@
+name: Measure and verify Swiffle APK size
+
+on:
+  push:
+    branches: [swiffle-packaging-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiffle-packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: universal-baseline, abi: universal, r8: 'false' }
+          - { label: arm64-baseline, abi: arm64-v8a, r8: 'false' }
+          - { label: universal-r8, abi: universal, r8: 'true' }
+          - { label: arm64-r8, abi: arm64-v8a, r8: 'true' }
+          - { label: x64-r8, abi: x86_64, r8: 'true' }
+          - { label: armv7-r8, abi: armeabi-v7a, r8: 'true' }
+          - { label: x86-r8, abi: x86, r8: 'true' }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build, verify signature and inventory
+        shell: bash
+        env:
+          ABI: ${{ matrix.abi }}
+          OPTIMIZE: ${{ matrix.r8 }}
+          VARIANT: ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          mkdir -p public-apk inventory
+          if [[ -f debug.keystore.base64 ]]; then
+            base64 -d debug.keystore.base64 > app/debug.keystore
+            cp app/debug.keystore debug.keystore
+          fi
+          args=(-PswifflePreviewMinify="$OPTIMIZE")
+          if [[ "$ABI" != universal ]]; then args+=(-PswifflePreviewAbi="$ABI"); fi
+          bash ./gradlew :app:assembleDebug --no-daemon '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' "${args[@]}"
+          apk="public-apk/Swiffle-v1.0-${VARIANT}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose "$apk"
+          python3 tools/packaging/apk_inventory.py "$apk" "$ABI" inventory/inventory.json
+          cat inventory/inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Swiffle-APK-${{ matrix.label }}
+          path: public-apk/*.apk
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory-${{ matrix.label }}
+          path: inventory/inventory.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: diagnostics-${{ matrix.label }}
+          path: app/build/outputs/mapping/debug/missing_rules.txt
+          if-no-files-found: ignore
+
+  compare:
+    runs-on: ubuntu-latest
+    needs: package
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: inventory-*
+          path: inventory
+      - name: Verify unchanged assets and native libraries and compare APK sizes
+        run: |
+          mkdir -p reports
+          for d in inventory/inventory-*; do mv "$d" "inventory/${d##*/inventory-}"; done
+          python3 tools/packaging/apk_inventory.py compare inventory | tee reports/comparison.md
+          cat reports/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swiffle-packaging-measurements
+          path: reports/
+
+  emulator:
+    name: Exact optimized APK / ${{ matrix.flow }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: [reader, toolkit, ocr, litert]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Swiffle-APK-x64-r8
+          path: preview-apk
+      - name: Boot Android 14 emulator and exercise the exact minified APK
+        shell: bash
+        env:
+          FLOW: ${{ matrix.flow }}
+        run: |
+          set -euo pipefail
+          export AUDIT_REVISION="$GITHUB_SHA"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$ANDROID_AVD_HOME" evidence
+          echo no | "$sdk/avdmanager" create avd --force --name swiffle-pkg --path "$ANDROID_AVD_HOME/swiffle-pkg.avd" --package "system-images;android-34;default;x86_64"
+          test -f "$ANDROID_AVD_HOME/swiffle-pkg.ini"
+          "$ANDROID_HOME/emulator/emulator" @swiffle-pkg -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back virtualscene > evidence/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb logcat -d -t 600 > evidence/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          sha256sum preview-apk/*.apk | tee evidence/tested-apk.sha256
+          adb install -g preview-apk/*.apk
+          adb shell wm size 720x1440
+          adb shell wm density 280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          case "$FLOW" in
+            reader) timeout 520 python3 tools/reader/capture_reader.py evidence ;;
+            toolkit) timeout 520 python3 tools/toolkit/capture_conversion.py evidence ;;
+            ocr|litert)
+              python3 -m venv "$RUNNER_TEMP/packaging-venv"
+              "$RUNNER_TEMP/packaging-venv/bin/pip" install Pillow==11.3.0
+              timeout 520 "$RUNNER_TEMP/packaging-venv/bin/python" tools/packaging/verify_runtime.py evidence "$FLOW"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swiffle-r8-${{ matrix.flow }}-evidence
+          path: evidence/
+          retention-days: 14
