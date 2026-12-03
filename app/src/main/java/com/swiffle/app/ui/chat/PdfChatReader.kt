@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal suspend fun readPdfForChat(context: Context, uri: Uri, question: String): String =
+internal suspend fun readPdfForChat(context: Context, uri: Uri, question: String): PdfChatPassages =
     withContext(Dispatchers.IO) {
         val jobContext = coroutineContext
         requireNotNull(context.contentResolver.openInputStream(uri)).use { stream ->
@@ -26,7 +26,7 @@ internal suspend fun readPdfForChat(context: Context, uri: Uri, question: String
                     }
                 }
                 reader.writeText(pdf, pageText)
-                passages.context()
+                passages
             }
         }
     }

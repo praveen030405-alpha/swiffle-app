@@ -26,6 +26,8 @@ internal class PdfChatPassages(question: String, private val pageCount: Int) {
         }
     }
 
+    fun pageNumbers() = selected.map { it.page }.distinct().sorted()
+
     fun context(): String {
         if (selected.isEmpty()) return if (requested.any { it !in 1..pageCount })
             "This PDF has $pageCount pages. The requested page is outside that range."

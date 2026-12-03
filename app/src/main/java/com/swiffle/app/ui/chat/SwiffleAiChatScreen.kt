@@ -219,7 +219,7 @@ fun SwiffleAiChatScreen(
             val preceding = messages.takeWhile { it.id != assistantMsgId }
             val latestAttachment = preceding.lastOrNull { it.isUser && (it.attachedFileName != null || it.attachedPhotoUri != null || it.sourcePdfUri != null) }
             val source = latestAttachment?.sourcePdfUri
-            val grounding = if (source != null && attachmentContext == null) {
+            val excerpts = if (source != null && attachmentContext == null) {
                 try {
                     readPdfForChat(context, Uri.parse(source), userPrompt)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -230,7 +230,8 @@ fun SwiffleAiChatScreen(
                     persistCurrentConversation()
                     return@launch
                 }
-            } else attachmentContext
+            } else null
+            val grounding = excerpts?.context() ?: attachmentContext
 
             val sessionMemoryContext = buildString {
                 if (!grounding.isNullOrBlank()) {
@@ -261,6 +262,8 @@ fun SwiffleAiChatScreen(
                 val index = messages.indexOfFirst { it.id == assistantMsgId }
                 if (index < 0) return
                 messages[index] = messages[index].copy(
+                    sourcePdfUri = source,
+                    citedPages = excerpts?.pageNumbers().orEmpty().filter { page -> "[p. $page]" in finalText },
                     text = finalText, isThinking = false, isStreaming = false, activePhaseText = null,
                     thinkingDurationSec = ((System.currentTimeMillis() - thinkingStartMs) / 1000L).toInt()
                 )
@@ -493,6 +496,8 @@ fun SwiffleAiChatScreen(
         messages[msgIdx] = messages[msgIdx].copy(
             text = "",
             exportedPdfUri = null,
+            citedPages = emptyList(),
+            sourcePdfUri = null,
             thinkingText = null,
             activePhaseText = "Connecting to the Swiffle AI streaming service.",
             thinkingDurationSec = null,
@@ -779,6 +784,16 @@ fun SwiffleAiChatScreen(
                                     onRegenerate = { handleRegenerate(msg.id) }
                                 )
                                 if (!msg.isThinking && !msg.isStreaming && !msg.isErrorNotice && msg.text.isNotBlank()) {
+                                    msg.citedPages.forEach { page ->
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            val uri = msg.sourcePdfUri ?: return@TextButton
+                                            val intent = Intent(context, com.swiffle.app.ui.canvas.PdfViewerActivity::class.java)
+                                                .setDataAndType(Uri.parse(uri), "application/pdf")
+                                                .putExtra("swiffle.sourcePage", page)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            context.startActivity(intent)
+                                        }) { androidx.compose.material3.Text("Open source page $page") }
+                                    }
                                     ChatPdfAction(msg) { uri ->
                                         val index = messages.indexOfFirst { it.id == msg.id && it.text == msg.text }
                                         if (index >= 0) {
@@ -1189,6 +1204,9 @@ private fun loadStoredChatSessions(context: Context): List<StoredChatSession> {
                         id = mObj.optString("id").ifBlank { UUID.randomUUID().toString() },
                         isUser = mObj.optBoolean("isUser", false),
                         text = mObj.optString("text", ""),
+                        citedPages = mObj.optJSONArray("citedPages")?.let { pages ->
+                            (0 until pages.length()).map { pages.optInt(it) }.filter { it > 0 }
+                        }.orEmpty(),
                         sourcePdfUri = mObj.optString("sourcePdfUri").takeIf { it.startsWith("content://") },
                         exportedPdfUri = mObj.optString("pdfUri").ifBlank { null },
                         thinkingText = mObj.optString("thinkingText", "").ifBlank { null },
@@ -1232,6 +1250,7 @@ private fun writeStoredChatSessions(context: Context, sessions: List<StoredChatS
             mObj.put("id", msg.id)
             mObj.put("isUser", msg.isUser)
             mObj.put("text", msg.text)
+            if (msg.citedPages.isNotEmpty()) mObj.put("citedPages", JSONArray(msg.citedPages))
             msg.sourcePdfUri?.let { mObj.put("sourcePdfUri", it) }
             msg.exportedPdfUri?.let { mObj.put("pdfUri", it) }
             if (!msg.thinkingText.isNullOrBlank()) {

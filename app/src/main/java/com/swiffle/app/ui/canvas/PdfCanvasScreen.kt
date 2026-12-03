@@ -1116,6 +1116,7 @@ fun PdfCanvasScreen(
 
     isExternalWindow: Boolean = false,
     transparentOpening: Boolean = isExternalWindow,
+    sourcePage: Int = 0,
     onOpeningChanged: (Boolean) -> Unit = {}
 
 ) {
@@ -1968,6 +1969,15 @@ fun PdfCanvasScreen(
     }
 
 
+
+    var sourcePageOpened by rememberSaveable(pdfUri, sourcePage) { mutableStateOf(false) }
+    LaunchedEffect(pdfUri, sourcePage, pageCount, screenWidth, screenHeight, pageLayoutData.tops.size) {
+        if (!sourcePageOpened && sourcePage in 1..pageCount && screenWidth > 0 && screenHeight > 0 &&
+            sourcePage <= pageLayoutData.tops.size) {
+            scrollToPage(sourcePage - 1)
+            sourcePageOpened = true
+        }
+    }
 
     suspend fun animatedZoom(targetScale: Float, pivot: Offset) {
 

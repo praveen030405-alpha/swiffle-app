@@ -98,6 +98,7 @@ data class SwiffleChatMessage(
     val attachedFileName: String? = null,
     val attachedPhotoUri: android.net.Uri? = null,
     val isErrorNotice: Boolean = false,
+    val citedPages: List<Int> = emptyList(),
     val sourcePdfUri: String? = null,
     val exportedPdfUri: String? = null
 )

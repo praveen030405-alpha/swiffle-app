@@ -58,6 +58,7 @@ class PdfViewerActivity : ComponentActivity() {
                         pdfTitle = activeTitle,
                         onBack = { finishAndRemoveTask() },
                         isExternalWindow = true,
+                        sourcePage = intent.getIntExtra("swiffle.sourcePage", 0),
                         onOpeningChanged = ::setOpeningBlur
                     )
                 }
