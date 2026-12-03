@@ -98,4 +98,18 @@ class PdfSelectionAskTest {
         assertNotNull(states.last().failure)
         assertFalse(states.last().streaming)
     }
+
+    @Test
+    fun replyContextKeepsTheExactExcerptAndOnlyRecentCompletedTurns() {
+        val excerpt = "Example: \"book value\"\n₹100"
+        val history = (1..7).map { PdfSelectionExchange("Question $it", "a".repeat(1700)) }
+        val context = org.json.JSONObject(pdfSelectionConversationContext(excerpt, history))
+        assertEquals(excerpt, context.getString("selectedExcerpt"))
+        val turns = context.getJSONArray("completedConversation")
+        assertEquals(4, turns.length())
+        assertEquals("Question 4", turns.getJSONObject(0).getString("question"))
+        assertEquals(1600, turns.getJSONObject(3).getString("answer").length)
+        val fresh = org.json.JSONObject(pdfSelectionConversationContext(excerpt, emptyList()))
+        assertFalse(fresh.has("completedConversation"))
+    }
 }
