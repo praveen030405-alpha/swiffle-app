@@ -24,3 +24,15 @@
 -keep,allowoptimization class com.google.mlkit.vision.common.internal.VisionCommonRegistrar {
     public <init>();
 }
+
+# LiteRT-LM native code looks up its Kotlin API and multimodal subclasses by
+# literal JNI names, including InputData$Audio even for text embeddings.
+-keep class com.google.ai.edge.litertlm.** { *; }
+
+# Spreadsheet loading uses ServiceLoader plus generated XMLBeans schema bindings.
+# Preserve these vendor namespaces in the preview; keep rules do not broaden
+# file access or enable formulas or macros.
+-keep class org.apache.poi.** { *; }
+-keep class org.apache.xmlbeans.** { *; }
+-keep class org.openxmlformats.schemas.** { *; }
+-keep class com.microsoft.schemas.** { *; }
