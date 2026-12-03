@@ -17,8 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,6 +49,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -202,14 +202,12 @@ internal fun PdfAskSwiffleCloud(
                 animationSpec = tween(235, easing = SwiffleMotion.EmphasizedDecelerate),
                 expandFrom = Alignment.CenterHorizontally, initialWidth = { it / 5 }
             ),
-            exit = fadeOut(tween(160)) +
-                shrinkHorizontally(
-                    animationSpec = tween(195, easing = SwiffleMotion.Standard),
-                    shrinkTowards = Alignment.CenterHorizontally, targetWidth = { it / 6 }
-                ) + shrinkVertically(
-                    animationSpec = tween(195, easing = SwiffleMotion.Standard),
-                    shrinkTowards = Alignment.Bottom, targetHeight = { it / 5 }
-                )
+            // Scale the actual rounded surface so the trailing corners never get squared off by clipping.
+            exit = fadeOut(tween(175)) + scaleOut(
+                targetScale = 0.52f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(200, easing = SwiffleMotion.Standard)
+            )
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 410.dp)

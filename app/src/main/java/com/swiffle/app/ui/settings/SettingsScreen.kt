@@ -1434,7 +1434,6 @@ private fun GeneralSubpage(
                 Button(
                     onClick = {
                         rememberReadingPosition = false
-                        pageTurnAnimation = false
                         keepScreenAwake = true
                         smartCropEnabled = true
                         confirmFileDelete = true
