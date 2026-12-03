@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +89,9 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
+
+private val usageGlassCardShape = RoundedCornerShape(20.dp)
+private val usageGlassFieldShape = RoundedCornerShape(14.dp)
 
 /**
  * Live Usage, Rate Limits (RPM / TPM / RPD), and Quota Telemetry Screen.
@@ -150,7 +155,6 @@ fun UsageLimitsSubpage(
 
     val isDark = ThemeManager.isDarkThemeActive()
     val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
-    val winUiCard = if (isDark) Color(0xFF0C0C0C) else Color(0xFFFFFFFF)
     val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
@@ -175,9 +179,9 @@ fun UsageLimitsSubpage(
                 ) {
                     Surface(
                         onClick = onBack,
-                        shape = RoundedCornerShape(4.dp),
+                        shape = CircleShape,
                         color = Color.Transparent,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(48.dp).swiffleLiquidGlass(CircleShape, isDark)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -231,12 +235,9 @@ fun UsageLimitsSubpage(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = winUiCard,
-                    border = BorderStroke(1.dp, winUiBorder),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    shape = usageGlassCardShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(usageGlassCardShape, isDark)
                         .testTag("usage_live_rates_card")
                 ) {
                     Column(
@@ -270,7 +271,11 @@ fun UsageLimitsSubpage(
 
                             Surface(
                                 shape = CircleShape,
-                                color = (if (snapshot.cooldownRemainingSec > 0) warnAmber else statusGreen).copy(alpha = 0.14f)
+                                color = (if (snapshot.cooldownRemainingSec > 0) warnAmber else statusGreen).copy(alpha = 0.11f),
+                                modifier = Modifier.swiffleLiquidGlass(
+                                    CircleShape, isDark,
+                                    accentRose = if (snapshot.cooldownRemainingSec > 0) warnAmber else statusGreen
+                                )
                             ) {
                                 Text(
                                     text = if (snapshot.cooldownRemainingSec > 0) {
@@ -291,10 +296,11 @@ fun UsageLimitsSubpage(
 
                         if (!snapshot.lastRateLimitMessage.isNullOrBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = warnAmber.copy(alpha = 0.12f),
+                                shape = usageGlassFieldShape,
+                                color = warnAmber.copy(alpha = 0.07f),
                                 border = BorderStroke(0.8.dp, warnAmber.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
+                                    .swiffleLiquidGlass(usageGlassFieldShape, isDark, accentRose = warnAmber)
                             ) {
                                 Text(
                                     text = snapshot.lastRateLimitMessage.orEmpty(),
@@ -358,11 +364,9 @@ fun UsageLimitsSubpage(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = winUiCard,
-                    border = BorderStroke(1.dp, winUiBorder),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
+                    shape = usageGlassCardShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(usageGlassCardShape, isDark)
                 ) {
                     Column(
                         modifier = Modifier
@@ -547,10 +551,9 @@ fun UsageLimitsSubpage(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = winUiCard,
-                    border = BorderStroke(1.dp, winUiBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = usageGlassCardShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(usageGlassCardShape, isDark)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         snapshot.perModelStats.forEachIndexed { index, modelStat ->
@@ -583,10 +586,9 @@ fun UsageLimitsSubpage(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = winUiCard,
-                    border = BorderStroke(1.dp, winUiBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = usageGlassCardShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(usageGlassCardShape, isDark)
                 ) {
                     AnimatedContent(
                         targetState = isLoadingResets,
@@ -672,10 +674,9 @@ fun UsageLimitsSubpage(
 
                 Surface(
                     onClick = { showRechargeSheet = true },
-                    shape = RoundedCornerShape(8.dp),
-                    color = winUiCard,
-                    border = BorderStroke(1.dp, winUiBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = usageGlassCardShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(usageGlassCardShape, isDark)
                 ) {
                     Row(
                         modifier = Modifier
@@ -812,14 +813,15 @@ fun UsageLimitsSubpage(
                             Toast.makeText(context, "Automatic recharge settings saved", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    shape = RoundedCornerShape(4.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accentBlue,
-                        contentColor = Color.White
+                        containerColor = Color.Transparent,
+                        contentColor = if (isDark) Color(0xFFFFAFCC) else Color(0xFF8E1242)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .swiffleLiquidGlass(CircleShape, isDark)
                 ) {
                     Text(
                         text = "Save",
@@ -917,9 +919,9 @@ private fun TokenStatChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.03f),
-        modifier = modifier
+        shape = usageGlassFieldShape,
+        color = Color.Transparent,
+        modifier = modifier.swiffleLiquidGlass(usageGlassFieldShape, isDark)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
@@ -1019,11 +1021,15 @@ private fun RechargeInputField(
     onValueChange: (String) -> Unit,
     suffix: String?
 ) {
+    val isDark = ThemeManager.isDarkThemeActive()
+    var isFocused by remember { mutableStateOf(false) }
+    val focusColor = MaterialTheme.colorScheme.primary
     Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        shape = usageGlassFieldShape,
+        color = Color.Transparent,
         modifier = Modifier.fillMaxWidth()
+            .swiffleLiquidGlass(usageGlassFieldShape, isDark)
+            .then(if (isFocused) Modifier.border(1.5.dp, focusColor, usageGlassFieldShape) else Modifier)
     ) {
         Column(
             modifier = Modifier
@@ -1056,7 +1062,7 @@ private fun RechargeInputField(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).onFocusChanged { isFocused = it.isFocused }
                 )
 
                 if (suffix != null) {

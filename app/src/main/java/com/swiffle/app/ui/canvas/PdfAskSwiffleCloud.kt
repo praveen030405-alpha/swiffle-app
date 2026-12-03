@@ -120,7 +120,7 @@ internal fun PdfAskSwiffleCloud(
                 )
                 Spacer(Modifier.width(8.dp))
                 if (isThinking) {
-                    SwiffleThinkingWave(tint = accent)
+                    SwiffleThinkingWave(isDark = isDark)
                     Spacer(Modifier.width(7.dp))
                     Text(
                         "Thinking…", color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
@@ -174,7 +174,11 @@ internal fun PdfAskSwiffleCloud(
 
 /** Draw the phase in the canvas, not in composition, so only the three dots redraw per frame. */
 @Composable
-private fun SwiffleThinkingWave(tint: Color) {
+private fun SwiffleThinkingWave(isDark: Boolean) {
+    val colors = remember(isDark) {
+        if (isDark) listOf(Color(0xFFFFA1BE), Color(0xFFC7ADFF), Color(0xFF90C4FF))
+        else listOf(Color(0xFFB51D51), Color(0xFF763EB5), Color(0xFF285CC0))
+    }
     val phase = rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -192,7 +196,7 @@ private fun SwiffleThinkingWave(tint: Color) {
                 pulse * pulse
             } else 0f
             drawCircle(
-                color = tint.copy(alpha = 0.62f + 0.38f * wave),
+                color = colors[index].copy(alpha = 0.78f + 0.22f * wave),
                 radius = radius * (1f + 0.12f * wave),
                 center = Offset(size.width * 0.5f + (index - 1) * pitch,
                     size.height * 0.67f - 4.5.dp.toPx() * wave)

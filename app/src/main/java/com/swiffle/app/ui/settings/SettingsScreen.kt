@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -414,6 +415,7 @@ private fun MainSettingsHub(
     val settingsAccent = if (isDark) Color(0xFFF78BAB) else Color(0xFFAB204A)
 
     var searchQuery by remember { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
 
     val allSettings = remember {
         listOf(
@@ -456,7 +458,7 @@ private fun MainSettingsHub(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
+                    SettingsGlassSurface(
                         onClick = onBack,
                         shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent,
@@ -483,12 +485,12 @@ private fun MainSettingsHub(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Windows 11 Fluent Floating Search Pill
-                Surface(
+                // Floating Liquid Glass search pill with a clear focus rim.
+                SettingsGlassSurface(
                     shape = CircleShape,
                     color = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
-                    border = BorderStroke(1.dp, if (isDark) Color(0x33FFFFFF) else Color(0x18000000)),
-                    shadowElevation = 3.dp,
+                    border = if (searchFocused) BorderStroke(1.5.dp, settingsAccent) else null,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
@@ -525,7 +527,7 @@ private fun MainSettingsHub(
                                     color = textPrimary
                                 ),
                                 cursorBrush = SolidColor(settingsAccent),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused }
                             )
                         }
                         if (searchQuery.isNotEmpty()) {
@@ -594,7 +596,7 @@ private fun MainSettingsHub(
                             }
                         }
                     } else {
-                        Surface(
+                        SettingsGlassSurface(
                             shape = RoundedCornerShape(18.dp),
                             color = winUiCard,
                             border = BorderStroke(1.dp, winUiBorder),
@@ -643,7 +645,7 @@ private fun MainSettingsHub(
             ) {
 
             // ── HERO ACCOUNT IDENTITY CARD (WinUI 3 Account Banner) ──────────
-            Surface(
+            SettingsGlassSurface(
                 shape = RoundedCornerShape(18.dp),
                 color = winUiCard,
                 border = BorderStroke(1.dp, winUiBorder),
@@ -802,7 +804,7 @@ private fun MainSettingsHub(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // "Upgrade to Plus" WinUI 3 Tonal Button with Flowing Multi-colored Gemini Border
-                    Surface(
+                    SettingsGlassSurface(
                         onClick = { onNavigate(SettingsRoute.Subscriptions) },
                         shape = RoundedCornerShape(12.dp),
                         color = if (isDark) Color(0xFF141414) else Color(0xFFF9F9F9),
@@ -884,7 +886,7 @@ private fun MainSettingsHub(
             // Live AI Rate, Usage & Limits Summary Card
             val tokenProgress = (liveUsageSnapshot.totalTokensToday.toFloat() /
                 liveUsageSnapshot.dailyTokenQuota.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-            Surface(
+            SettingsGlassSurface(
                 onClick = { onNavigate(SettingsRoute.UsageLimits) },
                 shape = RoundedCornerShape(18.dp),
                 color = winUiCard,
@@ -1084,7 +1086,7 @@ private fun MainSettingsHub(
 @Composable
 private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
     val isDark = ThemeManager.isDarkThemeActive()
-    Surface(
+    SettingsGlassSurface(
         shape = RoundedCornerShape(18.dp),
         color = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF),
         border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)),
@@ -1125,8 +1127,7 @@ private fun SettingsItemRow(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isDark) Color(0xFF26262C) else Color(0xFFF2F2F2)),
+                    .swiffleLiquidGlass(RoundedCornerShape(12.dp), isDark, readableBackdrop = true),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1209,8 +1210,7 @@ private fun SettingsSwitchRow(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isDark) Color(0xFF26262C) else Color(0xFFF2F2F2)),
+                    .swiffleLiquidGlass(RoundedCornerShape(12.dp), isDark, readableBackdrop = true),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1287,9 +1287,9 @@ fun SettingsSubpageShell(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
+                    SettingsGlassSurface(
                         onClick = onBack,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = Color.Transparent,
                         modifier = Modifier.size(48.dp)
                     ) {
@@ -1526,7 +1526,7 @@ private fun GeneralSubpage(
             exit = fadeOut() + shrinkVertically()
         ) {
             Column {
-                Surface(
+                SettingsGlassSurface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                     border = BorderStroke(
@@ -1717,7 +1717,7 @@ private fun GeneralSubpage(
                             )
                             if (customFolderDisplayName != null) {
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
+                                SettingsGlassSurface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                 ) {
@@ -2414,7 +2414,7 @@ private fun NotificationsSubpage(onBack: () -> Unit) {
         onBack = onBack
     ) {
         // System Permission Status Card
-        Surface(
+        SettingsGlassSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (areSystemNotificationsEnabled) MaterialTheme.colorScheme.surfaceContainerLow
                     else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
@@ -2595,7 +2595,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         backdropBlurred = showEditNameDialog || showEditPromptDialog
     ) {
         // Hero Aurora Header Card with Monochromatic Swiffle Logo
-        Surface(
+        SettingsGlassSurface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
@@ -2682,7 +2682,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         Spacer(modifier = Modifier.height(12.dp))
 
         // System Prompt Hierarchy Guarantee Pill
-        Surface(
+        SettingsGlassSurface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth()
@@ -3029,7 +3029,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
+                SettingsGlassTextField(
                     value = tempName,
                     onValueChange = { tempName = it },
                     label = { Text("Assistant Name") },
@@ -3106,7 +3106,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
+                SettingsGlassTextField(
                     value = tempPrompt,
                     onValueChange = { tempPrompt = it },
                     placeholder = { Text("Enter your custom system instructions and document persona preferences...") },
@@ -3368,7 +3368,7 @@ private fun ProfileEditModal(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 // Name Input Field
-                OutlinedTextField(
+                SettingsGlassTextField(
                     value = editedName,
                     onValueChange = { editedName = it },
                     label = { Text("Display Name", fontFamily = GoogleSans) },
@@ -3455,8 +3455,8 @@ fun SubscriptionsSubpage(
     ) {
 
         // ── WINUI 3 FLUENT SEGMENTED BILLING CYCLE TOGGLE ──
-        Surface(
-            shape = RoundedCornerShape(8.dp),
+        SettingsGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
@@ -3561,8 +3561,8 @@ fun SubscriptionsSubpage(
         // TIER 1: SWIFFLE PLUS (GEMINI 3.8 FLASH)
         // ═════════════════════════════════════════════════════════════════════════
         val isPlusActive = activeTierId == "plus"
-        Surface(
-            shape = RoundedCornerShape(8.dp),
+        SettingsGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             color = if (isPlusActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
             border = if (isPlusActive) BorderStroke(1.dp, flowingAuroraCardBrush)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -3725,8 +3725,8 @@ fun SubscriptionsSubpage(
         // TIER 2: SWIFFLE PRO (GEMINI 4 ARGON — DEEP REASONING & MATH)
         // ═════════════════════════════════════════════════════════════════════════
         val isProActive = activeTierId == "pro"
-        Surface(
-            shape = RoundedCornerShape(8.dp),
+        SettingsGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             color = if (isProActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
             border = if (isProActive) BorderStroke(1.dp, flowingAuroraCardBrush)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -3912,8 +3912,8 @@ fun SubscriptionsSubpage(
         // TIER 3: BUSINESS (TEAM WORKSPACES & POOLED QUOTAS)
         // ═════════════════════════════════════════════════════════════════════════
         val isBusinessActive = activeTierId == "business"
-        Surface(
-            shape = RoundedCornerShape(8.dp),
+        SettingsGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             color = if (isBusinessActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
             border = if (isBusinessActive) BorderStroke(1.dp, flowingAuroraCardBrush)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -4084,8 +4084,8 @@ fun SubscriptionsSubpage(
         // TIER 4: FREE PLAN (USER'S ACTIVE TIER — CHATGPT STYLE)
         // ═════════════════════════════════════════════════════════════════════════
         val isFreeActive = activeTierId == "free"
-        Surface(
-            shape = RoundedCornerShape(8.dp),
+        SettingsGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             color = if (isFreeActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
             border = if (isFreeActive) BorderStroke(1.dp, flowingAuroraCardBrush)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
@@ -4249,9 +4249,9 @@ private fun ProPricingTierCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    SettingsGlassSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(
             width = if (isSelected) 1.8.dp else 1.dp,
