@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.viewer
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -80,7 +81,8 @@ fun FluentMarkdownViewer(
     val strokeColor = if (isDark) Color(0x33FFFFFF) else Color(0x1A000000)
     val textPrimary = if (isDark) Color(0xFFFFFFFF) else Color(0xFF1E1E1E)
     val textMuted = if (isDark) Color(0xFF8A8886) else Color(0xFF605E5C)
-    val accentPurple = Color(0xFF744DA9)
+    val readerAccent = ReaderChromeColors.foreground(isDark)
+    val documentDecoration = Color(0xFF744DA9)
     val codeBg = if (isDark) Color(0xFF121212) else Color(0xFFEFEFEF)
 
     LaunchedEffect(uri) {
@@ -120,7 +122,7 @@ fun FluentMarkdownViewer(
                     Text(
                         text = "Markdown Document",
                         fontSize = 11.sp,
-                        color = accentPurple,
+                        color = readerAccent,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -151,7 +153,7 @@ fun FluentMarkdownViewer(
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = accentPurple, strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = readerAccent, strokeWidth = 3.dp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(text = "Parsing Markdown…", fontSize = 13.sp, color = textMuted)
                 }
@@ -210,7 +212,7 @@ fun FluentMarkdownViewer(
                                     }
                                     is MarkdownBlock.BulletItem -> {
                                         Row(modifier = Modifier.padding(vertical = 3.dp)) {
-                                            Text(text = "•", color = accentPurple, fontWeight = FontWeight.Bold)
+                                            Text(text = "•", color = documentDecoration, fontWeight = FontWeight.Bold)
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(text = block.text, fontSize = 14.sp, color = textPrimary)
                                         }
@@ -244,7 +246,7 @@ fun FluentMarkdownViewer(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(accentPurple.copy(alpha = 0.12f))
+                                                    .background(documentDecoration.copy(alpha = 0.12f))
                                                     .border(0.5.dp, strokeColor)
                                             ) {
                                                 block.headers.forEach { h ->

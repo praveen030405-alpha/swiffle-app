@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.components
 
+import com.swiffle.app.theme.Maroon700
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -35,7 +36,7 @@ fun WinUiToggleSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFF0078D4),
+    activeColor: Color = Maroon700,
     isDark: Boolean = ThemeManager.isDarkThemeActive()
 ) {
     val thumbOffset by animateDpAsState(

@@ -661,17 +661,15 @@ fun ObsidianToolsCarouselSection(
     val excelMintTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
     val wordBlueTint = if (tokens.isDark) Color(0xFF6B9EFF) else Color(0xFF185ABD)
     val pptCoralTint = if (tokens.isDark) Color(0xFFF28B66) else Color(0xFFD83B01)
-    val lockCyanTint = if (tokens.isDark) Color(0xFF67B7DC) else Color(0xFF0078D4)
-    val ocrVioletTint = if (tokens.isDark) Color(0xFFB89BFF) else Color(0xFF6B46C1)
 
-    val toolCards = remember(tokens.isDark) {
+    val toolCards = remember(tokens) {
         listOf(
             HomeToolCarouselItem(
                 id = "pdf_md",
                 title = "PDF to Markdown",
                 subtitle = "Unlimited pages → clean .md",
                 icon = Icons.Rounded.Code,
-                accentTint = ocrVioletTint
+                accentTint = tokens.accentRose
             ),
             HomeToolCarouselItem(
                 id = "img_pdf",
@@ -748,21 +746,21 @@ fun ObsidianToolsCarouselSection(
                 title = "Lock PDF",
                 subtitle = "Protect files with a password",
                 icon = FluentIcons.Lock,
-                accentTint = lockCyanTint
+                accentTint = tokens.accentRose
             ),
             HomeToolCarouselItem(
                 id = "unlock_pdf",
                 title = "Unlock PDF",
                 subtitle = "Remove PDF password lock",
                 icon = FluentIcons.Unlock,
-                accentTint = lockCyanTint
+                accentTint = tokens.accentRose
             ),
             HomeToolCarouselItem(
                 id = "smart_ocr",
                 title = "Smart OCR",
                 subtitle = "AI text extraction from scans",
                 icon = FluentIcons.Sparkle,
-                accentTint = ocrVioletTint
+                accentTint = tokens.accentRose
             )
         )
     }

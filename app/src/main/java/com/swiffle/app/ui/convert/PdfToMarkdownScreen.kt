@@ -652,11 +652,9 @@ private fun PdfSourceCard(
     tokens: HomeThemeTokens,
     onPickPdf: () -> Unit
 ) {
-    val accentViolet = if (tokens.isDark) Color(0xFFB89BFF) else Color(0xFF6B46C1)
-
     ObsidianGlassPanel(
         tokens = tokens,
-        accentTint = if (doc != null) tokens.accentRose else accentViolet
+        accentTint = tokens.accentRose
     ) {
         if (isInspecting) {
             Row(
@@ -1782,8 +1780,8 @@ private fun PipelineToggleRow(
 private fun EngineCapabilitiesGrid(tokens: HomeThemeTokens) {
     val items = listOf(
         Triple("500–1,000+ Pages", "Disk-backed streaming prevents crashes & OOM", tokens.accentRose),
-        Triple("Layout Intelligence", "2-column reordering, GFM tables & headings", if (tokens.isDark) Color(0xFF6B9EFF) else Color(0xFF185ABD)),
-        Triple("Smart OCR Fallback", "Scanned image pages auto-OCR via ML Kit", if (tokens.isDark) Color(0xFFB89BFF) else Color(0xFF6B46C1)),
+        Triple("Layout Intelligence", "2-column reordering, GFM tables & headings", tokens.accentRose),
+        Triple("Smart OCR Fallback", "Scanned image pages auto-OCR via ML Kit", tokens.accentRose),
         Triple("Obsidian & RAG Ready", "YAML frontmatter, TOC links & page anchors", if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41))
     )
 

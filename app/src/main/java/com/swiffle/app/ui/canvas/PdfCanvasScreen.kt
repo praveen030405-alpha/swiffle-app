@@ -220,9 +220,9 @@ fun getSelectionHandleBitmap(context: android.content.Context, isLeft: Boolean):
 
     
 
-    // Explicitly tint to our selection blue
+    // Keep the native handle aligned with the reader selection accent.
 
-    androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, android.graphics.Color.parseColor("#0066FF"))
+    androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, ReaderChromeColors.Accent.toArgb())
 
 
 
@@ -1636,13 +1636,12 @@ fun PdfCanvasScreen(
 
     val canvasBg = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
 
-    val accentRed = Color(0xFFDE3163)
+    val accentRed = ReaderChromeColors.Accent
 
     val glassBg = Color.White.copy(alpha = 0.25f)
 
     val headerBtnBg = if (isDark) Color(0xFF141414) else Color.White
 
-    val geminiGradient = Brush.linearGradient(listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570), Color(0xFFF4B400)))
 
 
 
@@ -4752,7 +4751,7 @@ fun PdfCanvasScreen(
 
                                         drawRoundRect(
 
-                                            color = Color(0xFF0066FF).copy(alpha = 0.35f),
+                                            color = ReaderChromeColors.Accent.copy(alpha = 0.26f),
 
                                             topLeft = highlightRect.topLeft,
 
@@ -4859,7 +4858,7 @@ fun PdfCanvasScreen(
 
                                 val handleRadius = (12f * density.density) / scale.coerceAtLeast(0.5f)
                                 val stemThickness = (2f * density.density) / scale.coerceAtLeast(0.5f)
-                                val handleColor = SelectionTheme.HandlePurple
+                                val handleColor = SelectionTheme.HandleAccent
 
                                 // Stems (vertical insertion bar)
                                 drawLine(
@@ -4976,7 +4975,7 @@ fun PdfCanvasScreen(
                                         // 3. Draw Transform Gizmo if selected
                                         if (selectedEditableObject?.id == obj.id) {
                                             drawRect(
-                                                color = Color(0xFF0078D4),
+                                                color = ReaderChromeColors.Accent,
                                                 topLeft = Offset(ox - 1.5f, oy - 1.5f),
                                                 size = Size(ow + 3f, oh + 3f),
                                                 style = Stroke(
@@ -4994,7 +4993,7 @@ fun PdfCanvasScreen(
                                             )
                                             for (c in corners) {
                                                 drawCircle(Color.White, radius = handleRadius, center = c)
-                                                drawCircle(Color(0xFF0078D4), radius = handleRadius, center = c, style = Stroke(width = 2f / scale.coerceAtLeast(0.5f)))
+                                                drawCircle(ReaderChromeColors.Accent, radius = handleRadius, center = c, style = Stroke(width = 2f / scale.coerceAtLeast(0.5f)))
                                             }
                                         }
                                     }
@@ -5300,7 +5299,7 @@ fun PdfCanvasScreen(
 
                                         drawRoundRect(
 
-                                            color = Color(0xFF0066FF).copy(alpha = 0.35f),
+                                            color = ReaderChromeColors.Accent.copy(alpha = 0.26f),
 
                                             topLeft = highlightRect.topLeft,
 
@@ -5407,7 +5406,7 @@ fun PdfCanvasScreen(
 
                                 val handleRadius = (12f * density.density) / scale.coerceAtLeast(0.5f)
                                 val stemThickness = (2f * density.density) / scale.coerceAtLeast(0.5f)
-                                val handleColor = SelectionTheme.HandlePurple
+                                val handleColor = SelectionTheme.HandleAccent
 
                                 // Stems (vertical insertion bar)
                                 drawLine(
@@ -5524,7 +5523,7 @@ fun PdfCanvasScreen(
                                         // 3. Draw Transform Gizmo if selected
                                         if (selectedEditableObject?.id == obj.id) {
                                             drawRect(
-                                                color = Color(0xFF0078D4),
+                                                color = ReaderChromeColors.Accent,
                                                 topLeft = Offset(ox - 1.5f, oy - 1.5f),
                                                 size = Size(ow + 3f, oh + 3f),
                                                 style = Stroke(
@@ -5542,7 +5541,7 @@ fun PdfCanvasScreen(
                                             )
                                             for (c in corners) {
                                                 drawCircle(Color.White, radius = handleRadius, center = c)
-                                                drawCircle(Color(0xFF0078D4), radius = handleRadius, center = c, style = Stroke(width = 2f / scale.coerceAtLeast(0.5f)))
+                                                drawCircle(ReaderChromeColors.Accent, radius = handleRadius, center = c, style = Stroke(width = 2f / scale.coerceAtLeast(0.5f)))
                                             }
                                         }
                                     }
@@ -5631,7 +5630,7 @@ fun PdfCanvasScreen(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = "Password Protected",
-                                tint = Color(0xFF0078D4),
+                                tint = ReaderChromeColors.foreground(isDark),
                                 modifier = Modifier.size(28.dp)
                             )
                         },
@@ -5702,7 +5701,7 @@ fun PdfCanvasScreen(
                                 },
                                 shape = RoundedCornerShape(4.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF0078D4),
+                                    containerColor = ReaderChromeColors.Fill,
                                     contentColor = Color.White
                                 ),
                                 enabled = localPasswordInput.isNotEmpty()
@@ -6638,11 +6637,11 @@ fun RadialToolKit(center: Offset, onToolSelected: (String) -> Unit, onDismiss: (
 
         RadialTool("Underline", Icons.Filled.FormatUnderlined, accentRed),
 
-        RadialTool("Draw", Icons.Filled.Draw, Color(0xFF2979FF)),
+        RadialTool("Draw", Icons.Filled.Draw, ReaderChromeColors.LightAccent),
 
-        RadialTool("Text Note", Icons.Filled.NoteAdd, Color(0xFF00C853)),
+        RadialTool("Text Note", Icons.Filled.NoteAdd, Color(0xFFFFC4D3)),
 
-        RadialTool("Sign", Icons.Filled.Gesture, Color(0xFF9C27B0)),
+        RadialTool("Sign", Icons.Filled.Gesture, Color(0xFFFF7FA7)),
 
         RadialTool("Eraser", Icons.Filled.CleaningServices, Color(0xFF78909C)),
 

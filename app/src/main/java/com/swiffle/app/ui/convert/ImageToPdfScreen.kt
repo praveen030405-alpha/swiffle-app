@@ -98,6 +98,8 @@ import java.io.File
 import kotlin.math.roundToInt
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
+import com.swiffle.app.theme.LocalSwiffleColors
+import com.swiffle.app.theme.Maroon700
 
 // ── Windows 11 Fluent Motion & Physics Constants ──────────────────────────────
 private const val FluentFasterDuration = 83
@@ -107,13 +109,10 @@ private val FluentDecelerate = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
 private val FluentAccelerate = CubicBezierEasing(1.0f, 0.0f, 1.0f, 1.0f)
 
 // ── Windows 11 Fluent Colors & Brand Tints ────────────────────────────────────
-private val FluentCobaltBlue   = Color(0xFF0078D4) // Primary PDF & System Accent
-private val FluentWordBlue     = Color(0xFF185ABD) // Microsoft Word
 private val FluentPptOrange    = Color(0xFFD83B01) // Microsoft PowerPoint
 private val FluentExcelGreen   = Color(0xFF107C41) // Microsoft Excel / ID Card
 private val FluentPdfRed       = Color(0xFFD13438) // PDF File / Red Accent
 private val FluentCompressAmber= Color(0xFFCA5010) // Compression
-private val FluentSecurityCyan = Color(0xFF008272) // Security & Lock
 
 // ── Active Navigation Screen inside Convert & Scan Hub ────────────────────────
 private enum class HubScreen {
@@ -754,8 +753,6 @@ private fun FluentToolsHubContent(
     val excelMintTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
     val wordBlueTint  = if (tokens.isDark) Color(0xFF6B9EFF) else Color(0xFF185ABD)
     val pptCoralTint  = if (tokens.isDark) Color(0xFFF28B66) else Color(0xFFD83B01)
-    val lockCyanTint  = if (tokens.isDark) Color(0xFF67B7DC) else Color(0xFF0078D4)
-    val ocrVioletTint = if (tokens.isDark) Color(0xFFB89BFF) else Color(0xFF6B46C1)
 
     val backPillFill = remember(tokens.isDark) {
         if (tokens.isDark) {
@@ -864,7 +861,7 @@ private fun FluentToolsHubContent(
                     // ── Featured Hero Spotlight: Unlimited-Page PDF to Markdown ─
                     ObsidianFeaturedMarkdownCard(
                         tokens = tokens,
-                        accentTint = ocrVioletTint,
+                        accentTint = tokens.accentRose,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onNavigateToPdfToMarkdown()
@@ -895,7 +892,7 @@ private fun FluentToolsHubContent(
 
                     val convertTools = remember(tokens.isDark) {
                         listOf(
-                            ToolItem("pdf_md", "PDF to MD", Icons.Rounded.Code, ocrVioletTint, "∞ Pages"),
+                            ToolItem("pdf_md", "PDF to MD", Icons.Rounded.Code, tokens.accentRose, "∞ Pages"),
                             ToolItem("img_pdf", "Image to PDF", FluentIcons.DocumentPdf, pdfRoseTint, "PDF"),
                             ToolItem("pdf_excel", "PDF to Excel", FluentIcons.DocumentExcel, excelMintTint, "Excel"),
                             ToolItem("pdf_jpg", "PDF to JPG", FluentIcons.DocumentJpg, pdfRoseTint, "JPG"),
@@ -906,9 +903,9 @@ private fun FluentToolsHubContent(
                             ToolItem("pdf_ppt", "PDF to PPT", FluentIcons.DocumentPpt, pptCoralTint, "PPT"),
                             ToolItem("ppt_pdf", "PPT to PDF", FluentIcons.DocumentPpt, pptCoralTint, "PPT"),
                             ToolItem("excel_pdf", "Excel to PDF", FluentIcons.DocumentExcel, excelMintTint, "Excel"),
-                            ToolItem("lock_pdf", "Lock PDF", FluentIcons.Lock, lockCyanTint, "Protect"),
-                            ToolItem("unlock_pdf", "Unlock PDF", FluentIcons.Unlock, lockCyanTint, "Security"),
-                            ToolItem("smart_ocr", "Smart OCR", FluentIcons.Sparkle, ocrVioletTint, "OCR")
+                            ToolItem("lock_pdf", "Lock PDF", FluentIcons.Lock, tokens.accentRose, "Protect"),
+                            ToolItem("unlock_pdf", "Unlock PDF", FluentIcons.Unlock, tokens.accentRose, "Security"),
+                            ToolItem("smart_ocr", "Smart OCR", FluentIcons.Sparkle, tokens.accentRose, "OCR")
                         )
                     }
 
@@ -1401,6 +1398,7 @@ private fun FluentImageToPdfStudioLanding(
     textTertiary: Color,
     isDark: Boolean
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val context = LocalContext.current
     val haptic  = LocalHapticFeedback.current
 
@@ -1455,8 +1453,8 @@ private fun FluentImageToPdfStudioLanding(
                         Surface(
                             onClick = onNavigateToReview,
                             shape = RoundedCornerShape(16.dp),
-                            color = FluentCobaltBlue.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, FluentCobaltBlue.copy(alpha = 0.35f)),
+                            color = brandAccent.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.35f)),
                             modifier = Modifier.padding(end = 12.dp)
                         ) {
                             Row(
@@ -1464,10 +1462,10 @@ private fun FluentImageToPdfStudioLanding(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(FluentCobaltBlue))
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(brandAccent))
                                 Text(
                                     "Review (${images.size})",
-                                    color = FluentCobaltBlue,
+                                    color = brandAccent,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     fontFamily = GoogleSans
@@ -1733,6 +1731,7 @@ private fun FluentReviewAndConvertSubScreen(
     isDark: Boolean,
     supportsBlur: Boolean
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val context = LocalContext.current
     val haptic  = LocalHapticFeedback.current
 
@@ -1975,11 +1974,11 @@ private fun FluentReviewAndConvertSubScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = FluentCobaltBlue.copy(alpha = 0.12f),
+                            color = brandAccent.copy(alpha = 0.12f),
                             modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(FluentIcons.DocumentPdf, null, tint = FluentCobaltBlue, modifier = Modifier.size(18.dp))
+                                Icon(FluentIcons.DocumentPdf, null, tint = brandAccent, modifier = Modifier.size(18.dp))
                             }
                         }
                         Text(
@@ -1999,7 +1998,7 @@ private fun FluentReviewAndConvertSubScreen(
                             }
                         },
                         shape = RoundedCornerShape(24.dp),
-                        color = FluentCobaltBlue,
+                        color = Maroon700,
                         shadowElevation = 4.dp,
                         modifier = Modifier.height(44.dp)
                     ) {
@@ -2036,7 +2035,7 @@ private fun FluentReviewAndConvertSubScreen(
                     Surface(
                         onClick = onBack,
                         shape = RoundedCornerShape(20.dp),
-                        color = FluentCobaltBlue
+                        color = Maroon700
                     ) {
                         Text("Return to Studio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
@@ -2078,6 +2077,7 @@ private fun FluidReorderableGrid(
     haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
     modifier: Modifier = Modifier
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val density = LocalDensity.current
 
     // 2-column A4 layout
@@ -2207,7 +2207,7 @@ private fun FluidReorderableGrid(
                             .background(cardFill)
                             .border(
                                 width = if (isDragged) 2.dp else 1.dp,
-                                color = if (isDragged) FluentCobaltBlue else stroke,
+                                color = if (isDragged) brandAccent else stroke,
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .pointerInput(item.id, liveIndex) {
@@ -2477,6 +2477,7 @@ private fun PreFlightConfigSheetContent(
     textTertiary: Color,
     isDark: Boolean = com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val defaultName = remember {
         java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()).let { "Swiffle_Doc_$it" }
     }
@@ -2558,15 +2559,15 @@ private fun PreFlightConfigSheetContent(
                             Surface(
                                 onClick = { isLossless = true },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isLossless) FluentCobaltBlue.copy(alpha = 0.12f) else cardNestedFill,
-                                border = BorderStroke(1.dp, if (isLossless) FluentCobaltBlue else specularStroke),
+                                color = if (isLossless) brandAccent.copy(alpha = 0.12f) else cardNestedFill,
+                                border = BorderStroke(1.dp, if (isLossless) brandAccent else specularStroke),
                                 modifier = Modifier.weight(1f).height(64.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Text("Ultra Clarity", color = if (isLossless) FluentCobaltBlue else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
+                                    Text("Ultra Clarity", color = if (isLossless) brandAccent else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
                                     Text("1:1 native sensor resolution", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
                                 }
                             }
@@ -2574,15 +2575,15 @@ private fun PreFlightConfigSheetContent(
                             Surface(
                                 onClick = { isLossless = false },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (!isLossless) FluentCobaltBlue.copy(alpha = 0.12f) else cardNestedFill,
-                                border = BorderStroke(1.dp, if (!isLossless) FluentCobaltBlue else specularStroke),
+                                color = if (!isLossless) brandAccent.copy(alpha = 0.12f) else cardNestedFill,
+                                border = BorderStroke(1.dp, if (!isLossless) brandAccent else specularStroke),
                                 modifier = Modifier.weight(1f).height(64.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Text("Compact A4", color = if (!isLossless) FluentCobaltBlue else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
+                                    Text("Compact A4", color = if (!isLossless) brandAccent else textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = GoogleSans)
                                     Text("Standard print DPI for sharing", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
                                 }
                             }
@@ -2603,7 +2604,7 @@ private fun PreFlightConfigSheetContent(
                             Icon(
                                 Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = if (isAiOcr) Color(0xFF7C3AED) else textTertiary,
+                                tint = if (isAiOcr) brandAccent else textTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Column {
@@ -2625,7 +2626,7 @@ private fun PreFlightConfigSheetContent(
                         WinUiToggleSwitch(
                             checked = isAiOcr,
                             onCheckedChange = { isAiOcr = it },
-                            activeColor = Color(0xFF7C3AED),
+                            activeColor = brandAccent,
                             isDark = isDark
                         )
                     }
@@ -2641,7 +2642,7 @@ private fun PreFlightConfigSheetContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(FluentIcons.Lock, null, tint = if (hasPassword) FluentSecurityCyan else textTertiary, modifier = Modifier.size(18.dp))
+                                Icon(FluentIcons.Lock, null, tint = if (hasPassword) brandAccent else textTertiary, modifier = Modifier.size(18.dp))
                                 Column {
                                     Text("Password Protection", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFamily = GoogleSans)
                                     Text("Standard 128-bit PDF AES encryption", color = textTertiary, fontSize = 10.5.sp, fontFamily = GoogleSans)
@@ -2650,7 +2651,7 @@ private fun PreFlightConfigSheetContent(
                             WinUiToggleSwitch(
                                 checked = hasPassword,
                                 onCheckedChange = { hasPassword = it },
-                                activeColor = FluentSecurityCyan,
+                                activeColor = brandAccent,
                                 isDark = isDark
                             )
                         }
@@ -2694,7 +2695,7 @@ private fun PreFlightConfigSheetContent(
                             onConfirm(fileName, isLossless, isAiOcr, finalPassword)
                         },
                         shape = RoundedCornerShape(8.dp),
-                        color = FluentCobaltBlue,
+                        color = brandAccent,
                         shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
@@ -2716,6 +2717,7 @@ private fun ConversionBackdropLoader(
     textPrimary: Color,
     textSecondary: Color
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
@@ -2737,7 +2739,7 @@ private fun ConversionBackdropLoader(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     CircularProgressIndicator(
-                        color = FluentCobaltBlue,
+                        color = brandAccent,
                         strokeWidth = 3.dp,
                         modifier = Modifier.size(44.dp)
                     )
@@ -2778,6 +2780,7 @@ private fun ConversionSuccessDialog(
     textPrimary: Color,
     textSecondary: Color
 ) {
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     Dialog(
         onDismissRequest = onDone,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2813,7 +2816,7 @@ private fun ConversionSuccessDialog(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("PDF Created Successfully!", color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp, fontFamily = GoogleSans)
                         Spacer(Modifier.height(4.dp))
-                        Text(file.name, color = FluentCobaltBlue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = GoogleSans)
+                        Text(file.name, color = brandAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = GoogleSans)
                         Spacer(Modifier.height(2.dp))
                         Text("$pageCount Page(s) • $formattedSize", color = textSecondary, fontSize = 12.sp, fontFamily = GoogleSans)
                     }
@@ -2837,7 +2840,7 @@ private fun ConversionSuccessDialog(
                         Surface(
                             onClick = onOpenInViewer,
                             shape = RoundedCornerShape(8.dp),
-                            color = FluentCobaltBlue,
+                            color = Maroon700,
                             shadowElevation = 4.dp,
                             modifier = Modifier.weight(1.3f).height(44.dp)
                         ) {
@@ -3037,7 +3040,7 @@ fun FluentCameraScannerSheet(
     val specularBorder  = Color.Black.copy(alpha = 0.10f)
     val textDark        = Color(0xFF202020)
     val textMuted       = Color(0xFF6E6E6E)
-    val cobaltBlue      = FluentCobaltBlue
+    val brandAccent     = LocalSwiffleColors.current.primaryAccent
 
     var scannerMode by remember { mutableStateOf(initialMode) }
     var idCardDoubleSided by remember { mutableStateOf(true) }
@@ -3268,11 +3271,11 @@ fun FluentCameraScannerSheet(
                                     .clip(CircleShape)
                                     .background(
                                         when {
-                                            isCapturingNow -> cobaltBlue
+                                            isCapturingNow -> brandAccent
                                             isDocStable -> Color(0xFF107C41)
                                             detectedQuad.isDetected -> Color(0xFF107C41)
                                             isAutoCapture -> Color(0xFFFF8C00)
-                                            else -> cobaltBlue
+                                            else -> brandAccent
                                         }
                                     )
                             )
@@ -3304,8 +3307,8 @@ fun FluentCameraScannerSheet(
                     Surface(
                         onClick = { launchGmsAiScanner() },
                         shape = RoundedCornerShape(8.dp),
-                        color = cobaltBlue.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, cobaltBlue.copy(alpha = 0.45f)),
+                        color = brandAccent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.45f)),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Row(
@@ -3316,12 +3319,12 @@ fun FluentCameraScannerSheet(
                             Icon(
                                 Icons.Default.AutoAwesome,
                                 contentDescription = "AI Scanner",
-                                tint = cobaltBlue,
+                                tint = brandAccent,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = "AI SCAN",
-                                color = cobaltBlue,
+                                color = brandAccent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = GoogleSans
@@ -3336,8 +3339,8 @@ fun FluentCameraScannerSheet(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isAutoCapture) cobaltBlue else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
-                        border = BorderStroke(1.dp, if (isAutoCapture) cobaltBlue else specularStroke),
+                        color = if (isAutoCapture) Maroon700 else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
+                        border = BorderStroke(1.dp, if (isAutoCapture) brandAccent else specularStroke),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Box(
@@ -3361,8 +3364,8 @@ fun FluentCameraScannerSheet(
                             cameraControl?.enableTorch(isTorchOn)
                         },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isTorchOn) cobaltBlue else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
-                        border = BorderStroke(1.dp, if (isTorchOn) cobaltBlue else specularStroke),
+                        color = if (isTorchOn) Maroon700 else (if (isDark) Color(0xFF222222) else Color(0xFFEEEEEE)),
+                        border = BorderStroke(1.dp, if (isTorchOn) brandAccent else specularStroke),
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -3469,7 +3472,7 @@ fun FluentCameraScannerSheet(
                     close()
                 }
 
-                val activeColor = if (isDocStable) Color(0xFF107C41) else cobaltBlue
+                val activeColor = if (isDocStable) Color(0xFF107C41) else brandAccent
 
                 if (detectedQuad.isDetected) {
                     drawPath(docPath, color = activeColor.copy(alpha = if (isDocStable) 0.22f else 0.12f))
@@ -3560,7 +3563,7 @@ fun FluentCameraScannerSheet(
                     onClick = { triggerPhotoCapture() },
                     shape = CircleShape,
                     color = Color.Transparent,
-                    border = BorderStroke(3.5.dp, cobaltBlue),
+                    border = BorderStroke(3.5.dp, brandAccent),
                     modifier = Modifier.size(70.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -3568,7 +3571,7 @@ fun FluentCameraScannerSheet(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(CircleShape)
-                                .background(if (isCapturingNow) cobaltBlue.copy(alpha = 0.5f) else cobaltBlue)
+                                .background(if (isCapturingNow) brandAccent.copy(alpha = 0.5f) else brandAccent)
                         )
                     }
                 }
@@ -3585,7 +3588,7 @@ fun FluentCameraScannerSheet(
                     },
                     shape = RoundedCornerShape(10.dp),
                     color = if (capturedCount > 0) (if (isDark) Color(0xFF222222) else Color(0xFFF2F2F2)) else Color.Transparent,
-                    border = BorderStroke(1.5.dp, if (capturedCount > 0) cobaltBlue else specularStroke),
+                    border = BorderStroke(1.5.dp, if (capturedCount > 0) brandAccent else specularStroke),
                     modifier = Modifier.size(54.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -3599,7 +3602,7 @@ fun FluentCameraScannerSheet(
                             // High-contrast page count badge
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = cobaltBlue,
+                                color = brandAccent,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(3.dp)

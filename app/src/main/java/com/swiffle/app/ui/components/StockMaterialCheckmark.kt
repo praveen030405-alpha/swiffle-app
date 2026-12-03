@@ -1,5 +1,9 @@
 package com.swiffle.app.ui.components
 
+import com.swiffle.app.theme.Maroon200
+import com.swiffle.app.theme.Maroon300
+import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.Maroon700
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -60,16 +64,16 @@ fun StockMaterialCheckmark(
     val checkDrawProgress = remember { Animatable(0f) }
 
     // Official Google 4-Color Palette for the burst sparks
-    val googleBlue = Color(0xFF4285F4)
-    val googleRed = Color(0xFFEA4335)
-    val googleYellow = Color(0xFFFBBC05)
-    val googleGreen = Color(0xFF34A853)
+    val brandCerise = Maroon600
+    val brandWine = Maroon700
+    val brandBlush = Maroon200
+    val brandRose = Maroon300
     val burstColors = remember {
         listOf(
-            googleBlue, googleYellow, googleGreen, googleRed,
-            googleBlue, googleGreen, googleYellow, googleRed,
-            googleGreen, googleBlue, googleRed, googleYellow,
-            googleBlue, googleYellow, googleGreen, googleRed
+            brandCerise, brandBlush, brandRose, brandWine,
+            brandCerise, brandRose, brandBlush, brandWine,
+            brandRose, brandCerise, brandWine, brandBlush,
+            brandCerise, brandBlush, brandRose, brandWine
         )
     }
 
@@ -180,7 +184,7 @@ fun StockMaterialCheckmark(
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val baseRadius = (size.toPx() * 0.42f) * shockwaveRadius.value
                 drawCircle(
-                    color = googleGreen.copy(alpha = 0.4f * shockwaveAlpha.value),
+                    color = brandRose.copy(alpha = 0.4f * shockwaveAlpha.value),
                     radius = baseRadius,
                     center = center,
                     style = Stroke(width = 3.5.dp.toPx())

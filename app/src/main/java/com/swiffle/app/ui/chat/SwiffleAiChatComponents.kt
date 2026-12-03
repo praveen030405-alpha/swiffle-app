@@ -609,9 +609,9 @@ internal fun ObsidianChatHeroView(
     onPromptClick: (String) -> Unit
 ) {
     val roseTint = tokens.accentRose
-    val emeraldTint = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
-    val violetTint = if (tokens.isDark) Color(0xFFB89BFF) else Color(0xFF6B46C1)
-    val skyTint = if (tokens.isDark) Color(0xFF67B7DC) else Color(0xFF0078D4)
+    val roseLightTint = if (tokens.isDark) Color(0xFFFFAEC7) else Color(0xFF981B3F)
+    val ceriseTint = if (tokens.isDark) Color(0xFFFF82A6) else Color(0xFFB62450)
+    val roseWarmTint = if (tokens.isDark) Color(0xFFFF9AAB) else Color(0xFFA92440)
 
     val suggestions = remember(tokens.isDark) {
         listOf(
@@ -625,19 +625,19 @@ internal fun ObsidianChatHeroView(
                 id = "tables",
                 title = "Extract and format document tables into clean data",
                 icon = Icons.Rounded.TableChart,
-                accentTint = emeraldTint
+                accentTint = roseLightTint
             ),
             ChatPromptSuggestion(
                 id = "deep_dive",
                 title = "Deep dive into technical concepts or complex clauses",
                 icon = Icons.Rounded.Search,
-                accentTint = skyTint
+                accentTint = ceriseTint
             ),
             ChatPromptSuggestion(
                 id = "notes",
                 title = "Draft structured study notes and key action items",
                 icon = Icons.Rounded.EditNote,
-                accentTint = violetTint
+                accentTint = roseWarmTint
             )
         )
     }
@@ -1941,7 +1941,7 @@ internal fun ObsidianUsageLimitsSheet(
                     label = "Requests / Min (RPM)",
                     value = "${numberFmt.format(snapshot.currentRpm)} / ${numberFmt.format(snapshot.rpmLimit)}",
                     progress = rpmProgress,
-                    barColor = Color(0xFF4285F4),
+                    barColor = tokens.accentRose,
                     tokens = tokens
                 )
                 SheetRateRow(
@@ -1955,7 +1955,7 @@ internal fun ObsidianUsageLimitsSheet(
                     label = "Requests / Day (RPD)",
                     value = "${numberFmt.format(snapshot.currentRpd)} / ${numberFmt.format(snapshot.rpdLimit)}",
                     progress = rpdProgress,
-                    barColor = Color(0xFF9B72CB),
+                    barColor = if (tokens.isDark) Color(0xFFFF82A6) else Color(0xFFA21E47),
                     tokens = tokens
                 )
             }

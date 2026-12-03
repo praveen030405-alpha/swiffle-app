@@ -58,7 +58,7 @@ fun PdfDetailsBottomSheet(
 
     val sheetBorderColor = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val menuText = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
-    val primaryAccent = Color(0xFF0078D4)
+    val primaryAccent = ReaderChromeColors.foreground(isDark)
     val density = LocalDensity.current
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

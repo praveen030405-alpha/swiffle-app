@@ -232,7 +232,7 @@ fun PdfBottomDock(
                             .graphicsLayer { scaleX = editScale; scaleY = editScale }
                             .clip(RoundedCornerShape(4.dp))
                             .background(
-                                if (isEditMode) Color(0xFF0078D4)
+                                if (isEditMode) ReaderChromeColors.Fill
                                 else if (editPressed) hoverPressBg
                                 else Color.Transparent
                             )

@@ -14,11 +14,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
  * Universal color tokens for Material 3 selection and TTS read-aloud highlighting.
  */
 object SelectionTheme {
-    val SelectionLight: Color = Color(0xFFDDD1FF)
-    val SelectionDark: Color = Color(0xFFDDD1FF).copy(alpha = 0.35f)
-    val TtsSentence: Color = Color(0xFFEDE7FF)
-    val TtsWord: Color = Color(0xFFD3C2FF)
-    val HandlePurple: Color = Color(0xFF7B61FF)
+    val SelectionLight: Color = Color(0xFFFFC1D1)
+    val SelectionDark: Color = Color(0xFFFFC1D1).copy(alpha = 0.35f)
+    val TtsSentence: Color = Color(0xFFFFDFE8)
+    val TtsWord: Color = Color(0xFFFFB2C6)
+    val HandleAccent: Color = ReaderChromeColors.Accent
 }
 
 /**

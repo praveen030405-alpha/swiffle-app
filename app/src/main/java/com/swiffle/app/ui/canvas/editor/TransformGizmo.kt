@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.canvas.editor
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -23,7 +24,7 @@ import kotlin.math.sin
 /**
  * Windows 11 Fluent Interactive Transform Gizmo:
  * Renders an 8-handle transform box with rotation stem, drag hit-boxes,
- * and high-contrast Cobalt borders (#0078D4) with ambient drop shadows.
+ * and high-contrast cerise borders with ambient drop shadows.
  * 
  * Non-blocking: Allows multi-touch pinch-to-zoom and external pans to pass through cleanly!
  */
@@ -205,9 +206,9 @@ fun TransformGizmo(
                 style = Stroke(width = 3.5f)
             )
 
-            // 2. Windows 11 Fluent Cobalt primary border
+            // 2. Cerise primary border
             drawRect(
-                color = Color(0xFF0078D4),
+                color = ReaderChromeColors.Accent,
                 topLeft = screenRect.topLeft,
                 size = screenRect.size,
                 style = Stroke(
@@ -221,13 +222,13 @@ fun TransformGizmo(
             val stemEnd = Offset(screenRect.center.x, screenRect.top - rotationStemLength)
 
             drawLine(
-                color = Color(0xFF0078D4),
+                color = ReaderChromeColors.Accent,
                 start = stemStart,
                 end = stemEnd,
                 strokeWidth = 2.0f
             )
 
-            drawHandleCircle(stemEnd, handleRadius * 0.9f, Color(0xFF0078D4), isRotation = true)
+            drawHandleCircle(stemEnd, handleRadius * 0.9f, ReaderChromeColors.Accent, isRotation = true)
 
             // 4. Corner Handles (Squares)
             val handles = listOf(
@@ -248,7 +249,7 @@ fun TransformGizmo(
                 Offset(screenRect.right, screenRect.center.y)
             )
             for (m in edgeMiddles) {
-                drawHandleCircle(m, handleRadius * 0.75f, Color(0xFF0078D4), isRotation = false)
+                drawHandleCircle(m, handleRadius * 0.75f, ReaderChromeColors.Accent, isRotation = false)
             }
         }
     }
@@ -267,7 +268,7 @@ private fun DrawScope.drawHandleSquare(center: Offset, radius: Float) {
         size = Size(radius * 2f, radius * 2f)
     )
     drawRect(
-        color = Color(0xFF0078D4),
+        color = ReaderChromeColors.Accent,
         topLeft = Offset(center.x - radius, center.y - radius),
         size = Size(radius * 2f, radius * 2f),
         style = Stroke(width = 2.5f)

@@ -12,17 +12,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
+import com.swiffle.app.theme.Maroon50
+import com.swiffle.app.theme.Maroon100
+import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.Maroon900
 
 /**
  * The Swiffle model picker's liquid-glass material. Apply to the popup, not its backdrop.
- * Larger surfaces use a neutral underlay to keep the text legible over unpredictable PDFs.
+ * Larger surfaces use a deep wine or white underlay to keep the text legible over unpredictable PDFs.
  */
 internal fun Modifier.swiffleLiquidGlass(
     shape: Shape,
     isDark: Boolean,
-    accentRose: Color = Color(0xFFDE3163),
-    readableBackdrop: Boolean = false,
-    coolNavy: Boolean = false
+    accentRose: Color = Maroon600,
+    readableBackdrop: Boolean = false
 ): Modifier {
     val glassFill = if (isDark) {
         Brush.verticalGradient(
@@ -34,18 +37,18 @@ internal fun Modifier.swiffleLiquidGlass(
     } else {
         Brush.verticalGradient(
             0f to Color.White.copy(alpha = 0.84f),
-            0.40f to Color(if (coolNavy) 0xFFF4F8FE else 0xFFFDF8FA).copy(alpha = 0.72f),
-            1f to Color(if (coolNavy) 0xFFE6EFFC else 0xFFF3E9ED).copy(alpha = 0.78f)
+            0.40f to Maroon50.copy(alpha = 0.72f),
+            1f to Maroon100.copy(alpha = 0.78f)
         )
     }
-    val depthVeil = if (isDark) Color(if (coolNavy) 0xFF070F1D else 0xFF0A070C).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.14f)
+    val depthVeil = if (isDark) Maroon900.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.14f)
     val rim = Brush.linearGradient(listOf(
         Color.White.copy(alpha = if (isDark) 0.44f else 0.92f),
         accentRose.copy(alpha = if (isDark) 0.32f else 0.20f),
         if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
         Color.White.copy(alpha = if (isDark) 0.30f else 0.72f)
     ))
-    val underlay = if (isDark) Color(if (coolNavy) 0xFF0B1931 else 0xFF100C15).copy(alpha = 0.89f) else Color.White.copy(alpha = 0.36f)
+    val underlay = if (isDark) Color(0xFF1D0B13).copy(alpha = 0.89f) else Color.White.copy(alpha = 0.36f)
     return clip(shape)
         .then(if (readableBackdrop) Modifier.background(underlay) else Modifier)
         .background(depthVeil)

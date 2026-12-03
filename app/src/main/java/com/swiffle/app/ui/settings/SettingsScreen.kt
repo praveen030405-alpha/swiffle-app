@@ -88,6 +88,11 @@ import com.swiffle.app.ui.canvas.PdfPreloader
 import com.swiffle.app.auth.OrigamiAuth
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
+import com.swiffle.app.theme.LocalSwiffleColors
+import com.swiffle.app.theme.Maroon100
+import com.swiffle.app.theme.Maroon300
+import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.Maroon700
 
 /**
  * ══════════════════════════════════════════════════════════════════════════════
@@ -3250,16 +3255,11 @@ private fun ProfileEditModal(
         }
     }
 
-    // 4-Color Gemini Aurora Gradient Brush for Avatar Halo
-    val geminiAuroraBrush = remember {
+    // Red Liquid Glass Gradient for Avatar Halo
+    val maroonAuroraBrush = remember {
         Brush.sweepGradient(
             colors = listOf(
-                Color(0xFF4285F4), // Google Blue
-                Color(0xFF9B51E0), // Gemini Violet
-                Color(0xFFEA4335), // Google Red
-                Color(0xFFFBBC05), // Google Yellow
-                Color(0xFF34A853), // Google Green
-                Color(0xFF4285F4)  // Close loop
+                Maroon700, Maroon600, Maroon300, Maroon100, Maroon300, Maroon700
             )
         )
     }
@@ -3283,7 +3283,7 @@ private fun ProfileEditModal(
                 Box(
                     modifier = Modifier
                         .size(92.dp)
-                        .border(width = 3.dp, brush = geminiAuroraBrush, shape = CircleShape)
+                        .border(width = 3.dp, brush = maroonAuroraBrush, shape = CircleShape)
                         .padding(4.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
@@ -3437,12 +3437,7 @@ fun SubscriptionsSubpage(
         val sin = kotlin.math.sin(angleRad).toFloat()
         Brush.linearGradient(
             colors = listOf(
-                Color(0xFF4285F4), // Blue
-                Color(0xFF9B51E0), // Violet
-                Color(0xFFEA4335), // Red
-                Color(0xFFFBBC05), // Yellow
-                Color(0xFF34A853), // Green
-                Color(0xFF4285F4)  // Loop
+                Maroon700, Maroon600, Maroon300, Maroon100, Maroon300, Maroon700
             ),
             start = androidx.compose.ui.geometry.Offset(500f * (1f - cos), 500f * (1f - sin)),
             end = androidx.compose.ui.geometry.Offset(500f * (1f + cos), 500f * (1f + sin))
@@ -3673,7 +3668,7 @@ fun SubscriptionsSubpage(
                         },
                         shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0078D4),
+                            containerColor = Maroon700,
                             contentColor = Color.White
                         ),
                         modifier = Modifier
@@ -3752,7 +3747,7 @@ fun SubscriptionsSubpage(
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF0078D4)
+                                color = Maroon700
                             ) {
                                 Text(
                                     text = "EXPERT REASONING",
@@ -3855,7 +3850,7 @@ fun SubscriptionsSubpage(
                         },
                         shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0078D4),
+                            containerColor = Maroon700,
                             contentColor = Color.White
                         ),
                         modifier = Modifier
@@ -4037,7 +4032,7 @@ fun SubscriptionsSubpage(
                         },
                         shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0078D4),
+                            containerColor = Maroon700,
                             contentColor = Color.White
                         ),
                         modifier = Modifier
@@ -4255,7 +4250,7 @@ private fun ProPricingTierCard(
         color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(
             width = if (isSelected) 1.8.dp else 1.dp,
-            color = if (isSelected) Color(0xFF0078D4) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            color = if (isSelected) LocalSwiffleColors.current.primaryAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
         shadowElevation = if (isSelected) 2.dp else 0.dp,
         modifier = modifier
@@ -4277,7 +4272,7 @@ private fun ProPricingTierCard(
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = if (isSelected) Color(0xFF0078D4) else MaterialTheme.colorScheme.onSurface,
+                    color = if (isSelected) LocalSwiffleColors.current.primaryAccent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1
                 )
             }

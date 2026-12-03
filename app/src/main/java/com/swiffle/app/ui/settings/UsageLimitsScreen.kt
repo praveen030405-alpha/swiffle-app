@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
+import com.swiffle.app.theme.LocalSwiffleColors
 
 private val usageGlassCardShape = RoundedCornerShape(20.dp)
 private val usageGlassFieldShape = RoundedCornerShape(14.dp)
@@ -158,7 +159,7 @@ fun UsageLimitsSubpage(
     val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
-    val accentBlue = Color(0xFF0078D4)
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
     val statusGreen = if (isDark) Color(0xFF56C288) else Color(0xFF107C41)
     val warnAmber = if (isDark) Color(0xFFF5B041) else Color(0xFFD97706)
 
@@ -230,7 +231,7 @@ fun UsageLimitsSubpage(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
                     letterSpacing = 0.8.sp,
-                    color = accentBlue,
+                    color = brandAccent,
                     modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
@@ -316,7 +317,7 @@ fun UsageLimitsSubpage(
                             label = "Requests / Minute (RPM)",
                             valueText = "${numberFmt.format(snapshot.currentRpm)} / ${numberFmt.format(snapshot.rpmLimit)} RPM",
                             progress = rpmRatio,
-                            barColor = accentBlue,
+                            barColor = brandAccent,
                             textPrimary = textPrimary,
                             textMuted = textMuted
                         )
@@ -334,7 +335,7 @@ fun UsageLimitsSubpage(
                             label = "Requests / Day (RPD)",
                             valueText = "${numberFmt.format(snapshot.currentRpd)} / ${numberFmt.format(snapshot.rpdLimit)} RPD",
                             progress = rpdRatio,
-                            barColor = Color(0xFF9B51E0),
+                            barColor = brandAccent,
                             textPrimary = textPrimary,
                             textMuted = textMuted
                         )
@@ -359,7 +360,7 @@ fun UsageLimitsSubpage(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
                     letterSpacing = 0.8.sp,
-                    color = accentBlue,
+                    color = brandAccent,
                     modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
@@ -408,7 +409,7 @@ fun UsageLimitsSubpage(
                                     .fillMaxWidth(animatedRemainingProgress)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(accentBlue)
+                                    .background(brandAccent)
                             )
                         }
 
@@ -424,7 +425,7 @@ fun UsageLimitsSubpage(
                                 fontFamily = GoogleSans,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = accentBlue
+                                color = brandAccent
                             )
                             Text(
                                 text = "${numberFmt.format(snapshot.queriesToday)} queries today",
@@ -546,7 +547,7 @@ fun UsageLimitsSubpage(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
                     letterSpacing = 0.8.sp,
-                    color = accentBlue,
+                    color = brandAccent,
                     modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
@@ -562,7 +563,7 @@ fun UsageLimitsSubpage(
                                 routeNumber = index + 1,
                                 isActive = modelStat.modelId == snapshot.activeModelId,
                                 numberFmt = numberFmt,
-                                accentBlue = accentBlue,
+                                brandAccent = brandAccent,
                                 warnAmber = warnAmber,
                                 textPrimary = textPrimary,
                                 textMuted = textMuted
@@ -653,7 +654,7 @@ fun UsageLimitsSubpage(
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = accentBlue
+                                        color = brandAccent
                                     )
                                 }
                             }
@@ -951,7 +952,7 @@ private fun PerModelQuotaRow(
     routeNumber: Int,
     isActive: Boolean,
     numberFmt: NumberFormat,
-    accentBlue: Color,
+    brandAccent: Color,
     warnAmber: Color,
     textPrimary: Color,
     textMuted: Color
@@ -988,7 +989,7 @@ private fun PerModelQuotaRow(
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.5.sp,
-                    color = accentBlue
+                    color = brandAccent
                 )
             } else {
                 Text(

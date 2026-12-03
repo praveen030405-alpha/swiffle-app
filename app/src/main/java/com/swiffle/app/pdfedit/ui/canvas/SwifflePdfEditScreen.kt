@@ -1,5 +1,6 @@
 package com.swiffle.app.pdfedit.ui.canvas
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -252,7 +253,7 @@ fun SwifflePdfEditScreen(
                 // Prominent Top Bar Save Action
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF0078D4),
+                    color = ReaderChromeColors.Fill,
                     modifier = Modifier
                         .padding(start = 8.dp)
                         .clickable(enabled = !uiState.isSaving) {
@@ -351,7 +352,7 @@ fun SwifflePdfEditScreen(
                         .background(Color.Black.copy(alpha = 0.4f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFF0078D4))
+                    CircularProgressIndicator(color = ReaderChromeColors.LightAccent)
                 }
             }
         }
@@ -403,10 +404,10 @@ fun SwifflePdfEditScreen(
                     },
                     enabled = !uiState.isOcrScanning && pageBitmap != null,
                     shape = RoundedCornerShape(10.dp),
-                    color = if (uiState.isOcrScanning) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
+                    color = if (uiState.isOcrScanning) ReaderChromeColors.Fill else MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(
                         width = 1.dp,
-                        brush = Brush.linearGradient(listOf(Color(0xFF00C6FF), Color(0xFF0072FF), Color(0xFF9D50BB)))
+                        brush = Brush.linearGradient(listOf(ReaderChromeColors.LightAccent, ReaderChromeColors.Accent, ReaderChromeColors.Fill))
                     )
                 ) {
                     Row(
@@ -416,7 +417,9 @@ fun SwifflePdfEditScreen(
                         Icon(
                             Icons.Default.AutoAwesome,
                             contentDescription = "Perform AI OCR",
-                            tint = if (uiState.isOcrScanning) Color.White else Color(0xFF0078D4),
+                            tint = if (uiState.isOcrScanning) Color.White else ReaderChromeColors.foreground(
+                                com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
+                            ),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))

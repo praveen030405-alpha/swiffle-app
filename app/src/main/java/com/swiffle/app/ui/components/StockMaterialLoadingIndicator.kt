@@ -1,5 +1,9 @@
 package com.swiffle.app.ui.components
 
+import com.swiffle.app.theme.Maroon200
+import com.swiffle.app.theme.Maroon300
+import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.Maroon700
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -28,7 +32,7 @@ import kotlin.math.sin
 
 /**
  * Authentic Stock Material 4 / Material 3 Expressive Loading Indicator:
- * - Dynamic 4-color Google brand sweep or Dynamic Color Monet sweep
+ * - Cerise tonal sweep or a solid theme tint
  * - Continuous variable-arc sweep with expanding/collapsing easing (Android 15+ System style)
  * - Rounded caps and subtle underglow track
  */
@@ -82,10 +86,10 @@ fun StockMaterialLoadingIndicator(
     )
 
     // Google Brand Palette
-    val googleBlue = Color(0xFF4285F4)
-    val googleRed = Color(0xFFEA4335)
-    val googleYellow = Color(0xFFFBBC05)
-    val googleGreen = Color(0xFF34A853)
+    val brandCerise = Maroon600
+    val brandWine = Maroon700
+    val brandBlush = Maroon200
+    val brandRose = Maroon300
 
     Box(
         modifier = modifier.size(size),
@@ -110,11 +114,11 @@ fun StockMaterialLoadingIndicator(
             if (useGoogleColors) {
                 val sweepBrush = Brush.sweepGradient(
                     colors = listOf(
-                        googleBlue,
-                        googleRed,
-                        googleYellow,
-                        googleGreen,
-                        googleBlue
+                        brandCerise,
+                        brandWine,
+                        brandBlush,
+                        brandRose,
+                        brandCerise
                     )
                 )
                 rotate(degrees = rotation) {
@@ -196,10 +200,10 @@ fun StockMaterialWavyLoadingIndicator(
         label = "wavy_amp_scale"
     )
 
-    val googleBlue = Color(0xFF4285F4)
-    val googleRed = Color(0xFFEA4335)
-    val googleYellow = Color(0xFFFBBC05)
-    val googleGreen = Color(0xFF34A853)
+    val brandCerise = Maroon600
+    val brandWine = Maroon700
+    val brandBlush = Maroon200
+    val brandRose = Maroon300
 
     Box(
         modifier = modifier.size(size),
@@ -243,11 +247,11 @@ fun StockMaterialWavyLoadingIndicator(
                 if (useGoogleColors) {
                     val sweepBrush = Brush.sweepGradient(
                         colors = listOf(
-                            googleBlue,
-                            googleRed,
-                            googleYellow,
-                            googleGreen,
-                            googleBlue
+                            brandCerise,
+                            brandWine,
+                            brandBlush,
+                            brandRose,
+                            brandCerise
                         ),
                         center = center
                     )

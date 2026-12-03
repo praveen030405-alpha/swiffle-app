@@ -1,5 +1,6 @@
 package com.swiffle.app.pdfedit.ui.canvas
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -166,7 +167,7 @@ fun ChameleonInspectorHud(
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF0078D4),
+                            color = ReaderChromeColors.Fill,
                             modifier = Modifier
                                 .padding(start = 6.dp)
                                 .clickable(enabled = !state.isSaving) { onSave() }

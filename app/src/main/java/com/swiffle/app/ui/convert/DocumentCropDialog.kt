@@ -47,6 +47,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
+import com.swiffle.app.theme.LocalSwiffleColors
+import com.swiffle.app.theme.Maroon700
 
 private enum class CropDragHandle {
     NONE,
@@ -91,7 +93,7 @@ fun DocumentCropDialog(
     var activeHandle by remember { mutableStateOf(CropDragHandle.NONE) }
     var touchPosPx by remember { mutableStateOf(Offset.Zero) }
 
-    val cobaltBlue = Color(0xFF0078D4)
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
 
     // Load Bitmap and Auto-Detect Initial Edges
     LaunchedEffect(imageUri) {
@@ -255,7 +257,7 @@ fun DocumentCropDialog(
 
                                 // Precision Boundary Contour
                                 drawRect(
-                                    color = cobaltBlue,
+                                    color = brandAccent,
                                     topLeft = Offset(rL, rT),
                                     size = Size(rR - rL, rB - rT),
                                     style = Stroke(width = 3.dp.toPx())
@@ -273,7 +275,7 @@ fun DocumentCropDialog(
                                 // 4 Corner Anchor Spheres
                                 fun drawCornerNode(center: Offset) {
                                     drawCircle(Color.White, 7.dp.toPx(), center)
-                                    drawCircle(cobaltBlue, 5.dp.toPx(), center)
+                                    drawCircle(brandAccent, 5.dp.toPx(), center)
                                     drawCircle(Color.White, 2.dp.toPx(), center)
                                 }
                                 drawCornerNode(Offset(rL, rT))
@@ -435,7 +437,7 @@ fun DocumentCropDialog(
                                             )
 
                                             // Precision Crosshair
-                                            val crossCol = cobaltBlue
+                                            val crossCol = brandAccent
                                             val crosshairLen = 14.dp.toPx()
                                             drawLine(crossCol, Offset(centerCanvas.x - crosshairLen, centerCanvas.y), Offset(centerCanvas.x + crosshairLen, centerCanvas.y), 2.dp.toPx())
                                             drawLine(crossCol, Offset(centerCanvas.x, centerCanvas.y - crosshairLen), Offset(centerCanvas.x, centerCanvas.y + crosshairLen), 2.dp.toPx())
@@ -554,7 +556,7 @@ fun DocumentCropDialog(
                                 isProcessing = false
                                 onCropSaved(resultUri)
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = cobaltBlue),
+                            colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = LocalSwiffleColors.current.onPrimary),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.height(42.dp)
                         ) {

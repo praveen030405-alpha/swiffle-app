@@ -1,5 +1,6 @@
 package com.swiffle.app.pdfedit.ui.canvas
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint as AndroidPaint
@@ -445,7 +446,7 @@ fun SwifflePdfEditCanvas(
         if (pageBitmap == null) {
             androidx.compose.material3.CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = Color(0xFF0078D4)
+                color = ReaderChromeColors.foreground(com.swiffle.app.theme.ThemeManager.isDarkThemeActive())
             )
         }
 

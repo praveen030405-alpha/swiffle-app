@@ -90,9 +90,9 @@ fun PdfOutlineSheet(
 
     // Windows 11 Fluent WinUI 3 Tokens
     val sheetBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
-    val primaryAccent = Color(0xFF0078D4)
-    val primaryContainer = Color(0xFF0078D4).copy(alpha = 0.15f)
-    val onPrimaryContainer = Color(0xFF0078D4)
+    val primaryAccent = ReaderChromeColors.foreground(isDark)
+    val primaryContainer = ReaderChromeColors.Accent.copy(alpha = 0.15f)
+    val onPrimaryContainer = ReaderChromeColors.foreground(isDark)
     val surfaceContainerHigh = if (isDark) Color(0xFF141414) else Color(0xFFF3F3F3)
     val menuText = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textSecondary = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
@@ -308,7 +308,7 @@ fun PdfOutlineSheet(
                                         // M3 Badge Tag (Bottom Right)
                                         Surface(
                                             shape = RoundedCornerShape(topStart = 8.dp),
-                                            color = if (isActive) primaryAccent else Color.Black.copy(alpha = 0.65f),
+                                            color = if (isActive) ReaderChromeColors.Fill else Color.Black.copy(alpha = 0.65f),
                                             modifier = Modifier.align(Alignment.BottomEnd)
                                         ) {
                                             Text(
@@ -479,7 +479,7 @@ fun PdfOutlineSheet(
                                             // M3 Badge Tag (Bottom Right)
                                             Surface(
                                                 shape = RoundedCornerShape(topStart = 8.dp),
-                                                color = if (isActive) primaryAccent else Color.Black.copy(alpha = 0.65f),
+                                                color = if (isActive) ReaderChromeColors.Fill else Color.Black.copy(alpha = 0.65f),
                                                 modifier = Modifier.align(Alignment.BottomEnd)
                                             ) {
                                                 Text(

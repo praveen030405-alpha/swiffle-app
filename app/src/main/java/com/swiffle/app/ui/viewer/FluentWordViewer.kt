@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.viewer
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -153,14 +154,15 @@ fun FluentWordViewer(
     }
 
     // Fluent Word Palette
-    val bgPrimary = if (isDark) Color(0xFF0E1014) else Color(0xFFEBEFF5)
-    val surfaceElevated = if (isDark) Color(0xFF171A21) else Color(0xFFFFFFFF)
-    val ribbonBg = if (isDark) Color(0xFF1D222B) else Color(0xFFF4F7FC)
+    val bgPrimary = if (isDark) Color(0xFF130E10) else Color(0xFFF5EBEF)
+    val surfaceElevated = if (isDark) Color(0xFF1D1418) else Color(0xFFFFFFFF)
+    val ribbonBg = if (isDark) Color(0xFF261B21) else Color(0xFFFCF4F7)
     val paperColor = if (isDark) Color(0xFF181B20) else Color(0xFFFFFFFF)
-    val strokeColor = if (isDark) Color(0xFF2D3340) else Color(0xFFD5DCE6)
+    val strokeColor = if (isDark) Color(0xFF3E2D34) else Color(0xFFE6D4DC)
+    val documentGridStroke = if (isDark) Color(0xFF2D3340) else Color(0xFFD5DCE6)
     val textPrimary = if (isDark) Color(0xFFF2F5FA) else Color(0xFF1B1F24)
     val textMuted = if (isDark) Color(0xFF9099A6) else Color(0xFF5D6673)
-    val wordBlue = Color(0xFF2B579A)
+    val readerAccent = ReaderChromeColors.foreground(isDark)
 
     LaunchedEffect(uri) {
         isLoading = true
@@ -227,14 +229,14 @@ fun FluentWordViewer(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(wordBlue)
+                                    .background(readerAccent)
                             )
                         }
                     }
                     Text(
                         text = if (isSaving) "Saving document…" else "Microsoft Word • ${if (hasUnsavedChanges) "Modified" else "Print Layout"}",
                         fontSize = 11.sp,
-                        color = wordBlue,
+                        color = readerAccent,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -253,7 +255,7 @@ fun FluentWordViewer(
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = "Find in document",
-                        tint = if (isSearchActive) wordBlue else textPrimary,
+                        tint = if (isSearchActive) readerAccent else textPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -270,7 +272,7 @@ fun FluentWordViewer(
                         .padding(end = 10.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = !isSaving) { saveWordDocument() },
-                    color = wordBlue
+                    color = readerAccent
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -319,7 +321,7 @@ fun FluentWordViewer(
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = null,
-                        tint = wordBlue,
+                        tint = readerAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -327,7 +329,7 @@ fun FluentWordViewer(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         textStyle = TextStyle(fontSize = 13.sp, color = textPrimary),
-                        cursorBrush = SolidColor(wordBlue),
+                        cursorBrush = SolidColor(readerAccent),
                         singleLine = true,
                         decorationBox = { innerTextField ->
                             if (searchQuery.isEmpty()) {
@@ -508,7 +510,7 @@ fun FluentWordViewer(
                     Icon(
                         Icons.AutoMirrored.Filled.FormatAlignLeft,
                         contentDescription = "Align Left",
-                        tint = if (currentPara?.alignment == 0) wordBlue else textMuted,
+                        tint = if (currentPara?.alignment == 0) readerAccent else textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -525,7 +527,7 @@ fun FluentWordViewer(
                     Icon(
                         Icons.Filled.FormatAlignCenter,
                         contentDescription = "Align Center",
-                        tint = if (currentPara?.alignment == 1) wordBlue else textMuted,
+                        tint = if (currentPara?.alignment == 1) readerAccent else textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -542,7 +544,7 @@ fun FluentWordViewer(
                     Icon(
                         Icons.AutoMirrored.Filled.FormatAlignRight,
                         contentDescription = "Align Right",
-                        tint = if (currentPara?.alignment == 2) wordBlue else textMuted,
+                        tint = if (currentPara?.alignment == 2) readerAccent else textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -613,7 +615,7 @@ fun FluentWordViewer(
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = wordBlue, strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = readerAccent, strokeWidth = 3.dp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(text = "Opening Word Document…", fontSize = 13.sp, color = textMuted)
                 }
@@ -671,7 +673,7 @@ fun FluentWordViewer(
                                                 searchQuery = searchQuery,
                                                 textColor = textPrimary,
                                                 mutedColor = textMuted,
-                                                accentColor = wordBlue,
+                                                accentColor = readerAccent,
                                                 onSelect = { selectedBlockIndex = index },
                                                 onTextChange = { updatedText ->
                                                     blockList[index] = block.copy(text = updatedText)
@@ -685,8 +687,8 @@ fun FluentWordViewer(
                                                 table = block,
                                                 isSelected = isSelected,
                                                 zoomScale = zoomScale,
-                                                strokeColor = strokeColor,
-                                                accentColor = wordBlue,
+                                                strokeColor = documentGridStroke,
+                                                accentColor = readerAccent,
                                                 textColor = textPrimary,
                                                 onSelect = { selectedBlockIndex = index },
                                                 onCellChange = { r, c, updated ->
@@ -767,7 +769,7 @@ fun FluentWordViewer(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            color = wordBlue,
+                            color = readerAccent,
                             modifier = Modifier
                                 .clickable { zoomScale = 1.0f }
                                 .padding(horizontal = 6.dp)
@@ -793,15 +795,15 @@ private fun WordToolbarButton(
     tint: Color? = null,
     onClick: () -> Unit
 ) {
-    val wordBlue = Color(0xFF2B579A)
-    val activeBg = wordBlue.copy(alpha = 0.15f)
+    val readerAccent = ReaderChromeColors.foreground(com.swiffle.app.theme.ThemeManager.isDarkThemeActive())
+    val activeBg = readerAccent.copy(alpha = 0.15f)
 
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .clickable { onClick() }
             .then(
-                if (isActive) Modifier.border(1.dp, wordBlue, RoundedCornerShape(6.dp))
+                if (isActive) Modifier.border(1.dp, readerAccent, RoundedCornerShape(6.dp))
                 else Modifier
             ),
         color = if (isActive) activeBg else Color.Transparent
@@ -813,7 +815,7 @@ private fun WordToolbarButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = tint ?: if (isActive) wordBlue else Color(0xFF707885),
+                tint = tint ?: if (isActive) readerAccent else Color(0xFF707885),
                 modifier = Modifier.size(15.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
@@ -821,11 +823,14 @@ private fun WordToolbarButton(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                color = tint ?: if (isActive) wordBlue else Color(0xFF707885)
+                color = tint ?: if (isActive) readerAccent else Color(0xFF707885)
             )
         }
     }
 }
+
+// Preview decoration remains separate from selection/editor chrome.
+private val WordDocumentDecoration = Color(0xFF2B579A)
 
 @Composable
 private fun WordParagraphItem(
@@ -888,7 +893,7 @@ private fun WordParagraphItem(
             if (para.isBullet) {
                 Text(
                     text = "• ",
-                    color = accentColor,
+                    color = WordDocumentDecoration,
                     fontSize = scaledSp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp)
@@ -965,7 +970,7 @@ private fun WordTableItem(
                 table.rows.forEachIndexed { rIdx, rowCells ->
                     Row(
                         modifier = Modifier
-                            .background(if (rIdx == 0) accentColor.copy(alpha = 0.12f) else Color.Transparent)
+                            .background(if (rIdx == 0) WordDocumentDecoration.copy(alpha = 0.12f) else Color.Transparent)
                             .border(0.5.dp, strokeColor)
                     ) {
                         rowCells.forEachIndexed { cIdx, cellValue ->

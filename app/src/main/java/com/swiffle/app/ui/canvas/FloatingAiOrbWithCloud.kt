@@ -145,10 +145,10 @@ fun FloatingAiOrbWithCloud(
             ) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = if (isDark) Color(0xFF1E1C26).copy(alpha = 0.96f) else Color(0xFFF9F7FD).copy(alpha = 0.96f),
+                    color = if (isDark) Color(0xFF23181D).copy(alpha = 0.96f) else Color(0xFFFDF7F9).copy(alpha = 0.96f),
                     tonalElevation = 8.dp,
                     shadowElevation = 10.dp,
-                    border = BorderStroke(1.dp, Color(0xFF9B72CB).copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, ReaderChromeColors.foreground(isDark).copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -164,8 +164,8 @@ fun FloatingAiOrbWithCloud(
                             // Document First Page Preview Thumbnail inside Small Square
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
-                                color = if (isDark) Color(0xFF2B2836) else Color(0xFFEDE9F7),
-                                border = BorderStroke(0.8.dp, Color(0xFF9B72CB).copy(alpha = 0.4f)),
+                                color = if (isDark) Color(0xFF39252E) else Color(0xFFF8E0E9),
+                                border = BorderStroke(0.8.dp, ReaderChromeColors.foreground(isDark).copy(alpha = 0.4f)),
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 if (firstPageBitmap != null && !firstPageBitmap.isRecycled) {
@@ -180,7 +180,7 @@ fun FloatingAiOrbWithCloud(
                                         Icon(
                                             imageVector = Icons.Filled.Description,
                                             contentDescription = "Document",
-                                            tint = Color(0xFF9B72CB),
+                                            tint = ReaderChromeColors.foreground(isDark),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -197,13 +197,13 @@ fun FloatingAiOrbWithCloud(
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = if (isDark) Color(0xFFF0ECFB) else Color(0xFF241F31)
+                                    color = if (isDark) Color(0xFFF9EBF0) else Color(0xFF2B1D23)
                                 )
                                 Text(
                                     text = "Swiffle Intelligence",
                                     fontFamily = GoogleSans,
                                     fontSize = 10.sp,
-                                    color = Color(0xFF9B72CB),
+                                    color = ReaderChromeColors.foreground(isDark),
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -220,7 +220,7 @@ fun FloatingAiOrbWithCloud(
                                 Icon(
                                     imageVector = Icons.Filled.Close,
                                     contentDescription = "Shrink to round",
-                                    tint = if (isDark) Color(0xFFA59FB6) else Color(0xFF6B6679),
+                                    tint = if (isDark) Color(0xFFC0A7B1) else Color(0xFF725963),
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -244,7 +244,7 @@ fun FloatingAiOrbWithCloud(
                                 fontWeight = FontWeight.Normal,
                                 maxLines = if (isAnswerExpanded) 10 else 2,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (isDark) Color(0xFFEBE6F5) else Color(0xFF221F2C),
+                                color = if (isDark) Color(0xFFF4E3E9) else Color(0xFF2D2026),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { isAnswerExpanded = !isAnswerExpanded }
@@ -264,7 +264,7 @@ fun FloatingAiOrbWithCloud(
                                         fontFamily = GoogleSans,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF9B72CB),
+                                        color = ReaderChromeColors.foreground(isDark),
                                         modifier = Modifier.clickable { isAnswerExpanded = !isAnswerExpanded }
                                     )
                                 } else {
@@ -280,13 +280,13 @@ fun FloatingAiOrbWithCloud(
                                         fontFamily = GoogleSans,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF9B72CB)
+                                        color = ReaderChromeColors.foreground(isDark)
                                     )
                                     Spacer(modifier = Modifier.width(2.dp))
                                     Icon(
                                         imageVector = Icons.Filled.OpenInFull,
                                         contentDescription = null,
-                                        tint = Color(0xFF9B72CB),
+                                        tint = ReaderChromeColors.foreground(isDark),
                                         modifier = Modifier.size(12.dp)
                                     )
                                 }

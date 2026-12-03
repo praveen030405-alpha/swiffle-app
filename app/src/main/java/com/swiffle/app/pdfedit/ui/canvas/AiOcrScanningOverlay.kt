@@ -1,5 +1,6 @@
 package com.swiffle.app.pdfedit.ui.canvas
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -50,7 +51,7 @@ import kotlin.math.sin
 /**
  * Full-Screen Google Gemini / Galaxy AI Fluid Iridescent Shimmering Overlay:
  * - 100% Laser-Free Ethereal Chromatic Aura
- * - Fluid Multi-pole Radial Gradient Shimmer (Cyan, Indigo, Purple, Sunset Coral, Amber Gold)
+ * - Fluid multi-pole radial shimmer in cerise, rose and coral
  * - Soft Translucent Breathing Luminescence (Document remains visible beneath)
  * - Glassmorphic Centered Processing Pill with Pulsing Star Sparkle
  */
@@ -132,12 +133,12 @@ fun AiOcrScanningOverlay(
                 val centerOffsetX3 = (sin(rad * 1.5) * (w * 0.20f)).toFloat()
                 val centerOffsetY3 = (cos(rad * 1.5) * (h * 0.18f)).toFloat()
 
-                // Primary Gemini Bloom: Electric Indigo to Vivid Cyan
+                // Primary cerise-to-rose bloom
                 val bloom1 = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF4285F4).copy(alpha = shimmerAlpha * 0.95f),
-                        Color(0xFF00E5FF).copy(alpha = shimmerAlpha * 0.60f),
-                        Color(0xFF2979FF).copy(alpha = shimmerAlpha * 0.25f),
+                        ReaderChromeColors.Accent.copy(alpha = shimmerAlpha * 0.95f),
+                        ReaderChromeColors.LightAccent.copy(alpha = shimmerAlpha * 0.60f),
+                        ReaderChromeColors.Fill.copy(alpha = shimmerAlpha * 0.25f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.5f + centerOffsetX1, h * 0.45f + centerOffsetY1),
@@ -145,12 +146,12 @@ fun AiOcrScanningOverlay(
                 )
                 drawRect(brush = bloom1)
 
-                // Secondary Gemini Bloom: Royal Purple to Sunset Pink
+                // Secondary wine-to-pink bloom
                 val bloom2 = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFAA00FF).copy(alpha = shimmerAlpha * 0.85f),
-                        Color(0xFFFF4081).copy(alpha = shimmerAlpha * 0.55f),
-                        Color(0xFF7C4DFF).copy(alpha = shimmerAlpha * 0.20f),
+                        Color(0xFFC12553).copy(alpha = shimmerAlpha * 0.85f),
+                        Color(0xFFFF739C).copy(alpha = shimmerAlpha * 0.55f),
+                        ReaderChromeColors.Fill.copy(alpha = shimmerAlpha * 0.20f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.5f + centerOffsetX2, h * 0.55f + centerOffsetY2),
@@ -158,11 +159,11 @@ fun AiOcrScanningOverlay(
                 )
                 drawRect(brush = bloom2)
 
-                // Tertiary Warm Accent Bloom: Amber Gold to Coral
+                // Tertiary warm coral bloom
                 val bloom3 = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFFFB300).copy(alpha = shimmerAlpha * 0.50f),
-                        Color(0xFFFF5252).copy(alpha = shimmerAlpha * 0.35f),
+                        Color(0xFFF7A098).copy(alpha = shimmerAlpha * 0.50f),
+                        Color(0xFFEC5B64).copy(alpha = shimmerAlpha * 0.35f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.5f + centerOffsetX3, h * 0.50f + centerOffsetY3),
@@ -173,12 +174,12 @@ fun AiOcrScanningOverlay(
                 // Perimeter Chromatic Edge Aurora (Soft Iridescent Vignette)
                 val edgeBrush = Brush.sweepGradient(
                     colors = listOf(
-                        Color(0xFF00E5FF).copy(alpha = shimmerAlpha * 1.2f),
-                        Color(0xFF4285F4).copy(alpha = shimmerAlpha * 1.2f),
-                        Color(0xFFAA00FF).copy(alpha = shimmerAlpha * 1.2f),
-                        Color(0xFFFF4081).copy(alpha = shimmerAlpha * 1.2f),
-                        Color(0xFFFFB300).copy(alpha = shimmerAlpha * 1.2f),
-                        Color(0xFF00E5FF).copy(alpha = shimmerAlpha * 1.2f)
+                        ReaderChromeColors.LightAccent.copy(alpha = shimmerAlpha * 1.2f),
+                        ReaderChromeColors.Accent.copy(alpha = shimmerAlpha * 1.2f),
+                        Color(0xFFC12553).copy(alpha = shimmerAlpha * 1.2f),
+                        Color(0xFFFF739C).copy(alpha = shimmerAlpha * 1.2f),
+                        Color(0xFFF7A098).copy(alpha = shimmerAlpha * 1.2f),
+                        ReaderChromeColors.LightAccent.copy(alpha = shimmerAlpha * 1.2f)
                     ),
                     center = Offset(w / 2f, h / 2f)
                 )
@@ -206,9 +207,9 @@ fun AiOcrScanningOverlay(
                         .background(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0xFF0078D4).copy(alpha = 0.38f),
-                                    Color(0xFF9B51E0).copy(alpha = 0.22f),
-                                    Color(0xFF00E5FF).copy(alpha = 0.12f),
+                                    ReaderChromeColors.Accent.copy(alpha = 0.38f),
+                                    ReaderChromeColors.Fill.copy(alpha = 0.22f),
+                                    ReaderChromeColors.LightAccent.copy(alpha = 0.12f),
                                     Color.Transparent
                                 )
                             ),

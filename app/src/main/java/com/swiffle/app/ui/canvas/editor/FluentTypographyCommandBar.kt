@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.canvas.editor
 
+import com.swiffle.app.ui.canvas.ReaderChromeColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -123,7 +124,7 @@ fun FluentTypographyCommandBar(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color.White,
-                    border = BorderStroke(1.5.dp, Color(0xFF0078D4)),
+                    border = BorderStroke(1.5.dp, ReaderChromeColors.Fill),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -217,13 +218,13 @@ fun FluentTypographyCommandBar(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = "Auto Match Source Font",
-                                tint = Color(0xFF0078D4),
+                                tint = ReaderChromeColors.Fill,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Match Source",
-                                color = Color(0xFF0078D4),
+                                color = ReaderChromeColors.Fill,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -261,7 +262,7 @@ fun FluentTypographyCommandBar(
                         onClick = onDismiss,
                         modifier = Modifier.size(32.dp),
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = Color(0xFF0078D4),
+                            containerColor = ReaderChromeColors.Fill,
                             contentColor = Color.White
                         )
                     ) {
@@ -309,7 +310,7 @@ private fun TabPill(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) Color(0xFF0078D4) else Color(0xFFE8E8E8),
+        color = if (isSelected) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
@@ -353,7 +354,7 @@ private fun TypographyPanel(
                 label = { Text("All Fonts (${UniversalFontCatalog.allFonts.size})", fontSize = 11.sp) },
                 shape = RoundedCornerShape(8.dp),
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF0078D4),
+                    selectedContainerColor = ReaderChromeColors.Fill,
                     selectedLabelColor = Color.White
                 )
             )
@@ -375,7 +376,7 @@ private fun TypographyPanel(
                     },
                     shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF0078D4),
+                        selectedContainerColor = ReaderChromeColors.Fill,
                         selectedLabelColor = Color.White
                     )
                 )
@@ -403,7 +404,7 @@ private fun TypographyPanel(
                     color = if (isSelected) Color(0xFFEBF3FC) else Color.White,
                     border = androidx.compose.foundation.BorderStroke(
                         width = if (isSelected) 1.5.dp else 0.5.dp,
-                        color = if (isSelected) Color(0xFF0078D4) else Color(0xFFD6D6D6)
+                        color = if (isSelected) ReaderChromeColors.Fill else Color(0xFFD6D6D6)
                     ),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -426,14 +427,14 @@ private fun TypographyPanel(
                             fontFamily = fontEntry.composeFontFamily,
                             fontWeight = typography.fontWeight,
                             fontSize = 16.sp,
-                            color = if (isSelected) Color(0xFF0078D4) else Color(0xFF212121)
+                            color = if (isSelected) ReaderChromeColors.Fill else Color(0xFF212121)
                         )
                         Text(
                             text = fontEntry.displayName,
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = if (isSelected) Color(0xFF0078D4) else Color(0xFF616161)
+                            color = if (isSelected) ReaderChromeColors.Fill else Color(0xFF616161)
                         )
                     }
                 }
@@ -491,8 +492,8 @@ private fun TypographyPanel(
                     },
                     valueRange = 4.0f..72.0f,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF0078D4),
-                        activeTrackColor = Color(0xFF0078D4)
+                        thumbColor = ReaderChromeColors.Fill,
+                        activeTrackColor = ReaderChromeColors.Fill
                     )
                 )
             }
@@ -525,8 +526,8 @@ private fun TypographyPanel(
                     valueRange = 100f..900f,
                     steps = 15,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF0078D4),
-                        activeTrackColor = Color(0xFF0078D4)
+                        thumbColor = ReaderChromeColors.Fill,
+                        activeTrackColor = ReaderChromeColors.Fill
                     )
                 )
             }
@@ -546,7 +547,7 @@ private fun TypographyPanel(
                 val isBold = typography.fontWeightValue >= 700
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (isBold) Color(0xFF0078D4) else Color(0xFFE8E8E8),
+                    color = if (isBold) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -573,7 +574,7 @@ private fun TypographyPanel(
                 // Italic toggle
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (typography.isItalic) Color(0xFF0078D4) else Color(0xFFE8E8E8),
+                    color = if (typography.isItalic) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -612,7 +613,7 @@ private fun TypographyPanel(
                             .background(color, CircleShape)
                             .border(
                                 width = if (isColorSelected) 2.dp else 1.dp,
-                                color = if (isColorSelected) Color(0xFF0078D4) else Color(0x33FFFFFF),
+                                color = if (isColorSelected) ReaderChromeColors.Fill else Color(0x33FFFFFF),
                                 shape = CircleShape
                             )
                             .clip(CircleShape)
@@ -642,7 +643,7 @@ private fun RealismPanel(
             text = "Optical Realism Tuning",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF0078D4)
+            color = ReaderChromeColors.Fill
         )
         Text(
             text = "Applies sub-pixel print anti-aliasing and paper fiber grain so replacement text optically matches scanned documents.",
@@ -669,8 +670,8 @@ private fun RealismPanel(
             onValueChange = { onRealismChanged(realism.copy(edgeSofteningPx = it)) },
             valueRange = 0.0f..1.5f,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF0078D4),
-                activeTrackColor = Color(0xFF0078D4)
+                thumbColor = ReaderChromeColors.Fill,
+                activeTrackColor = ReaderChromeColors.Fill
             )
         )
 
@@ -693,8 +694,8 @@ private fun RealismPanel(
             onValueChange = { onRealismChanged(realism.copy(paperGrainIntensity = it)) },
             valueRange = 0.0f..0.35f,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF0078D4),
-                activeTrackColor = Color(0xFF0078D4)
+                thumbColor = ReaderChromeColors.Fill,
+                activeTrackColor = ReaderChromeColors.Fill
             )
         )
 
@@ -717,8 +718,8 @@ private fun RealismPanel(
             onValueChange = { onRealismChanged(realism.copy(inkDilationPx = it)) },
             valueRange = -0.5f..1.0f,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF0078D4),
-                activeTrackColor = Color(0xFF0078D4)
+                thumbColor = ReaderChromeColors.Fill,
+                activeTrackColor = ReaderChromeColors.Fill
             )
         )
     }

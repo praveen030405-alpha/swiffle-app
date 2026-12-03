@@ -92,8 +92,7 @@ fun PdfHeaderToolbar(
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
     val borderSpecular = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
-    val fluentCobalt = Color(0xFF0078D4)
-    val brandAccent = fluentCobalt
+    val brandAccent = ReaderChromeColors.foreground(isDark)
 
     AnimatedVisibility(
         visible = visible,
@@ -174,7 +173,7 @@ fun PdfHeaderToolbar(
                     if (isEditMode) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF0078D4),
+                            color = ReaderChromeColors.Fill,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onSaveEditedPdf() }

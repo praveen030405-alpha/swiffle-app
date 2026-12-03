@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.components
 
+import com.swiffle.app.theme.Maroon700
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -166,7 +167,7 @@ fun PdfThumbnailImage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0078D4).copy(alpha = 0.08f)),
+                    .background(Maroon700.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(

@@ -63,7 +63,7 @@ fun PdfJumpBottomSheet(
     if (!visible) return
 
     val haptic = LocalHapticFeedback.current
-    val enterpriseAccent = Color(0xFF0078D4)
+    val enterpriseAccent = ReaderChromeColors.foreground(isDark)
     val sheetBorderColor = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val menuText = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val density = LocalDensity.current
@@ -176,7 +176,7 @@ fun PdfJumpBottomSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isDark) Color(0xFF1E2640) else Color(0xFFF1F5F9))
+                                        .background(if (isDark) Color(0xFF342129) else Color(0xFFF9EDF1))
                                         .border(1.dp, sheetBorderColor, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
@@ -234,7 +234,7 @@ fun PdfJumpBottomSheet(
                                         onDismiss()
                                     },
                                     shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = enterpriseAccent),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ReaderChromeColors.Fill, contentColor = Color.White),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {
@@ -416,7 +416,7 @@ fun PdfJumpBottomSheet(
                             }
                         }
 
-                        // Minimal Blue Page Slider & Document Progress with Integrated Input + Go Button
+                        // Minimal Cerise Page Slider & Document Progress with Integrated Input + Go Button
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -527,7 +527,7 @@ fun PdfJumpBottomSheet(
                                             onDismiss()
                                         },
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = enterpriseAccent),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ReaderChromeColors.Fill, contentColor = Color.White),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier.height(32.dp)
                                     ) {

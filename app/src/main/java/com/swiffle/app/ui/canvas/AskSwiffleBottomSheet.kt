@@ -516,8 +516,8 @@ internal fun AskSwiffleBottomSheet(
                     // Enterprise Branded Squircle
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isDark) Color(0xFF221F2D) else Color(0xFFEDE9F7),
-                        border = BorderStroke(1.dp, Color(0xFF9B72CB).copy(alpha = 0.35f)),
+                        color = if (isDark) Color(0xFF27171D) else Color(0xFFF9E9EF),
+                        border = BorderStroke(1.dp, Color(0xFFDE3163).copy(alpha = 0.35f)),
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -551,7 +551,7 @@ internal fun AskSwiffleBottomSheet(
                     }
                     val statusColor = when {
                         isDocumentTooLarge -> Color(0xFFEA4335)
-                        isAnalyzingPage -> Color(0xFF9B72CB)
+                        isAnalyzingPage -> if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940)
                         else -> Color(0xFF34A853)
                     }
 
@@ -597,7 +597,7 @@ internal fun AskSwiffleBottomSheet(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "New Session",
-                            tint = if (isDark) Color(0xFFA59FB6) else Color(0xFF6B6679),
+                            tint = if (isDark) Color(0xFFC1A2AD) else Color(0xFF765C65),
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -614,7 +614,7 @@ internal fun AskSwiffleBottomSheet(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = if (isDark) Color(0xFFA59FB6) else Color(0xFF6B6679),
+                            tint = if (isDark) Color(0xFFC1A2AD) else Color(0xFF765C65),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -622,7 +622,7 @@ internal fun AskSwiffleBottomSheet(
 
                 HorizontalDivider(
                     modifier = Modifier.padding(top = 2.dp),
-                    color = if (isDark) Color(0xFF26252D) else Color(0xFFEBEAEF),
+                    color = if (isDark) Color(0xFF2A1E22) else Color(0xFFF0E8EB),
                     thickness = 0.8.dp
                 )
 
@@ -810,7 +810,7 @@ private fun FreshSessionHeroView(
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            listOf(Color(0xFF9B72CB).copy(alpha = 0.25f), Color.Transparent)
+                            listOf(Color(0xFFDE3163).copy(alpha = 0.25f), Color.Transparent)
                         )
                     )
             )
@@ -837,7 +837,7 @@ private fun FreshSessionHeroView(
             text = "Ask questions, extract data tables, or summarize this document.",
             fontFamily = GoogleSans,
             fontSize = 12.5.sp,
-            color = if (isDark) Color(0xFFABA6B6) else Color(0xFF6B6774),
+            color = if (isDark) Color(0xFFC6ABB5) else Color(0xFF785E67),
             textAlign = TextAlign.Center
         )
 
@@ -863,8 +863,8 @@ private fun FreshSessionHeroView(
                     rowItems.forEach { (title, icon) ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = if (isDark) Color(0xFF22202A) else Color(0xFFECEAF4),
-                            border = BorderStroke(1.dp, if (isDark) Color(0xFF33303F) else Color(0xFFDAD6E6)),
+                            color = if (isDark) Color(0xFF29191F) else Color(0xFFF9E8EF),
+                            border = BorderStroke(1.dp, if (isDark) Color(0xFF432630) else Color(0xFFEFD4DF)),
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { onPromptClick(title) }
@@ -882,7 +882,7 @@ private fun FreshSessionHeroView(
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = if (isDark) Color(0xFFE2DEEE) else Color(0xFF2B2836)
+                                    color = if (isDark) Color(0xFFF3DBE4) else Color(0xFF3B242D)
                                 )
                             }
                         }
@@ -908,10 +908,10 @@ internal fun UserMessageBubble(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp),
-            color = if (isDark) Color(0xFF292733) else Color(0xFFECEAF8),
+            color = if (isDark) Color(0xFF331B24) else Color(0xFFFAE7EF),
             border = BorderStroke(
                 1.dp,
-                if (isDark) Color(0xFF433F53) else Color(0xFFD6D1F1)
+                if (isDark) Color(0xFF663444) else Color(0xFFEBD0DB)
             ),
             modifier = Modifier.widthIn(max = 340.dp)
         ) {
@@ -920,7 +920,7 @@ internal fun UserMessageBubble(
                 fontFamily = GoogleSans,
                 fontSize = 13.5.sp,
                 lineHeight = 19.sp,
-                color = if (isDark) Color.White else Color(0xFF1E1A2B),
+                color = if (isDark) Color.White else Color(0xFF301822),
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
@@ -940,8 +940,8 @@ internal fun DocumentSelectionPreviewCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isDark) Color(0xFF221F2D) else Color(0xFFEDE9F7),
-        border = BorderStroke(1.dp, Color(0xFF9B72CB).copy(alpha = 0.35f)),
+        color = if (isDark) Color(0xFF27171D) else Color(0xFFF9E9EF),
+        border = BorderStroke(1.dp, Color(0xFFDE3163).copy(alpha = 0.35f)),
         modifier = Modifier
             .padding(bottom = 8.dp)
             .widthIn(max = 320.dp)
@@ -953,8 +953,8 @@ internal fun DocumentSelectionPreviewCard(
             // Small Square with Document First Page Preview Thumbnail
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = if (isDark) Color(0xFF2B2836) else Color(0xFFFFFFFF),
-                border = BorderStroke(0.6.dp, Color(0xFF9B72CB).copy(alpha = 0.4f)),
+                color = if (isDark) Color(0xFF3B242D) else Color(0xFFFFFFFF),
+                border = BorderStroke(0.6.dp, Color(0xFFDE3163).copy(alpha = 0.4f)),
                 modifier = Modifier.size(34.dp)
             ) {
                 if (pageBitmap != null && !pageBitmap.isRecycled) {
@@ -969,7 +969,7 @@ internal fun DocumentSelectionPreviewCard(
                         Icon(
                             imageVector = Icons.Filled.Description,
                             contentDescription = "PDF Document",
-                            tint = Color(0xFF9B72CB),
+                            tint = if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -986,7 +986,7 @@ internal fun DocumentSelectionPreviewCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isDark) Color(0xFFF0ECFB) else Color(0xFF2B2836)
+                    color = if (isDark) Color(0xFFFBEAF0) else Color(0xFF3B242D)
                 )
                 Spacer(modifier = Modifier.height(1.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1002,7 +1002,7 @@ internal fun DocumentSelectionPreviewCard(
                         fontFamily = GoogleSans,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isDark) Color(0xFFA59FB6) else Color(0xFF6B6679)
+                        color = if (isDark) Color(0xFFC1A2AD) else Color(0xFF765C65)
                     )
                 }
             }
@@ -1080,7 +1080,7 @@ internal fun AssistantMessageBubble(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isDark) Color(0xFF221F2C) else Color(0xFFEDE9F5),
+                                color = if (isDark) Color(0xFF27161D) else Color(0xFFF8E6ED),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
@@ -1099,7 +1099,7 @@ internal fun AssistantMessageBubble(
                                     Icon(
                                         imageVector = if (isCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
                                         contentDescription = if (isCopied) "Copied" else "Copy text",
-                                        tint = if (isCopied) Color(0xFF4CAF50) else if (isDark) Color(0xFFB0ABB9) else Color(0xFF75747C),
+                                        tint = if (isCopied) Color(0xFF4CAF50) else if (isDark) Color(0xFFC8ADB6) else Color(0xFF775E67),
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1108,14 +1108,14 @@ internal fun AssistantMessageBubble(
                                         fontFamily = GoogleSans,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (isCopied) Color(0xFF4CAF50) else if (isDark) Color(0xFFB0ABB9) else Color(0xFF75747C)
+                                        color = if (isCopied) Color(0xFF4CAF50) else if (isDark) Color(0xFFC8ADB6) else Color(0xFF775E67)
                                     )
                                 }
                             }
 
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isDark) Color(0xFF221F2C) else Color(0xFFEDE9F5),
+                                color = if (isDark) Color(0xFF27161D) else Color(0xFFF8E6ED),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onReadAloud() }
@@ -1127,7 +1127,7 @@ internal fun AssistantMessageBubble(
                                     Icon(
                                         imageVector = Icons.Filled.GraphicEq,
                                         contentDescription = "Read aloud",
-                                        tint = Color(0xFF9B72CB),
+                                        tint = if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940),
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1136,7 +1136,7 @@ internal fun AssistantMessageBubble(
                                         fontFamily = GoogleSans,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFF9B72CB)
+                                        color = if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940)
                                     )
                                 }
                             }
@@ -1195,7 +1195,7 @@ internal fun CollapsibleThinkingAccordion(
                     fontFamily = GoogleSans,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (isDark) Color(0xFFAFA9BC) else Color(0xFF756F82)
+                    color = if (isDark) Color(0xFFBEA0AA) else Color(0xFF765762)
                 )
 
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1203,7 +1203,7 @@ internal fun CollapsibleThinkingAccordion(
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = if (message.isThinkingExpanded) "Collapse" else "Expand",
-                    tint = if (isDark) Color(0xFFAFA9BC) else Color(0xFF756F82),
+                    tint = if (isDark) Color(0xFFBEA0AA) else Color(0xFF765762),
                     modifier = Modifier
                         .size(16.dp)
                         .rotate(rotationAngle)
@@ -1226,7 +1226,7 @@ internal fun CollapsibleThinkingAccordion(
                             .width(2.dp)
                             .defaultMinSize(minHeight = 20.dp)
                             .clip(RoundedCornerShape(1.dp))
-                            .background(Color(0xFF9B72CB).copy(alpha = 0.5f))
+                            .background(Color(0xFFDE3163).copy(alpha = 0.5f))
                     )
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1237,7 +1237,7 @@ internal fun CollapsibleThinkingAccordion(
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         fontStyle = FontStyle.Italic,
-                        color = if (isDark) Color(0xFFAFA9BC) else Color(0xFF676174),
+                        color = if (isDark) Color(0xFFBEA0AA) else Color(0xFF735460),
                         textAlign = TextAlign.Start
                     )
                 }
@@ -1279,8 +1279,8 @@ internal fun CognitiveResonanceIcon(
         label = "OrbitRotation"
     )
 
-    val coreColor = Color(0xFF9B72CB)
-    val ringColor = Color(0xFF4285F4)
+    val coreColor = Color(0xFFDE3163)
+    val ringColor = Color(0xFFA41D46)
 
     Canvas(
         modifier = modifier
@@ -1323,7 +1323,7 @@ internal fun CognitiveResonanceIcon(
  * - Fluid Harmonic Liquid Wave: 3 luminous chromatic dots floating on an organic sinusoidal wave with breathing glow halos.
  * - Dynamic Phased Cognitive Status: Animates smoothly between crisp 1-line states (like Claude 3.7 Sonnet).
  * - Strictly 1 Line (No Paragraphs!): Guaranteed to never wrap or overflow with maxLines = 1.
- * - Chromatic Palette: Google Cobalt / Electric Indigo, Swiffle Royal Amethyst, Luminous Coral Sunset.
+ * - Chromatic Palette: Swiffle cerise, rose and maroon.
  */
 @Composable
 internal fun MaterialExpressiveThinkingIndicator(
@@ -1342,7 +1342,7 @@ internal fun MaterialExpressiveThinkingIndicator(
 @Composable
 internal fun MiniExpressiveSparkle(
     modifier: Modifier = Modifier,
-    tint: Color = Color(0xFF9B72CB)
+    tint: Color = Color(0xFFDE3163)
 ) {
     Box(
         modifier = modifier
@@ -1362,7 +1362,7 @@ internal fun RichMarkdownBody(
     isDark: Boolean,
     textPrimary: Color,
     revealBlocks: Boolean = false,
-    accent: Color = Color(0xFF9B72CB)
+    accent: Color = Color(0xFFDE3163)
 ) {
     // 1. Sanitize raw HTML tags like <br>, <br/>, <p>, <div>
     val sanitizedText = text
@@ -1446,12 +1446,12 @@ internal fun RichMarkdownBody(
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 10.dp),
                     thickness = 0.8.dp,
-                    color = if (isDark) Color(0xFF332F42) else Color(0xFFDAD6E8)
+                    color = if (isDark) Color(0xFF482831) else Color(0xFFECD1DB)
                 )
                 continue
             }
 
-            MarkdownRevealBlock(index, revealBlocks) {
+            key(index) {
                 // Blockquote detection (> Quote text)
                 if (trimmed.startsWith("> ") || trimmed == ">") {
                     val quoteBody = trimmed.removePrefix(">").trim()
@@ -1468,16 +1468,17 @@ internal fun RichMarkdownBody(
                                 .background(accent.copy(alpha = 0.6f))
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
+                        LiveMarkdownText(
+                            reveal = revealBlocks,
                             text = remember(quoteBody, isDark, accent) { parseMarkdownAnnotatedString(quoteBody, isDark, accent) },
                             fontFamily = GoogleSans,
                             fontSize = 13.sp,
                             fontStyle = FontStyle.Italic,
-                            color = if (isDark) Color(0xFFC7C2D1) else Color(0xFF555260),
+                            color = if (isDark) Color(0xFFD4B9C3) else Color(0xFF625059),
                             textAlign = TextAlign.Start
                         )
                     }
-                    return@MarkdownRevealBlock
+                    return@key
                 }
 
                 // Heading 1 / 2 / 3 (#, ##, ###)
@@ -1491,8 +1492,9 @@ internal fun RichMarkdownBody(
                         .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
                         .trim()
 
-                    Text(
-                        text = cleanMarkdownAsterisks(headerClean),
+                    LiveMarkdownText(
+                        reveal = revealBlocks,
+                        text = AnnotatedString(cleanMarkdownAsterisks(headerClean)),
                         fontFamily = GoogleSans,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
@@ -1526,7 +1528,8 @@ internal fun RichMarkdownBody(
                                     .background(accent)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
+                            LiveMarkdownText(
+                                reveal = revealBlocks,
                                 text = annotatedLine,
                                 fontFamily = GoogleSans,
                                 fontSize = 14.sp,
@@ -1561,7 +1564,8 @@ internal fun RichMarkdownBody(
                                 color = accent
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            LiveMarkdownText(
+                                reveal = revealBlocks,
                                 text = annotatedLine,
                                 fontFamily = GoogleSans,
                                 fontSize = 14.sp,
@@ -1578,7 +1582,8 @@ internal fun RichMarkdownBody(
                         }
                     } else {
                         val annotatedLine = remember(trimmed, isDark, accent) { parseMarkdownAnnotatedString(trimmed, isDark, accent) }
-                        Text(
+                        LiveMarkdownText(
+                            reveal = revealBlocks,
                             text = annotatedLine,
                             fontFamily = GoogleSans,
                             fontSize = 14.sp,
@@ -1643,8 +1648,8 @@ internal fun MarkdownCodeBlockCard(
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (isDark) Color(0xFF16151E) else Color(0xFF211F2B),
-        border = BorderStroke(0.8.dp, if (isDark) Color(0xFF2E2B3D) else Color(0xFF3A374C)),
+        color = if (isDark) Color(0xFF1B1216) else Color(0xFF28171E),
+        border = BorderStroke(0.8.dp, if (isDark) Color(0xFF39252C) else Color(0xFF54313D)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
@@ -1654,7 +1659,7 @@ internal fun MarkdownCodeBlockCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isDark) Color(0xFF1F1D2A) else Color(0xFF2A2838))
+                    .background(if (isDark) Color(0xFF26171D) else Color(0xFF351E28))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1663,7 +1668,7 @@ internal fun MarkdownCodeBlockCard(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFB3AEC2)
+                    color = Color(0xFFC9A8B5)
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Row(
@@ -1684,7 +1689,7 @@ internal fun MarkdownCodeBlockCard(
                     Icon(
                         imageVector = if (isCodeCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
                         contentDescription = "Copy code",
-                        tint = if (isCodeCopied) Color(0xFF4CAF50) else Color(0xFFAFAABF),
+                        tint = if (isCodeCopied) Color(0xFF4CAF50) else Color(0xFFCEB0BC),
                         modifier = Modifier.size(12.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1692,7 +1697,7 @@ internal fun MarkdownCodeBlockCard(
                         text = if (isCodeCopied) "Copied" else "Copy",
                         fontFamily = GoogleSans,
                         fontSize = 10.5.sp,
-                        color = if (isCodeCopied) Color(0xFF4CAF50) else Color(0xFFAFAABF)
+                        color = if (isCodeCopied) Color(0xFF4CAF50) else Color(0xFFCEB0BC)
                     )
                 }
             }
@@ -1709,7 +1714,7 @@ internal fun MarkdownCodeBlockCard(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     lineHeight = 17.5.sp,
-                    color = Color(0xFFEDE9F6)
+                    color = Color(0xFFF7E3EC)
                 )
             }
         }
@@ -1723,7 +1728,7 @@ internal fun MarkdownCodeBlockCard(
 internal fun parseMarkdownAnnotatedString(
     raw: String,
     isDark: Boolean = true,
-    accent: Color = Color(0xFF9B72CB)
+    accent: Color = Color(0xFFDE3163)
 ): AnnotatedString {
     // 1. Clean HTML tags and leading header markers in paragraph context
     var clean = raw
@@ -1760,7 +1765,7 @@ internal fun parseMarkdownAnnotatedString(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
-                            background = if (isDark) Color(0xFF2B2838) else Color(0xFFE8E4F3),
+                            background = if (isDark) Color(0xFF352027) else Color(0xFFF6E2EB),
                             color = accent
                         )
                     ) {
@@ -1907,14 +1912,14 @@ internal fun MarkdownTableCard(
         widths
     }
 
-    val cardBorder = if (isDark) Color(0xFF383347) else Color(0xFFD4CFE2)
-    val headerBg = if (isDark) Color(0xFF221F2F) else Color(0xFFEDE9F7)
-    val headerTextColor = if (isDark) Color(0xFFF3EEFC) else Color(0xFF1E1A29)
-    val dividerColor = if (isDark) Color(0xFF2E2A3C) else Color(0xFFE2DEEE)
+    val cardBorder = if (isDark) Color(0xFF52313D) else Color(0xFFE8CCD8)
+    val headerBg = if (isDark) Color(0xFF2D1A22) else Color(0xFFF9E9EF)
+    val headerTextColor = if (isDark) Color(0xFFFAEDF2) else Color(0xFF301923)
+    val dividerColor = if (isDark) Color(0xFF41262F) else Color(0xFFF3DBE4)
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isDark) Color(0xFF14131C) else Color(0xFFFAFAFE),
+        color = if (isDark) Color(0xFF1B1216) else Color(0xFFFFFAFB),
         border = BorderStroke(1.dp, cardBorder),
         shadowElevation = 1.dp,
         modifier = Modifier
@@ -1983,9 +1988,9 @@ internal fun MarkdownTableCard(
                 dataRows.forEachIndexed { rowIndex, rowCols ->
                     val isEven = rowIndex % 2 == 0
                     val rowBg = if (isDark) {
-                        if (isEven) Color(0xFF14131C) else Color(0xFF1A1824)
+                        if (isEven) Color(0xFF1B1216) else Color(0xFF23161B)
                     } else {
-                        if (isEven) Color(0xFFFAFAFE) else Color(0xFFF4F2F9)
+                        if (isEven) Color(0xFFFFFAFB) else Color(0xFFFBF0F4)
                     }
 
                     Row(
@@ -2016,7 +2021,7 @@ internal fun MarkdownTableCard(
                                     fontSize = 12.5.sp,
                                     lineHeight = 17.sp,
                                     textAlign = alignment,
-                                    color = if (isDark) Color(0xFFE5E0EE) else Color(0xFF2B2836)
+                                    color = if (isDark) Color(0xFFF4E0E8) else Color(0xFF3B242D)
                                 )
                             }
                             if (colIndex < colCount - 1) {
@@ -2079,8 +2084,8 @@ internal fun SlimChatInputBar(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = if (isDark) Color(0xFF201F29) else Color(0xFFECEBF5),
-        border = BorderStroke(1.dp, if (isDark) Color(0xFF322F40) else Color(0xFFDBD8E6)),
+        color = if (isDark) Color(0xFF291920) else Color(0xFFFAECF1),
+        border = BorderStroke(1.dp, if (isDark) Color(0xFF492A35) else Color(0xFFEED5DF)),
         shadowElevation = 3.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -2100,14 +2105,14 @@ internal fun SlimChatInputBar(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isDark) Color(0xFF2C2A3A) else Color(0xFFDDD9EB),
+                        color = if (isDark) Color(0xFF3A202B) else Color(0xFFF2D6E1),
                         modifier = Modifier.size(30.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "Attach",
-                                tint = if (isDark) Color(0xFFE3DFEC) else Color(0xFF3D384D),
+                                tint = if (isDark) Color(0xFFF6E1E9) else Color(0xFF593141),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -2137,7 +2142,7 @@ internal fun SlimChatInputBar(
                             Icon(
                                 imageVector = Icons.Default.Description,
                                 contentDescription = null,
-                                tint = Color(0xFF9B72CB),
+                                tint = if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940),
                                 modifier = Modifier.size(20.dp)
                             )
                         },
@@ -2161,7 +2166,7 @@ internal fun SlimChatInputBar(
                             Icon(
                                 imageVector = Icons.Default.Image,
                                 contentDescription = null,
-                                tint = Color(0xFF4285F4),
+                                tint = Color(0xFFA41D46),
                                 modifier = Modifier.size(20.dp)
                             )
                         },
@@ -2209,7 +2214,7 @@ internal fun SlimChatInputBar(
                     fontSize = 14.5.sp,
                     color = if (isDark) Color.White else Color(0xFF1D1B20)
                 ),
-                cursorBrush = SolidColor(Color(0xFF9B72CB)),
+                cursorBrush = SolidColor(Color(0xFFDE3163)),
                 singleLine = false,
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -2223,7 +2228,7 @@ internal fun SlimChatInputBar(
                                 text = "Ask anything...",
                                 fontFamily = GoogleSans,
                                 fontSize = 14.sp,
-                                color = if (isDark) Color(0xFF868291) else Color(0xFF8E8B99)
+                                color = if (isDark) Color(0xFFA48692) else Color(0xFF826973)
                             )
                         }
                         innerTextField()
@@ -2239,7 +2244,7 @@ internal fun SlimChatInputBar(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_chat_mic),
                     contentDescription = "Voice Dictation",
-                    tint = if (isDark) Color(0xFFCAC4D0) else Color(0xFF5F5D6B),
+                    tint = if (isDark) Color(0xFFDDC1CB) else Color(0xFF6E535F),
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -2254,7 +2259,7 @@ internal fun SlimChatInputBar(
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF9B72CB), Color(0xFF7B52AB))
+                                listOf(Color(0xFFDE3163), Color(0xFF8F1638))
                             )
                         )
                         .clickable { onStop() },
@@ -2275,10 +2280,10 @@ internal fun SlimChatInputBar(
                         .background(
                             if (isReadyToSend) {
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF4285F4), Color(0xFF9B72CB))
+                                    listOf(Color(0xFFA41D46), Color(0xFFDE3163))
                                 )
                             } else {
-                                SolidColor(if (isDark) Color(0xFF2C2A36) else Color(0xFFDDD9E8))
+                                SolidColor(if (isDark) Color(0xFF37212B) else Color(0xFFEDD5DF))
                             }
                         )
                         .clickable(enabled = isReadyToSend) { onSend() },
@@ -2287,7 +2292,7 @@ internal fun SlimChatInputBar(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_chat_send),
                         contentDescription = "Send",
-                        tint = if (isReadyToSend) Color.White else if (isDark) Color(0xFF6B6777) else Color(0xFFA5A3B0),
+                        tint = if (isReadyToSend) Color.White else if (isDark) Color(0xFF987B87) else Color(0xFF947D87),
                         modifier = Modifier
                             .size(17.dp)
                             .padding(start = 2.dp)

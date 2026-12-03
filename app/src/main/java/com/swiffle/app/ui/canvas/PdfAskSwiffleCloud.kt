@@ -131,9 +131,9 @@ internal fun PdfAskSwiffleCloud(
         animationSpec = tween(260, easing = SwiffleMotion.Standard),
         label = "pdf_reply_anchor"
     )
-    val textPrimary = if (isDark) Color(0xFFF3F7FF) else Color(0xFF10223F)
-    val textMuted = if (isDark) Color(0xFFB4C7E1) else Color(0xFF455E7D)
-    val accent = if (isDark) Color(0xFFA6CBFF) else Color(0xFF214B84)
+    val textPrimary = if (isDark) Color(0xFFFFF3F6) else Color(0xFF32151E)
+    val textMuted = if (isDark) Color(0xFFD9B5C0) else Color(0xFF704052)
+    val accent = if (isDark) Color(0xFFFFAEC7) else Color(0xFF971939)
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp *
         if (keyboardVisible) 0.17f else 0.29f).dp.coerceIn(54.dp, 245.dp)
     val shape = RoundedCornerShape(26.dp)
@@ -162,7 +162,7 @@ internal fun PdfAskSwiffleCloud(
                 modifier = Modifier.widthIn(max = 410.dp)
                     // Draw the rounded glass around the *animated* bounds, not the final child.
                     .swiffleLiquidGlass(
-                        shape, isDark, accentRose = accent, readableBackdrop = true, coolNavy = true
+                        shape, isDark, readableBackdrop = true
                     )
                     .animateContentSize(
                         animationSpec = tween(300, easing = SwiffleMotion.Standard),
@@ -262,7 +262,7 @@ private fun ReplySwifflePill(
     textMuted: Color,
     accent: Color
 ) {
-    val tint = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF274B79).copy(alpha = 0.055f)
+    val tint = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFA21E47).copy(alpha = 0.055f)
     Row(
         modifier = Modifier.fillMaxWidth().clip(CircleShape).background(tint)
             .border(1.dp, textMuted.copy(alpha = 0.24f), CircleShape),
@@ -299,7 +299,7 @@ private fun ReplySwifflePill(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send reply",
                     tint = if (!sendEnabled) textMuted.copy(alpha = 0.66f)
-                        else if (isDark) Color(0xFF102747) else Color.White,
+                        else if (isDark) Color(0xFF421223) else Color.White,
                     modifier = Modifier.size(17.dp)
                 )
             }
@@ -311,8 +311,8 @@ private fun ReplySwifflePill(
 @Composable
 private fun SwiffleThinkingWave(isDark: Boolean) {
     val colors = remember(isDark) {
-        if (isDark) listOf(Color(0xFFA9D3FF), Color(0xFF76AEF2), Color(0xFF5F8DD2))
-        else listOf(Color(0xFF1D3D70), Color(0xFF2E65A9), Color(0xFF4D83C4))
+        if (isDark) listOf(Color(0xFFFFAEC7), Color(0xFFFF759D), Color(0xFFF35B82))
+        else listOf(Color(0xFF941635), Color(0xFFBC2350), Color(0xFFC8295A))
     }
     val phase = rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
         initialValue = 0f,

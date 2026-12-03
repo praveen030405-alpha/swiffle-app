@@ -10,22 +10,22 @@
         android:pivotX="54"
         android:pivotY="54">
         <path
-            android:fillColor="#FFFFFF"
+            android:fillColor="#FFF3F7"
             android:pathData="M 18,45 L 58,37 L 46,55 L 22,51 Z" />
         <path
             android:fillColor="#FFFFFF"
             android:pathData="M 18,45 L 86,21 L 58,37 Z" />
         <path
-            android:fillColor="#FFFFFF"
+            android:fillColor="#FCE0E8"
             android:pathData="M 86,21 L 66,61 L 46,55 L 58,37 Z" />
         <path
-            android:fillColor="#FFFFFF"
+            android:fillColor="#FAC0D1"
             android:pathData="M 66,61 L 82,69 L 62,78 L 55,69 Z" />
         <path
-            android:fillColor="#FFFFFF"
+            android:fillColor="#FAC0D1"
             android:pathData="M 46,55 L 66,61 L 55,69 Z" />
         <path
-            android:fillColor="#FFFFFF"
+            android:fillColor="#FFF3F7"
             android:pathData="M 46,55 L 55,69 L 31,87 Z" />
     </group>
 </vector>

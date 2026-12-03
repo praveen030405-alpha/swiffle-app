@@ -28,6 +28,7 @@ import com.swiffle.app.ai.SwiffleAiConfig
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.theme.LocalSwiffleColors
 
 private val extraGlassCardShape = RoundedCornerShape(20.dp)
 private val extraGlassFieldShape = RoundedCornerShape(14.dp)
@@ -44,7 +45,7 @@ fun GoogleCloudAndAiProvidersSubpage(
     val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
-    val accentBlue = Color(0xFF0078D4)
+    val brandAccent = LocalSwiffleColors.current.primaryAccent
 
     var geminiKeyInput by remember {
         val prefs = context.getSharedPreferences(SwiffleAiConfig.SYNC_PREFS_NAME, android.content.Context.MODE_PRIVATE)
@@ -87,7 +88,7 @@ fun GoogleCloudAndAiProvidersSubpage(
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.5.sp,
                 letterSpacing = 0.8.sp,
-                color = accentBlue,
+                color = brandAccent,
                 modifier = Modifier.padding(start = 4.dp)
             )
 
@@ -255,7 +256,7 @@ fun AboutSwiffleSubpage(
                         text = "Version 1.0.0 • Production Build (ARM64-v8a)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
-                        color = Color(0xFF0078D4)
+                        color = LocalSwiffleColors.current.primaryAccent
                     )
                     Text(
                         text = "Next-generation PDF, Excel (.xlsx), and Word (.docx) workspace combining native vector document rendering, optical font synthesis, and hybrid RAG intelligence.",

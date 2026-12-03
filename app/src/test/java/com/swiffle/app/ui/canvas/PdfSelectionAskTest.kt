@@ -97,6 +97,14 @@ class PdfSelectionAskTest {
     }
 
     @Test
+    fun fadeOnlyAppliesToAppendedTextAndKeepsSurrogatePairsTogether() {
+        assertEquals(0, appendedMarkdownStart("", "Answer"))
+        assertEquals(6, appendedMarkdownStart("Answer", "Answer continues"))
+        assertEquals(6, appendedMarkdownStart("*Answer", "Answer"))
+        assertEquals(3, appendedMarkdownStart("Hi \uD83D", "Hi \uD83D\uDE00"))
+    }
+
+    @Test
     fun missingProviderNeverProducesAPlaceholderAnswer() = runTest {
         val states = mutableListOf<PdfSelectionAnswerState>()
         collectPdfSelectionAnswer(flowOf(
