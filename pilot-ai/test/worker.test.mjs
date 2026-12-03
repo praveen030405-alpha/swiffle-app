@@ -81,10 +81,87 @@ test("rejects oversized text and normalizes upstream errors", async () => {
 });
 test("chat and image quotas are independent and the eleventh chat is blocked", async () => {
   const { env, request } = fixture();
-  const stub = async () => new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  const stub = async () => new Response('data: {"choices":[{"delta":{"content":"Test answer"}}]}\n\ndata: [DONE]\n\n', { headers: { "Content-Type": "text/event-stream" } });
   const results = await Promise.all(Array.from({ length: 11 }, () => handle(request("chat", question), env, stub)));
   assert.equal(results.filter(r => r.ok).length, 10);
   assert.equal(results.filter(r => r.status === 429).length, 1);
   env.AI = { run: async () => ({ image: btoa(String.fromCharCode(137,80,78,71)) }) };
   assert.equal((await handle(request("images", { prompt: "book" }), env)).status, 200);
+});
+
+const sse = body => new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+const answer = text => 'data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\ndata: [DONE]\n\n';
+
+test("uses the OpenRouter free router first and ignores caller model and provider overrides", async () => {
+  const { env, request } = fixture();
+  env.OPENROUTER_API_KEY = "openrouter-fixture-only";
+  const res = await handle(request("chat", { ...question, model: "paid", provider: { allow_fallbacks: true } }), env, async (url, opts) => {
+    assert.equal(url, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(opts.headers.Authorization, "Bearer openrouter-fixture-only");
+    const body = JSON.parse(opts.body);
+    assert.equal(body.model, "openrouter/free");
+    assert.equal(body.provider, undefined);
+    assert.equal(body.max_tokens, 1400);
+    assert.equal(opts.redirect, "error");
+    return sse(answer("Free response"));
+  });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Free response/);
+});
+
+test("falls back to configured Groq after HTTP rate limiting or an empty OpenRouter stream", async () => {
+  for (const response of [
+    () => new Response("private upstream details", { status: 429 }),
+    () => sse(': heartbeat\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: [DONE]\n\n'),
+  ]) {
+    const { env, request } = fixture();
+    env.OPENROUTER_API_KEY = "openrouter-fixture-only";
+    const attempted = [];
+    const res = await handle(request("chat", question), env, async (url, options) => {
+      attempted.push(url);
+      if (attempted.length === 1) return response();
+      assert.equal(options.headers.Authorization, "Bearer test-server-key");
+      return sse(answer("Groq response"));
+    });
+    assert.deepEqual(attempted, [
+      "https://openrouter.ai/api/v1/chat/completions",
+      "https://api.groq.com/openai/v1/chat/completions",
+    ]);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /Groq response/);
+  }
+});
+
+test("never retries policy refusals or replaces a mid-stream response", async () => {
+  const { env, request } = fixture();
+  env.OPENROUTER_API_KEY = "openrouter-fixture-only";
+  let calls = 0;
+  const blocked = await handle(request("chat", question), env, async () => {
+    calls++;
+    return sse('data: {"choices":[{"finish_reason":"content_filter"}]}\n\n');
+  });
+  assert.equal(blocked.status, 502);
+  assert.equal(calls, 1);
+  const partial = await handle(request("chat", question), env, async () => {
+    calls++;
+    return sse('data: {"choices":[{"delta":{"content":"Partial answer"}}]}\n\ndata: {"error":{"code":503,"message":"private detail"}}\n\n');
+  });
+  assert.equal(partial.status, 200);
+  const content = await partial.text();
+  assert.match(content, /Partial answer/);
+  assert.doesNotMatch(content, /private detail|\[DONE\]/);
+  assert.equal(calls, 2);
+});
+
+test("without a fallback key a rate-limited OpenRouter request does not contact Groq", async () => {
+  const { env, request } = fixture();
+  delete env.GROQ_API_KEY;
+  env.OPENROUTER_API_KEY = "openrouter-fixture-only";
+  let calls = 0;
+  const res = await handle(request("chat", question), env, async () => {
+    calls++;
+    return new Response(null, { status: 429 });
+  });
+  assert.equal(res.status, 429);
+  assert.equal(calls, 1);
 });

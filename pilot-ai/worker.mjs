@@ -1,4 +1,4 @@
-const MODEL = "openai/gpt-oss-20b";
+import { hasChatProvider, routeChat } from "./chat-router.mjs";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const LIMITS = { chat: 10, images: 2 };
 const MAX_BODY = 77_000;
@@ -81,7 +81,7 @@ export async function handle(request, env, fetchChat = fetch) {
   const digest = await sha256(token);
   const tester = Object.hasOwn(testers, digest) ? testers[digest] : null;
   if (typeof tester !== "string" || !/^[a-z0-9_-]{1,40}$/.test(tester)) return error(401, "A valid Swiffle pilot invite is required.");
-  if (kind === "chat" && !env.GROQ_API_KEY || kind === "images" && !env.AI) return error(503, "This model has not been configured.");
+  if ((kind === "chat" && !hasChatProvider(env)) || (kind === "images" && !env.AI)) return error(503, "This model has not been configured.");
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get("Content-Type") ?? "")) return error(415, "Expected a JSON request.");
   let body;
   try { body = await readBody(request); } catch (cause) {
@@ -95,20 +95,15 @@ export async function handle(request, env, fetchChat = fetch) {
     });
     if (!allowed.ok) return allowed;
     if (kind === "chat") {
-      const upstream = await fetchChat("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST", headers: { Authorization: "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
-        signal: request.signal,
-        body: JSON.stringify({
-          model: MODEL, stream: true, max_completion_tokens: 1400, reasoning_effort: "low",
-          messages: body.messages.map(({ role, content }) => ({ role, content }))
-        }),
+      const routed = await routeChat({
+        env,
+        requestSignal: request.signal,
+        fetchChat,
+        messages: body.messages.map(({ role, content }) => ({ role, content })),
       });
-      if (upstream.status === 429) return error(429, "The model provider is currently rate limited.");
-      if (!upstream.ok || !upstream.body || !upstream.headers.get("content-type")?.includes("text/event-stream")) {
-        await upstream.body?.cancel();
-        return error(502, "The chat model could not complete this request.");
-      }
-      return new Response(upstream.body, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      if (routed.response) return routed.response;
+      if (routed.status === 429) return error(429, "The model provider is currently rate limited.");
+      return error(502, "The configured chat providers could not complete this request.");
     }
     const result = await env.AI.run(IMAGE_MODEL, { prompt: body.prompt.trim(), steps: 4 });
     if (typeof result?.image !== "string" || result.image.length > 7_000_000) return error(502, "The model returned no supported image.");
