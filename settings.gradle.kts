@@ -1,4 +1,14 @@
 pluginManagement {
+    // The installed AGP bundles an R8 older than Kotlin 2.3's supported 9.x floor.
+    // Override it only for the explicit minification experiment.
+    buildscript {
+        repositories { google() }
+        dependencies {
+            if (gradle.startParameter.projectProperties["swifflePreviewMinify"] == "true") {
+                classpath("com.android.tools:r8:9.0.32")
+            }
+        }
+    }
     repositories {
         google {
             content {
