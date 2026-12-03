@@ -143,7 +143,7 @@ data class ToolItem(
 fun ImageToPdfScreen(
     onBack: () -> Unit,
     onOpenPdf: (Uri, String) -> Unit = { _, _ -> },
-    vm: ConversionViewModel = viewModel()
+    vm: ConversionViewModel = viewModel(key = "image-to-pdf-draft")
 ) {
     val context = LocalContext.current
     val haptic  = LocalHapticFeedback.current
@@ -271,7 +271,7 @@ fun ImageToPdfScreen(
             HubScreen.REVIEW_CONVERT -> currentScreen = HubScreen.IMAGE_TO_PDF
             HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.PDF_TO_MARKDOWN, HubScreen.EXCEL_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
             HubScreen.SMART_SCAN_DOCS, HubScreen.SMART_SCAN_ID_CARD -> {
-                currentScreen = if (vm.images.value.isNotEmpty()) {
+                currentScreen = if (vm.hasScanPagesOrPending) {
                     HubScreen.REVIEW_CONVERT
                 } else scannerSourceScreen
             }
@@ -400,7 +400,7 @@ fun ImageToPdfScreen(
                         vm.addImage(uri)
                     },
                     onClose = {
-                        currentScreen = if (vm.images.value.isNotEmpty()) HubScreen.REVIEW_CONVERT else scannerSourceScreen
+                        currentScreen = if (vm.hasScanPagesOrPending) HubScreen.REVIEW_CONVERT else scannerSourceScreen
                     }
                 )
             }
@@ -412,7 +412,7 @@ fun ImageToPdfScreen(
                         vm.addImage(uri)
                     },
                     onClose = {
-                        currentScreen = if (vm.images.value.isNotEmpty()) HubScreen.REVIEW_CONVERT else scannerSourceScreen
+                        currentScreen = if (vm.hasScanPagesOrPending) HubScreen.REVIEW_CONVERT else scannerSourceScreen
                     }
                 )
             }
@@ -748,6 +748,7 @@ private fun FluentImageToPdfStudioLanding(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val images by vm.images.collectAsState()
+    val draft by vm.scanDraftStatus.collectAsState()
     val recentConversions by vm.recentConversions.collectAsState()
     val brand = LocalSwiffleColors.current
     val chooseImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -805,13 +806,17 @@ private fun FluentImageToPdfStudioLanding(
                         }
                     }
                 }
+                when {
+                    draft.isRestoring -> Text("Restoring your scan draft…", style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                    draft.pendingOperations > 0 -> Text("Saving your scan draft…", style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                }
                 if (images.isNotEmpty()) {
                     OutlinedButton(
                         onClick = onNavigateToReview,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
-                    ) { Text("Review " + imagePdfPageCount(images.size)) }
+                    ) { Text("Resume draft · " + imagePdfPageCount(images.size)) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Recent PDFs", style = MaterialTheme.typography.titleMedium,
@@ -890,6 +895,7 @@ private fun FluentReviewAndConvertSubScreen(
     val haptic  = LocalHapticFeedback.current
 
     val images by vm.images.collectAsState()
+    val draft by vm.scanDraftStatus.collectAsState()
     val state  by vm.conversionState.collectAsState()
 
     var config by remember { mutableStateOf(ImagePdfConfig()) }
@@ -973,26 +979,38 @@ private fun FluentReviewAndConvertSubScreen(
         )
     }
 
-    // Wide Success State Dialog (Bug 4: Clears images on Done / Open Viewer!)
     if (state is ConversionState.Success) {
         val s = state as ConversionState.Success
-        ConversionSuccessDialog(
+        fun completeFlow() {
+            vm.clearImages()
+            vm.resetState()
+            onFinishedConversion()
+        }
+
+        CompletedPdfActionsDialog(
+            contentUri = s.contentUri,
             file = s.outputFile,
             formattedSize = s.formattedSize,
             pageCount = images.size,
-            onOpenInViewer = {
-                val uri = s.contentUri
-                val name = s.outputFile.name
-                vm.clearImages()
-                vm.resetState()
+            onOpenPdf = { uri, name ->
+                completeFlow()
                 onOpenPdf(uri, name)
-                onFinishedConversion()
             },
-            onDone = {
-                vm.clearImages()
-                vm.resetState()
-                onFinishedConversion()
-            }
+            onAskPdf = { uri, _ ->
+                val askIntent = Intent(context, com.swiffle.app.ui.canvas.PdfViewerActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/pdf")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .putExtra("swiffle.openAsk", true)
+                try {
+                    context.startActivity(askIntent)
+                    completeFlow()
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(context, "Couldn’t open Ask Swiffle for this PDF.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onRenamed = { change -> vm.onCompletedPdfRenamed(context, change) },
+            onDone = ::completeFlow
         )
     }
     val conversionError = state as? ConversionState.Error
@@ -1033,7 +1051,7 @@ private fun FluentReviewAndConvertSubScreen(
                         Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
                             Button(
                                 onClick = { showConfigSheet = true },
-                                enabled = state !is ConversionState.Converting,
+                                enabled = state !is ConversionState.Converting && !draft.isRestoring && draft.pendingOperations == 0,
                                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 12.dp)
                                     .heightIn(min = 48.dp).testTag("image_pdf_configure"),
@@ -1050,7 +1068,10 @@ private fun FluentReviewAndConvertSubScreen(
             Box(Modifier.fillMaxSize().padding(padding).padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(FluentIcons.DocumentPdf, null, tint = brand.textSecondary, modifier = Modifier.size(32.dp))
-                    Text("No pages to review", style = MaterialTheme.typography.titleMedium, color = brand.textPrimary)
+                    Text(
+                        if (draft.isRestoring || draft.pendingOperations > 0) "Preparing your scan draft…" else "No pages to review",
+                        style = MaterialTheme.typography.titleMedium, color = brand.textPrimary
+                    )
                     TextButton(onClick = onBack) { Text("Back to Image to PDF") }
                 }
             }
@@ -1637,38 +1658,5 @@ private fun ConversionBackdropLoader(message: String) {
         confirmButton = {},
         containerColor = brand.bgSurface,
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
-    )
-}
-
-@Composable
-private fun ConversionSuccessDialog(
-    file: File,
-    formattedSize: String,
-    pageCount: Int,
-    onOpenInViewer: () -> Unit,
-    onDone: () -> Unit
-) {
-    val brand = LocalSwiffleColors.current
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("PDF created", fontFamily = ClaudeSerif, color = brand.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(file.name, style = MaterialTheme.typography.bodyLarge, color = brand.textPrimary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(imagePdfPageCount(pageCount) + " · " + formattedSize,
-                    style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onOpenInViewer,
-                colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("image_pdf_open")
-            ) { Text("Open PDF") }
-        },
-        dismissButton = { TextButton(onClick = onDone) { Text("Done") } },
-        containerColor = brand.bgSurface,
-        icon = { Icon(Icons.Filled.Check, null, tint = brand.primaryAccent) }
     )
 }

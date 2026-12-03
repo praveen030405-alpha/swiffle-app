@@ -1115,6 +1115,7 @@ fun PdfCanvasScreen(
     transparentOpening: Boolean = isExternalWindow,
     sourcePage: Int = 0,
     sourceQuote: String? = null,
+    openAskOnReady: Boolean = false,
     onOpeningChanged: (Boolean) -> Unit = {}
 
 ) {
@@ -1326,7 +1327,10 @@ fun PdfCanvasScreen(
 
     val keepScreenAwake = remember { globalPrefs.getBoolean("pref_keep_screen_awake", true) }
 
-    // Clean start: All documents open from the beginning (Page 1) without stale reading locks
+    // A source link always wins over the last reading position.
+    val readingPositions = remember(context) { PdfReadingPositions(context) }
+    val readingPositionKey = remember(pdfUri) { readingPositions.keyFor(pdfUri) }
+    val savedReadingPosition = remember(readingPositionKey) { readingPositions.load(readingPositionKey) }
 
 
 
@@ -2041,18 +2045,20 @@ fun PdfCanvasScreen(
     var sourcePassageOpened by rememberSaveable(pdfUri, sourcePage, sourceQuote) { mutableStateOf(false) }
     LaunchedEffect(pdfUri, sourcePage, sourceQuote, pdfNativePtr, pageCount, screenWidth,
         screenHeight, pageLayoutData.tops.size) {
-        if (sourcePage !in 1..pageCount || screenWidth <= 0 || screenHeight <= 0 ||
-            sourcePage > pageLayoutData.tops.size) return@LaunchedEffect
-        val firstOpen = !sourcePageOpened
-        if (firstOpen) {
-            jumpToPdfSource(sourcePage, sourceQuote)
+        if (pageCount <= 0 || screenWidth <= 0 || screenHeight <= 0) return@LaunchedEffect
+        val openingPage = initialPdfPage(sourcePage, pageCount, savedReadingPosition)
+        if (openingPage > pageLayoutData.tops.size) return@LaunchedEffect
+        val explicitSource = sourcePage in 1..pageCount
+        if (!sourcePageOpened) {
+            if (openingPage > 1 || explicitSource) {
+                jumpToPdfSource(openingPage, sourceQuote.takeIf { explicitSource })
+            }
             sourcePageOpened = true
-            sourcePassageOpened = sourceQuote.isNullOrBlank() || pdfNativePtr != 0L
-        } else if (!sourcePassageOpened && pdfNativePtr != 0L) {
+            sourcePassageOpened = !explicitSource || sourceQuote.isNullOrBlank() || pdfNativePtr != 0L
+        } else if (explicitSource && !sourcePassageOpened && pdfNativePtr != 0L) {
             sourcePassageOpened = true
             val expectedTop = if (isLandscape) landscapeTopClearance else topPaddingPx
             val expectedOffset = clampY(expectedTop - getPageTopAt1x(sourcePage - 1), 1f)
-            // If the reader already moved or zoomed, don't yank them back when native text arrives.
             if (kotlin.math.abs(offsetY - expectedOffset) <= 12f && kotlin.math.abs(scale - 1f) <= .02f) {
                 jumpToPdfSource(sourcePage, sourceQuote)
             }
@@ -2858,6 +2864,38 @@ fun PdfCanvasScreen(
     }
 
     val latestReaderVisibility by rememberUpdatedState(visibilityStateState.value)
+
+    val readingPage = visibilityStateState.value.currentPage
+    // Save only the latest stable page, not every intermediate page during a fling.
+    LaunchedEffect(readingPositionKey, sourcePageOpened, pageCount, readingPage) {
+        if (sourcePageOpened && readingPage in 1..pageCount) {
+            delay(350)
+            readingPositions.save(readingPositionKey, readingPage, pageCount)
+        }
+    }
+
+    fun openAskForPage(page: Int) {
+        askSwifflePage = page
+        askSwiffleText = if (pdfNativePtr != 0L && page in 1..pageCount) {
+            runCatching { PageGeometryCache.getOrLoad(page, pdfNativePtr).text }.getOrDefault("")
+        } else ""
+        dismissAskSwiffleCloud()
+        showAskSwiffleSheet = true
+    }
+
+    var askOpenedFromResult by rememberSaveable(pdfUri, openAskOnReady) { mutableStateOf(false) }
+    LaunchedEffect(openAskOnReady, sourcePageOpened, pageCount) {
+        if (openAskOnReady && sourcePageOpened && pageCount > 0 && !askOpenedFromResult) {
+            askOpenedFromResult = true
+            openAskForPage(initialPdfPage(sourcePage, pageCount, savedReadingPosition))
+        }
+    }
+    LaunchedEffect(pdfNativePtr, showAskSwiffleSheet, askSwifflePage) {
+        if (showAskSwiffleSheet && pdfNativePtr != 0L && askSwiffleText.isBlank() && askSwifflePage in 1..pageCount) {
+            askSwiffleText = runCatching { PageGeometryCache.getOrLoad(askSwifflePage, pdfNativePtr).text }.getOrDefault("")
+        }
+    }
+
 
     // Warm the active page ahead of a press. Cache access and publication stay on
     // Main; extraction stays on I/O. A press joining this work cannot index twice.
@@ -5996,18 +6034,7 @@ fun PdfCanvasScreen(
 
                     },
 
-            onOpenAskSwiffle = {
-                val page = visibilityStateState.value.currentPage
-                val pageText = try {
-                    if (pdfNativePtr != 0L && page in 1..pageCount) {
-                        PageGeometryCache.getOrLoad(page, pdfNativePtr).text
-                    } else ""
-                } catch (_: Exception) { "" }
-                askSwifflePage = page
-                askSwiffleText = pageText
-                dismissAskSwiffleCloud()
-                showAskSwiffleSheet = true
-            },
+            onOpenAskSwiffle = { openAskForPage(visibilityStateState.value.currentPage) },
 
             isEditMode = isEditModeActive,
             hasUnsavedEdits = editableObjects.any { it.isMovedOrModified } || inpaintedPatches.isNotEmpty(),

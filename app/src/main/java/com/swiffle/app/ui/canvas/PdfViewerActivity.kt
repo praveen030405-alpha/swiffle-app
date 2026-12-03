@@ -73,6 +73,7 @@ class PdfViewerActivity : ComponentActivity() {
                         isExternalWindow = true,
                         sourcePage = intent.getIntExtra("swiffle.sourcePage", 0),
                         sourceQuote = intent.getStringExtra("swiffle.sourceQuote")?.take(240),
+                        openAskOnReady = intent.getBooleanExtra("swiffle.openAsk", false),
                         onOpeningChanged = ::setOpeningBlur
                     )
                 }
