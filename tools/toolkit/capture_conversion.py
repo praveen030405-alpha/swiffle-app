@@ -275,12 +275,15 @@ def inspect_image_and_camera():
     capture("12-image-pdf-created", "PDF created")
     tap("Rename PDF")
     tap("File name")
-    adb("shell", "input", "keycombination", "113", "29")
+    # On some emulator IMEs Ctrl+A does not select Compose's existing field contents.
+    # Move to the end and erase up to the app's input limit before entering the name.
+    adb("shell", "input", "keyevent", "123", *(["67"] * 124))
     adb("shell", "input", "text", "Swiffle_Recovery_Test")
+    find(("Swiffle_Recovery_Test",))
     tap("Rename")
-    capture("13-image-pdf-renamed", "~Swiffle_Recovery_Test.pdf")
+    capture("13-image-pdf-renamed", "Swiffle_Recovery_Test.pdf")
     tap("Ask about PDF")
-    capture("14-ask-completed-pdf", "New Session", "~Document Context Selected", "~Ask Swiffle")
+    capture("14-ask-completed-pdf", "New Session")
     return_toolkit()
 
 
