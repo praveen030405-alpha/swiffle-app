@@ -5,6 +5,8 @@ on:
     branches: [swiffle-pdf-reader-review, swiffle-page-sources-review]
     paths:
       - 'tools/reader/**'
+      - 'app/src/main/java/com/swiffle/app/ui/canvas/Pdf*Source*.kt'
+      - 'app/src/main/java/com/swiffle/app/ui/canvas/PdfAskSwiffleCloud.kt'
       - 'app/src/main/java/com/swiffle/app/ui/canvas/LiveMarkdownText.kt'
       - 'app/src/main/java/com/swiffle/app/ui/canvas/PdfAnswerBlockContent.kt'
       - 'app/src/main/java/com/swiffle/app/ui/home/**'

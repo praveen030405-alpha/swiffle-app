@@ -2023,6 +2023,8 @@ fun PdfCanvasScreen(
 
 
 
+    var pdfNativePtr by remember { mutableLongStateOf(0L) }
+
     fun jumpToPdfSource(page: Int, quote: String?) {
         if (page !in 1..pageCount) return
         val y = if (pdfNativePtr != 0L && !quote.isNullOrBlank()) runCatching {
@@ -2113,7 +2115,6 @@ fun PdfCanvasScreen(
 
 
 
-    var pdfNativePtr by remember { mutableLongStateOf(0L) }
 
     
 
