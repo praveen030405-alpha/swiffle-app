@@ -65,7 +65,6 @@ import com.swiffle.app.R
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ai.SwiffleAiTask
-import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.theme.GoogleSans
@@ -176,7 +175,6 @@ Directives:
 internal fun AskSwiffleBottomSheet(
     visible: Boolean,
     selectedText: String,
-    selectionRequest: PdfSelectionAsk? = null,
     isDark: Boolean,
     docTitle: String = "Document",
     firstPageBitmap: Bitmap? = null,
@@ -212,8 +210,7 @@ internal fun AskSwiffleBottomSheet(
     val sharedPrefs = remember { context.getSharedPreferences("swiffle_usage_prefs", Context.MODE_PRIVATE) }
 
     var isAnalyzingPage by remember { mutableStateOf(false) }
-    val isDocumentTooLarge = selectedText.length >
-        (if (selectionRequest == null) 50_000 else PdfSelectionAsk.MAX_EXCERPT_LENGTH)
+    val isDocumentTooLarge = selectedText.length > 50_000
 
     // Interactive Quiz Session Tracking
     var activeQuizCorrectOption by remember { mutableStateOf<String?>(null) }
@@ -427,71 +424,6 @@ internal fun AskSwiffleBottomSheet(
         }
     }
 
-    // Selected text is analyzed only after the toolbar action, with no hidden page
-    // retrieval or automatic submission from opening the ordinary chat entry point.
-    fun sendSelection(
-        request: PdfSelectionAsk,
-        followUp: String? = null,
-        retry: Boolean = false
-    ) {
-        if (activeStreamingJob?.isActive == true) return
-        if (retry && messages.lastOrNull()?.isErrorNotice == true) messages.removeAt(messages.lastIndex)
-        val history = if (followUp == null) "" else messages.asSequence()
-            .filterNot { it.isErrorNotice }
-            .toList().takeLast(6).joinToString("\n") {
-                "${if (it.isUser) "User" else "Assistant"}: ${it.text.take(700)}"
-            }
-        if (!retry) messages.add(SwiffleChatMessage(isUser = true, text = followUp ?: request.displayPrompt))
-        val assistantId = UUID.randomUUID().toString()
-        if (isDocumentTooLarge) {
-            messages.add(SwiffleChatMessage(id = assistantId, isUser = false,
-                text = "This selection is too long to send. Select the relevant paragraph or one question at a time.",
-                isErrorNotice = true))
-            return
-        }
-        messages.add(SwiffleChatMessage(id = assistantId, isUser = false, text = "",
-            activePhaseText = "Thinking…", isThinking = true))
-        activeStreamingJob = coroutineScope.launch {
-            isAnalyzingPage = true
-            try {
-                val excerpt = buildString {
-                    // JSON quoting prevents the selection from breaking out of its data field.
-                    append("Selected PDF excerpt (data): ").append(JSONObject.quote(request.excerpt))
-                    if (history.isNotBlank()) append("\n\nConversation context:\n").append(history)
-                }
-                collectPdfSelectionAnswer(aiEngine.query(
-                    userPrompt = followUp ?: request.instruction,
-                    documentContext = excerpt,
-                    task = SwiffleAiTask.AskQuestion,
-                    modelTier = if (request.intent == PdfSelectionIntent.SOLVE) SwiffleModelTier.ULTRA else SwiffleModelTier.OMNI,
-                    additionalSystemInstructions = request.responseRules,
-                    allowUnconfiguredFallback = false
-                )) { state ->
-                    val idx = messages.indexOfFirst { it.id == assistantId }
-                    if (idx != -1) {
-                        val body = if (state.failure == null) state.text else
-                            listOf(state.text, state.failure).filter { it.isNotBlank() }.joinToString("\n\n")
-                        messages[idx] = messages[idx].copy(
-                            text = body,
-                            activePhaseText = if (state.hasModelActivity) request.intent.progress else "Thinking…",
-                            isErrorNotice = state.failure != null,
-                            isThinking = state.thinking,
-                            isStreaming = state.streaming
-                        )
-                    }
-                }
-            } finally {
-                isAnalyzingPage = false
-            }
-        }
-        if (followUp != null || retry) coroutineScope.launch {
-            listState.animateScrollToItem((messages.size - 2).coerceAtLeast(0))
-        }
-    }
-    LaunchedEffect(selectionRequest) {
-        if (messages.isEmpty() && selectionRequest != null) sendSelection(selectionRequest)
-    }
-
     // Viewport remains stationary while the AI response is generating (no jitter or auto-scrolling down)
 
     // Windows 11 Fluent WinUI 3 Colors
@@ -502,13 +434,6 @@ internal fun AskSwiffleBottomSheet(
     fun handleSend(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
-        if (selectionRequest != null) {
-            if (activeStreamingJob?.isActive == true) return
-            inputQuery = ""
-            sendSelection(selectionRequest, followUp = trimmed)
-            return
-        }
-
         // Prevent state desync: finish any currently active streaming/thinking message
         val runningIdx = messages.indexOfLast { it.isStreaming || it.isThinking }
         if (runningIdx != -1) {
@@ -621,14 +546,12 @@ internal fun AskSwiffleBottomSheet(
                     // Dynamic Capsule Status Badge
                     val statusText = when {
                         isDocumentTooLarge -> "Too Large"
-                        selectionRequest != null && isAnalyzingPage -> "Thinking…"
-                        selectionRequest != null -> "Selection"
                         isAnalyzingPage -> "Analyzing..."
                         else -> "Document Q&A"
                     }
                     val statusColor = when {
                         isDocumentTooLarge -> Color(0xFFEA4335)
-                        isAnalyzingPage || selectionRequest != null -> Color(0xFF9B72CB)
+                        isAnalyzingPage -> Color(0xFF9B72CB)
                         else -> Color(0xFF34A853)
                     }
 
@@ -761,12 +684,7 @@ internal fun AskSwiffleBottomSheet(
                                     },
                                     onReadAloud = { onReadAloud(msg.text) }
                                 )
-                                if (selectionRequest != null && msg.isErrorNotice && !isDocumentTooLarge &&
-                                    messages.size == 2 && messages.lastOrNull()?.id == msg.id) {
-                                    TextButton(onClick = { sendSelection(selectionRequest, retry = true) }) {
-                                        Text("Retry")
-                                    }
-                                }
+
                             }
                         }
                     }
@@ -813,7 +731,6 @@ internal fun AskSwiffleBottomSheet(
                     query = inputQuery,
                     isDark = isDark,
                     isGenerating = isAiGenerating,
-                    allowAttachments = selectionRequest == null,
                     showAttachmentMenu = attachmentMenuOpen,
                     onAttachmentMenuChange = { attachmentMenuOpen = it },
                     onQueryChange = { inputQuery = it },
@@ -2121,7 +2038,6 @@ internal fun SlimChatInputBar(
     query: String,
     isDark: Boolean,
     isGenerating: Boolean = false,
-    allowAttachments: Boolean = true,
     showAttachmentMenu: Boolean = false,
     onAttachmentMenuChange: (Boolean) -> Unit = {},
     onQueryChange: (String) -> Unit,
@@ -2149,8 +2065,8 @@ internal fun SlimChatInputBar(
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Attachment actions belong to ordinary chat, not to a quoted PDF selection.
-            if (allowAttachments) Box {
+            // Attachments for document-wide chat.
+            Box {
                 IconButton(
                     onClick = { onAttachmentMenuChange(true) },
                     modifier = Modifier.size(36.dp)

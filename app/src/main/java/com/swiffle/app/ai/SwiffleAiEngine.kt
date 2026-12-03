@@ -108,6 +108,18 @@ class SwiffleAiEngine(
             return@flow
         }
 
+        if (!allowUnconfiguredFallback) {
+            val hasConfiguredProvider = when (preferredProvider) {
+                SwiffleAiConfig.PROVIDER_GEMINI, SwiffleAiConfig.PROVIDER_FIREBASE_GEMINI -> geminiApiKey.isNotBlank()
+                SwiffleAiConfig.PROVIDER_OPENROUTER -> openRouterApiKey.isNotBlank() || geminiApiKey.isNotBlank()
+                else -> groqApiKey.isNotBlank() || openRouterApiKey.isNotBlank() || geminiApiKey.isNotBlank()
+            }
+            if (!hasConfiguredProvider) {
+                emit(SwiffleAiStreamEvent.Error(SwiffleAiException.InvalidApiKey("Swiffle AI")))
+                return@flow
+            }
+        }
+
         var customSuccess = false
 
         when (preferredProvider) {

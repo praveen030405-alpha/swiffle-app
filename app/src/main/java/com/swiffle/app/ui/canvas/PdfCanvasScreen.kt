@@ -1158,7 +1158,7 @@ fun PdfCanvasScreen(
 
     var askSwiffleText by remember { mutableStateOf("") }
 
-    var askSwiffleSelection by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
+    var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
 
     // Enterprise PDF Load State
     var pdfLoadError by remember { mutableStateOf<String?>(null) }
@@ -1731,6 +1731,7 @@ fun PdfCanvasScreen(
         if (!isClosing) {
 
             isClosing = true
+            askSwiffleCloudRequest = null
 
             scope.launch {
 
@@ -1776,6 +1777,9 @@ fun PdfCanvasScreen(
 
             showAskSwiffleSheet = false
 
+        } else if (askSwiffleCloudRequest != null) {
+            askSwiffleCloudRequest = null
+
         } else if (currentSelection != null) {
             selectionController.clearSelection()
 
@@ -1792,6 +1796,10 @@ fun PdfCanvasScreen(
     }
 
 
+
+    LaunchedEffect(isEditModeActive) {
+        if (isEditModeActive) askSwiffleCloudRequest = null
+    }
 
     // Auto-save bookmarks when they change
 
@@ -5893,7 +5901,7 @@ fun PdfCanvasScreen(
                     } else ""
                 } catch (_: Exception) { "" }
                 askSwiffleText = pageText
-                askSwiffleSelection = null
+                askSwiffleCloudRequest = null
                 showAskSwiffleSheet = true
             },
 
@@ -6288,9 +6296,7 @@ fun PdfCanvasScreen(
                         TextButton(
                             onClick = {
                                 val request = PdfSelectionAsk.from(activeSelection.text) ?: return@TextButton
-                                askSwiffleText = request.excerpt
-                                askSwiffleSelection = request
-                                showAskSwiffleSheet = true
+                                askSwiffleCloudRequest = request
                                 showSelectionOverflow = false
                                 selectionController.clearSelection()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -6601,6 +6607,24 @@ fun PdfCanvasScreen(
 
 
 
+        // Selection Ask stays in the document layer; the full sheet is only for
+        // the separate document-wide Ask Swiffle entry in the header.
+        if (!isClosing && !isEditModeActive) {
+            askSwiffleCloudRequest?.let { request ->
+                key(request) {
+                    PdfAskSwiffleCloud(
+                        request = request,
+                        isDark = isDark,
+                        onDismiss = { askSwiffleCloudRequest = null },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .zIndex(8f)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, bottom = if (showUiBars) 80.dp else 18.dp)
+                    )
+                }
+            }
+        }
+
         // Modular Ask Swiffle Bottom Sheet
 
         AskSwiffleBottomSheet(
@@ -6608,7 +6632,6 @@ fun PdfCanvasScreen(
             visible = showAskSwiffleSheet,
 
             selectedText = askSwiffleText,
-            selectionRequest = askSwiffleSelection,
 
             isDark = isDark,
 
