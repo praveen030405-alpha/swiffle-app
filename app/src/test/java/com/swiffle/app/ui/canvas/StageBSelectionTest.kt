@@ -132,7 +132,7 @@ class StageBSelectionTest {
         val newEnd = controller.endEndpoint
         assertNotNull(newEnd)
         assertEquals(1, newEnd!!.lineIndex)
-        assertTrue(newEnd.glyphIndex >= 2) // at or past 'i' in Origami
+        assertEquals(6, newEnd.glyphIndex) // end of Origami
 
         // Monotonic guarantee
         assertTrue(controller.startEndpoint!! <= controller.endEndpoint!!)
@@ -171,14 +171,14 @@ class StageBSelectionTest {
             screenCursorOffset = Offset.Zero
         )
 
-        // Stationary anchor at 'O' on Line 1 MUST remain rock-solid pinned as the new endEndpoint!
-        assertEquals(initialStart, controller.endEndpoint)
+        // Crossover keeps the stationary word fully selected.
+        assertEquals(initialEnd, controller.endEndpoint)
         assertEquals(1, controller.endEndpoint!!.lineIndex)
-        assertEquals(0, controller.endEndpoint!!.glyphIndex)
+        assertEquals(6, controller.endEndpoint!!.glyphIndex)
 
         // The active handle crosses over to Line 0, becoming the new startEndpoint!
         assertEquals(0, controller.startEndpoint!!.lineIndex)
-        assertEquals(2, controller.startEndpoint!!.glyphIndex) // 'i' in Swiffle
+        assertEquals(0, controller.startEndpoint!!.glyphIndex) // start of Swiffle
         assertEquals("start", controller.draggingHandle)       // Active role flipped to start!
 
         // Monotonic invariant holds: start <= end
@@ -211,8 +211,8 @@ class StageBSelectionTest {
 
         // Start handle remains locked at 0!
         assertEquals(0, controller.startEndpoint!!.glyphIndex)
-        // End handle is at 2!
-        assertEquals(2, controller.endEndpoint!!.glyphIndex)
+        // A drag inside the anchor word leaves the whole word selected.
+        assertEquals(6, controller.endEndpoint!!.glyphIndex)
     }
 
     @Test
@@ -241,13 +241,13 @@ class StageBSelectionTest {
         )
 
         // Stationary anchor at 'e' on Line 0 MUST remain rock-solid pinned as the new startEndpoint!
-        assertEquals(initialEnd, controller.startEndpoint)
+        assertEquals(initialStart, controller.startEndpoint)
         assertEquals(0, controller.startEndpoint!!.lineIndex)
-        assertEquals(6, controller.startEndpoint!!.glyphIndex)
+        assertEquals(0, controller.startEndpoint!!.glyphIndex)
 
         // The active handle crosses over to Line 1, becoming the new endEndpoint!
         assertEquals(1, controller.endEndpoint!!.lineIndex)
-        assertEquals(3, controller.endEndpoint!!.glyphIndex) // 'g' in Origami
+        assertEquals(6, controller.endEndpoint!!.glyphIndex) // end of Origami
         assertEquals("end", controller.draggingHandle)       // Active role flipped to end!
 
         // Monotonic invariant holds
@@ -255,4 +255,45 @@ class StageBSelectionTest {
 
         controller.endDrag()
     }
+    @Test
+    fun multiCharacterGlyphsDoNotTruncateTheWordOrTheHighlight() {
+        val model = PageTextModel.fromGlyphs(1, listOf(
+            TextGlyph("o", 0f, 20f, 5f, 10f),
+            TextGlyph("ffi", 5f, 20f, 11f, 10f),
+            TextGlyph("c", 16f, 20f, 5f, 10f),
+            TextGlyph("e", 21f, 20f, 5f, 10f),
+            TextGlyph(" ", 26f, 20f, 4f, 10f),
+            TextGlyph("wide", 30f, 20f, 22f, 10f)
+        ))
+        val controller = SelectionController()
+        assertTrue(controller.selectWord(1, model, 10f, 16f))
+        assertEquals("office", controller.currentSelection?.text)
+        assertEquals(5, controller.currentSelection!!.endIndex)
+        assertEquals(26f, controller.activeBands.single().right, 0f)
+        assertEquals(1, model.endpointFromCharIndex(3).glyphIndex)
+        assertEquals(controller.activeBands, model.getHighlightBandsForCharRange(0, 5))
+        assertTrue(controller.selectWord(1, model, 40f, 16f))
+        assertEquals("wide", controller.currentSelection?.text)
+        assertEquals(10, controller.currentSelection!!.endIndex)
+        assertEquals(52f, controller.activeBands.single().right, 0f)
+    }
+
+    @Test
+    fun multilineHighlightCoversEveryFullLineWithoutPaintingColumnGap() {
+        val model = PageTextModel.fromGlyphs(1, listOf(
+            TextGlyph("opening", 15f, 20f, 27f, 10f),
+            TextGlyph("wide word", 15f, 40f, 90f, 10f),
+            TextGlyph(" ", 105f, 40f, 75f, 10f),
+            TextGlyph("right", 180f, 40f, 30f, 10f),
+            TextGlyph("closing", 15f, 60f, 35f, 10f)
+        ))
+        val controller = SelectionController()
+        assertTrue(controller.selectWord(1, model, 30f, 16f))
+        controller.startDrag("end", Offset.Zero)
+        controller.updateDrag(25f, 55f, model, Offset.Zero)
+        assertEquals("opening wide word right closing", controller.currentSelection?.text)
+        assertEquals(listOf(42f, 105f, 210f, 50f), controller.activeBands.map { it.right })
+        assertEquals(listOf(15f, 15f, 180f, 15f), controller.activeBands.map { it.left })
+    }
+
 }

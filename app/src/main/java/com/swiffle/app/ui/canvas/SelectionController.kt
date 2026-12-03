@@ -17,12 +17,24 @@ data class StemInfo(
 )
 
 class SelectionController {
+    var activePageModel: PageTextModel? = null
+        private set
+
+    val activeBands: List<HighlightBand>
+        get() {
+            val model = activePageModel ?: return emptyList()
+            val start = startEndpoint ?: return emptyList()
+            val end = endEndpoint ?: return emptyList()
+            return model.getHighlightBands(start, end)
+        }
+
     private val _currentSelection = mutableStateOf<TextSelection?>(null)
     var currentSelection: TextSelection?
         get() = _currentSelection.value
         set(value) {
             _currentSelection.value = value
             if (value == null) {
+                activePageModel = null
                 startEndpoint = null
                 endEndpoint = null
                 draggingHandle = null
@@ -61,7 +73,7 @@ class SelectionController {
         if (pageModel.lines.isEmpty()) return null
         val line = pageModel.lines.getOrNull(ep.lineIndex) ?: return null
         val gIdx = ep.glyphIndex.coerceIn(0, (line.boundaries.size - 2).coerceAtLeast(0))
-        val x = if (line.boundaries.isNotEmpty()) line.boundaries[gIdx] else 0f
+        val x = pageModel.getGlyph(ep)?.takeUnless { it.char.isBlank() }?.left ?: line.boundaries[gIdx]
         return StemInfo(x, line.top, line.bottom)
     }
 
@@ -70,7 +82,7 @@ class SelectionController {
         if (pageModel.lines.isEmpty()) return null
         val line = pageModel.lines.getOrNull(ep.lineIndex) ?: return null
         val gIdx = (ep.glyphIndex + 1).coerceIn(0, (line.boundaries.size - 1).coerceAtLeast(0))
-        val x = if (line.boundaries.isNotEmpty()) line.boundaries[gIdx] else 0f
+        val x = pageModel.getGlyph(ep)?.takeUnless { it.char.isBlank() }?.right ?: line.boundaries[gIdx]
         return StemInfo(x, line.top, line.bottom)
     }
 
@@ -116,14 +128,16 @@ class SelectionController {
     ) {
         val s = minOf(start, end)
         val e = maxOf(start, end)
-        if (startEndpoint == s && endEndpoint == e && currentSelection?.pageNum == pageNum) return
+        if (activePageModel === pageModel && startEndpoint == s && endEndpoint == e &&
+            currentSelection?.pageNum == pageNum) return
+        activePageModel = pageModel
         startEndpoint = s
         endEndpoint = e
 
         val text = pageModel.getSelectedText(s, e)
         val rects = pageModel.getSelectedRects(s, e)
         val startCharIdx = pageModel.getCharIndex(s)
-        val endCharIdx = pageModel.getCharIndex(e)
+        val endCharIdx = pageModel.getCharIndex(e, includeWholeGlyph = true)
 
         currentSelection = TextSelection(
             pageNum = pageNum,
@@ -142,6 +156,7 @@ class SelectionController {
         val e = pageModel.endpointFromCharIndex(selection.endIndex)
         startEndpoint = minOf(s, e)
         endEndpoint = maxOf(s, e)
+        activePageModel = pageModel
         currentSelection = selection
     }
 
@@ -186,21 +201,29 @@ class SelectionController {
 
         if (pageModel.lines.isEmpty()) return
 
-        val targetEp = pageModel.nearestEndpoint(pdfX, pdfY)
-
-        // A touch exactly on the stationary endpoint should not flip the handle.
-        if (targetEp == anchor) {
-            setSelection(pageModel.pageNum, pageModel, anchor, anchor)
-            return
+        val target = pageModel.nearestEndpoint(pdfX, pdfY)
+        val anchorWord = pageModel.wordAt(anchor)
+        val targetWord = pageModel.wordAt(target)
+        fun edge(word: TextWord?, ep: Endpoint, start: Boolean): Endpoint {
+            if (word == null) return ep
+            val line = pageModel.lines[word.lineIndex]
+            return Endpoint(ep.pageIndex, ep.lineIndex,
+                (if (start) word.glyphStart else word.glyphEnd) - line.glyphStart)
         }
-        if (targetEp < anchor) {
-            // Dragged point is before the stationary anchor
+
+        // Keep a whole anchor word selected when crossing handles. Snap the moving
+        // handle to the outside of its word, not the particular letter under a finger.
+        if (anchorWord != null && targetWord == anchorWord) {
+            setSelection(pageModel.pageNum, pageModel, edge(anchorWord, anchor, true),
+                edge(anchorWord, anchor, false))
+        } else if (target < anchor) {
             draggingHandle = "start"
-            setSelection(pageModel.pageNum, pageModel, targetEp, anchor)
-        } else {
-            // Dragged point is at or after the stationary anchor
+            setSelection(pageModel.pageNum, pageModel, edge(targetWord, target, true),
+                edge(anchorWord, anchor, false))
+        } else if (target > anchor) {
             draggingHandle = "end"
-            setSelection(pageModel.pageNum, pageModel, anchor, targetEp)
+            setSelection(pageModel.pageNum, pageModel, edge(anchorWord, anchor, true),
+                edge(targetWord, target, false))
         }
     }
 

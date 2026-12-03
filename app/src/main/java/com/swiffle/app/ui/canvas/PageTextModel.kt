@@ -36,7 +36,8 @@ data class TextGlyph(
     val x: Float,
     val y: Float,
     val w: Float,
-    val h: Float
+    val h: Float,
+    val baseline: Float = y
 ) {
     val top: Float get() = y - h
     val bottom: Float get() = y
@@ -102,6 +103,9 @@ class PageTextModel(
     val words: List<TextWord>,
     val sentences: List<TextSentence>
 ) {
+    private val glyphCharOffsets = IntArray(glyphs.size + 1).apply {
+        for (i in glyphs.indices) this[i + 1] = this[i] + glyphs[i].char.length
+    }
     val glyphCount: Int get() = glyphs.size
 
     /**
@@ -123,7 +127,7 @@ class PageTextModel(
                 for (gIdx in lineGlyphStart..lineGlyphEnd) {
                     if (gIdx !in glyphs.indices) continue
                     val g = glyphs[gIdx]
-                    if (pdfX >= g.left && pdfX < g.right) {
+                    if (pdfX >= g.left && pdfX < g.right && pdfY in g.top..g.bottom) {
                         val glyphOffset = (gIdx - line.glyphStart).coerceIn(0, (line.glyphCount - 1).coerceAtLeast(0))
                         return Endpoint(pageNum - 1, line.lineIndex, glyphOffset)
                     }
@@ -203,6 +207,19 @@ class PageTextModel(
         return Endpoint(pageNum - 1, targetLine.lineIndex, bestGlyphIdx)
     }
 
+    internal fun wordAt(endpoint: Endpoint): TextWord? {
+        val line = lines.getOrNull(endpoint.lineIndex) ?: return null
+        val glyph = line.glyphStart + endpoint.glyphIndex
+        val index = words.binarySearch { word ->
+            when {
+                word.glyphEnd < glyph -> -1
+                word.glyphStart > glyph -> 1
+                else -> 0
+            }
+        }
+        return words.getOrNull(index)
+    }
+
     /**
      * Resolves an Endpoint from a character index within the page.
      */
@@ -210,8 +227,9 @@ class PageTextModel(
         if (lines.isEmpty()) return Endpoint(pageNum - 1, 0, 0)
         for (line in lines) {
             if (charIndex in line.charStart..line.charEnd) {
-                val glyphOffset = (charIndex - line.charStart).coerceIn(0, (line.glyphCount - 1).coerceAtLeast(0))
-                return Endpoint(pageNum - 1, line.lineIndex, glyphOffset)
+                val found = glyphCharOffsets.binarySearch(charIndex, line.glyphStart, line.glyphEnd + 1)
+                val glyphIndex = if (found >= 0) found else -found - 2
+                return Endpoint(pageNum - 1, line.lineIndex, glyphIndex - line.glyphStart)
             }
         }
         if (charIndex < lines.first().charStart) {
@@ -262,20 +280,31 @@ class PageTextModel(
                 line.glyphCount - 1
             }
 
-            val leftX = line.boundaries[glyphStartInLine]
-            val rightX = line.boundaries[glyphEndInLine + 1]
-
-            if (rightX > leftX) {
-                bands.add(
-                    HighlightBand(
-                        lineIndex = line.lineIndex,
-                        left = leftX,
-                        top = line.top,
-                        right = rightX,
-                        bottom = line.bottom
-                    )
-                )
+            var left = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            var top = Float.POSITIVE_INFINITY
+            var bottom = Float.NEGATIVE_INFINITY
+            fun flush() {
+                if (left < right && top < bottom) {
+                    bands.add(HighlightBand(line.lineIndex, left, top, right, bottom))
+                }
+                left = Float.POSITIVE_INFINITY
+                right = Float.NEGATIVE_INFINITY
+                top = Float.POSITIVE_INFINITY
+                bottom = Float.NEGATIVE_INFINITY
             }
+
+            for (i in glyphStartInLine..glyphEndInLine) {
+                val glyph = glyphs[line.glyphStart + i]
+                if (glyph.char.isBlank() || glyph.h <= 0f) continue
+                // Join word spaces, but not large table/column gutters.
+                if (glyph.left - right > line.height * 1.7f) flush()
+                left = minOf(left, glyph.left)
+                right = maxOf(right, glyph.right)
+                top = minOf(top, glyph.top)
+                bottom = maxOf(bottom, glyph.bottom)
+            }
+            flush()
         }
 
         return bands
@@ -284,10 +313,11 @@ class PageTextModel(
     /**
      * Resolves the source character index corresponding to an Endpoint.
      */
-    fun getCharIndex(endpoint: Endpoint): Int {
+    fun getCharIndex(endpoint: Endpoint, includeWholeGlyph: Boolean = false): Int {
         if (lines.isEmpty()) return 0
         val line = lines[endpoint.lineIndex.coerceIn(0, lines.size - 1)]
-        return (line.charStart + endpoint.glyphIndex).coerceIn(0, (text.length - 1).coerceAtLeast(0))
+        val glyph = line.glyphStart + endpoint.glyphIndex.coerceIn(0, line.glyphCount - 1)
+        return if (includeWholeGlyph) glyphCharOffsets[glyph + 1] - 1 else glyphCharOffsets[glyph]
     }
 
     /**
@@ -300,12 +330,7 @@ class PageTextModel(
         return glyphs.getOrNull(gIdx)
     }
 
-    /**
-     * Returns the exact text substring spanning between [start] and [end].
-     */
-    /**
-     * Returns the exact text substring spanning between [start] and [end].
-     */
+    /** Returns the exact text substring spanning between [start] and [end]. */
     fun getSelectedText(start: Endpoint, end: Endpoint): String {
         val s = minOf(start, end)
         val e = maxOf(start, end)
@@ -318,8 +343,8 @@ class PageTextModel(
             if (line.glyphCount == 0) continue
             val gStart = if (l == sLineIdx) s.glyphIndex.coerceIn(0, line.glyphCount - 1) else 0
             val gEnd = if (l == eLineIdx) e.glyphIndex.coerceIn(gStart, line.glyphCount - 1) else line.glyphCount - 1
-            val cStart = line.charStart + gStart
-            val cEnd = line.charStart + gEnd
+            val cStart = glyphCharOffsets[line.glyphStart + gStart]
+            val cEnd = glyphCharOffsets[line.glyphStart + gEnd + 1] - 1
             if (cStart in 0 until text.length && cEnd in cStart until text.length) {
                 if (sb.isNotEmpty() && l > sLineIdx) sb.append(' ')
                 sb.append(text.substring(cStart, (cEnd + 1).coerceAtMost(text.length)))
@@ -382,75 +407,78 @@ class PageTextModel(
                     rawGlyphs.add(TextGlyph(ch, x, y, w, h))
                 }
 
-                // Cluster raw glyphs into visual lines first
-                val rawLines = clusterGlyphsIntoLines(rawGlyphs)
-
-                // Sort visual lines monotonically top-to-bottom (ascending top coordinate)
-                rawLines.sortBy { it.top }
-
-                // Now rebuild the canonical glyph list and line metadata in strictly top-to-bottom order
-                val canonicalGlyphs = ArrayList<TextGlyph>(len)
-                val canonicalLines = ArrayList<TextLine>(rawLines.size)
-                val textBuilder = StringBuilder(len)
-                var charCounter = 0
-
-                for (lineIdx in rawLines.indices) {
-                    val line = rawLines[lineIdx]
-                    val sortedLineGlyphs = line.glyphs.sortedBy { it.left }
-                    val lineGlyphStart = canonicalGlyphs.size
-                    val lineCharStart = charCounter
-
-                    for (g in sortedLineGlyphs) {
-                        canonicalGlyphs.add(g)
-                        textBuilder.append(g.char)
-                        charCounter++
-                    }
-
-                    val lineGlyphEnd = canonicalGlyphs.size - 1
-                    val lineCharEnd = charCounter - 1
-                    val glyphCount = sortedLineGlyphs.size
-
-                    val lineTop = if (sortedLineGlyphs.isNotEmpty()) sortedLineGlyphs.minOf { it.top } else 0f
-                    val lineBottom = if (sortedLineGlyphs.isNotEmpty()) sortedLineGlyphs.maxOf { it.bottom } else 0f
-
-                    val boundaries = FloatArray(glyphCount + 1)
-                    if (glyphCount > 0) {
-                        boundaries[0] = sortedLineGlyphs.first().left
-                        for (k in 1 until glyphCount) {
-                            val prevG = sortedLineGlyphs[k - 1]
-                            val currG = sortedLineGlyphs[k]
-                            boundaries[k] = (prevG.right + currG.left) * 0.5f
-                        }
-                        boundaries[glyphCount] = sortedLineGlyphs.last().right
-                    }
-
-                    canonicalLines.add(
-                        TextLine(
-                            lineIndex = lineIdx,
-                            glyphStart = lineGlyphStart,
-                            glyphEnd = lineGlyphEnd,
-                            charStart = lineCharStart,
-                            charEnd = lineCharEnd,
-                            top = lineTop,
-                            bottom = lineBottom,
-                            boundaries = boundaries
-                        )
-                    )
-                }
-
-                val fullText = textBuilder.toString()
-                val words = buildWords(canonicalLines, fullText)
-                val sentences = buildSentences(words, fullText)
-
-                PageTextModel(pageNum, fullText, canonicalGlyphs, canonicalLines, words, sentences)
+                fromGlyphs(pageNum, rawGlyphs)
             } catch (e: Exception) {
-                try {
-                    Log.e("PageTextModel", "Failed to parse geometry for page $pageNum", e)
-                } catch (_: Throwable) {
-                    System.err.println("PageTextModel: Failed to parse geometry for page $pageNum: ${e.message}")
-                }
+                Log.e("PageTextModel", "Failed to parse geometry for page $pageNum", e)
                 PageTextModel(pageNum, "", emptyList(), emptyList(), emptyList(), emptyList())
             }
+        }
+
+        internal fun fromGlyphs(pageNum: Int, glyphs: List<TextGlyph>): PageTextModel {
+            val rawGlyphs = glyphs.filter { it.char.isNotEmpty() && it.x.isFinite() &&
+                it.y.isFinite() && it.w.isFinite() && it.h.isFinite() }
+            val len = rawGlyphs.size
+            // Cluster raw glyphs into visual lines first
+            val rawLines = clusterGlyphsIntoLines(rawGlyphs)
+
+            // Sort visual lines monotonically top-to-bottom (ascending top coordinate)
+            rawLines.sortBy { it.top }
+
+            // Now rebuild the canonical glyph list and line metadata in strictly top-to-bottom order
+            val canonicalGlyphs = ArrayList<TextGlyph>(len)
+            val canonicalLines = ArrayList<TextLine>(rawLines.size)
+            val textBuilder = StringBuilder(len)
+            var charCounter = 0
+
+            for (lineIdx in rawLines.indices) {
+                val line = rawLines[lineIdx]
+                val sortedLineGlyphs = line.glyphs.sortedBy { it.left }
+                val lineGlyphStart = canonicalGlyphs.size
+                val lineCharStart = charCounter
+
+                for (g in sortedLineGlyphs) {
+                    canonicalGlyphs.add(g)
+                    textBuilder.append(g.char)
+                    charCounter += g.char.length
+                }
+
+                val lineGlyphEnd = canonicalGlyphs.size - 1
+                val lineCharEnd = charCounter - 1
+                val glyphCount = sortedLineGlyphs.size
+
+                val lineTop = if (sortedLineGlyphs.isNotEmpty()) sortedLineGlyphs.minOf { it.top } else 0f
+                val lineBottom = if (sortedLineGlyphs.isNotEmpty()) sortedLineGlyphs.maxOf { it.bottom } else 0f
+
+                val boundaries = FloatArray(glyphCount + 1)
+                if (glyphCount > 0) {
+                    boundaries[0] = sortedLineGlyphs.first().left
+                    for (k in 1 until glyphCount) {
+                        val prevG = sortedLineGlyphs[k - 1]
+                        val currG = sortedLineGlyphs[k]
+                        boundaries[k] = (prevG.right + currG.left) * 0.5f
+                    }
+                    boundaries[glyphCount] = sortedLineGlyphs.last().right
+                }
+
+                canonicalLines.add(
+                    TextLine(
+                        lineIndex = lineIdx,
+                        glyphStart = lineGlyphStart,
+                        glyphEnd = lineGlyphEnd,
+                        charStart = lineCharStart,
+                        charEnd = lineCharEnd,
+                        top = lineTop,
+                        bottom = lineBottom,
+                        boundaries = boundaries
+                    )
+                )
+            }
+
+            val fullText = textBuilder.toString()
+            val words = buildWords(canonicalLines, canonicalGlyphs, fullText)
+            val sentences = buildSentences(words, fullText)
+
+            return PageTextModel(pageNum, fullText, canonicalGlyphs, canonicalLines, words, sentences)
         }
 
         private data class RawLineCluster(
@@ -474,7 +502,7 @@ class PageTextModel(
                 var minDiffY = Float.MAX_VALUE
 
                 for (cluster in clusters) {
-                    val baselineDiff = kotlin.math.abs(cluster.anchorBaselineY - g.bottom)
+                    val baselineDiff = kotlin.math.abs(cluster.anchorBaselineY - g.baseline)
                     val minH = minOf(cluster.anchorH, g.h)
 
                     // Vertical overlap check between cluster bounds and glyph bounds
@@ -497,7 +525,7 @@ class PageTextModel(
                     matched.top = minOf(matched.top, g.top)
                     matched.bottom = maxOf(matched.bottom, g.bottom)
                 } else {
-                    clusters.add(RawLineCluster(mutableListOf(g), g.top, g.bottom, g.bottom, g.h))
+                    clusters.add(RawLineCluster(mutableListOf(g), g.top, g.bottom, g.baseline, g.h))
                 }
             }
 
@@ -507,42 +535,34 @@ class PageTextModel(
         /**
          * Extracts word entities from lines with whitespace splitting.
          */
-        private fun buildWords(lines: List<TextLine>, fullText: String): List<TextWord> {
+        private fun buildWords(
+            lines: List<TextLine>,
+            glyphs: List<TextGlyph>,
+            text: String
+        ): List<TextWord> {
             val words = ArrayList<TextWord>()
-            var wordCounter = 0
-
             for (line in lines) {
-                val lineText = fullText.substring(line.charStart, line.charEnd + 1)
-                var inWord = false
-                var wordStartOffset = 0
-
-                for (idx in lineText.indices) {
-                    val c = lineText[idx]
-                    val isWordChar = !c.isWhitespace()
-
-                    if (isWordChar && !inWord) {
-                        inWord = true
-                        wordStartOffset = idx
-                    } else if (!isWordChar && inWord) {
-                        inWord = false
-                        val wordStr = lineText.substring(wordStartOffset, idx)
-                        val gStart = line.glyphStart + wordStartOffset
-                        val gEnd = line.glyphStart + idx - 1
-                        val cStart = line.charStart + wordStartOffset
-                        val cEnd = line.charStart + idx - 1
-                        words.add(TextWord(wordCounter++, line.lineIndex, gStart, gEnd, cStart, cEnd, wordStr))
+                var charOffset = line.charStart
+                var wordCharStart = 0
+                var wordGlyphStart = -1
+                fun finish(wordGlyphEnd: Int) {
+                    if (wordGlyphStart < 0) return
+                    words.add(TextWord(words.size, line.lineIndex, wordGlyphStart, wordGlyphEnd,
+                        wordCharStart, charOffset - 1, text.substring(wordCharStart, charOffset)))
+                    wordGlyphStart = -1
+                }
+                for (i in line.glyphStart..line.glyphEnd) {
+                    val glyph = glyphs[i]
+                    if (glyph.char.isBlank()) {
+                        finish(i - 1)
+                    } else if (wordGlyphStart < 0) {
+                        wordGlyphStart = i
+                        wordCharStart = charOffset
                     }
+                    charOffset += glyph.char.length
                 }
-                if (inWord) {
-                    val wordStr = lineText.substring(wordStartOffset)
-                    val gStart = line.glyphStart + wordStartOffset
-                    val gEnd = line.glyphEnd
-                    val cStart = line.charStart + wordStartOffset
-                    val cEnd = line.charEnd
-                    words.add(TextWord(wordCounter++, line.lineIndex, gStart, gEnd, cStart, cEnd, wordStr))
-                }
+                finish(line.glyphEnd)
             }
-
             return words
         }
 

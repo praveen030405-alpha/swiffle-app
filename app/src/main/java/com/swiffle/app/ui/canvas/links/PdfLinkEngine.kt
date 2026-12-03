@@ -131,46 +131,8 @@ object PdfLinkEngine {
         startChar: Int,
         endChar: Int
     ): List<RectF> {
-        val rects = mutableListOf<RectF>()
-        val glyphs = pageModel.glyphs
-
-        // Slice by line to support multi-line wrapped URLs
-        for (line in pageModel.lines) {
-            if (line.charEnd < startChar || line.charStart >= endChar) continue
-
-            val lineCharStart = maxOf(line.charStart, startChar)
-            val lineCharEnd = minOf(line.charEnd + 1, endChar) // exclusive
-
-            var minX = Float.MAX_VALUE
-            var maxX = -Float.MAX_VALUE
-            var top = line.top
-            var bottom = line.bottom
-            var foundGlyphs = false
-
-            val gStart = maxOf(line.glyphStart, 0)
-            val gEnd = minOf(line.glyphEnd, glyphs.lastIndex)
-
-            for (gIdx in gStart..gEnd) {
-                // Approximate glyph char offset within the line
-                val charOffsetInLine = gIdx - line.glyphStart
-                val glyphGlobalChar = line.charStart + charOffsetInLine
-
-                if (glyphGlobalChar in lineCharStart until lineCharEnd) {
-                    val g = glyphs[gIdx]
-                    minX = minOf(minX, g.left)
-                    maxX = maxOf(maxX, g.right)
-                    top = minOf(top, g.top)
-                    bottom = maxOf(bottom, g.bottom)
-                    foundGlyphs = true
-                }
-            }
-
-            if (foundGlyphs && minX < maxX) {
-                rects.add(RectF(minX, top, maxX, bottom))
-            }
-        }
-
-        return rects
+        return pageModel.getHighlightBandsForCharRange(startChar, endChar - 1)
+            .map { RectF(it.left, it.top, it.right, it.bottom) }
     }
 
     /**

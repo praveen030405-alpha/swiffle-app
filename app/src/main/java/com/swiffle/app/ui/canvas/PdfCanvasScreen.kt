@@ -1139,7 +1139,10 @@ fun PdfCanvasScreen(
 
     
 
-    val selectionController = remember { SelectionController() }
+    val selectionController = remember(pdfUri) { SelectionController() }
+    var selectionReadJob by remember(pdfUri) { mutableStateOf<Job?>(null) }
+    val selectionReadMutex = remember { Mutex() }
+    val selectionPageCache = remember(pdfUri) { LinkedHashMap<Int, PageTextModel>(4, 0.75f, true) }
     val currentSelection = selectionController.currentSelection
     val draggingHandle = selectionController.draggingHandle
     val magnifierPosition = selectionController.magnifierPosition
@@ -2561,6 +2564,9 @@ fun PdfCanvasScreen(
             isDisposed = true
             job.cancel()
             nativeJob.cancel()
+            selectionReadJob?.cancel()
+            selectionPageCache.clear()
+            selectionController.clearSelection()
             PdfPreloader.remove(pdfUri)
             val closingRenderer = pdfRenderer
             val closingNative = pdfNativePtr
@@ -3995,19 +4001,8 @@ fun PdfCanvasScreen(
                                     val pdfScaleX = if (selPtsWidth > 0f) pageWidthAt1x / selPtsWidth else 1f
                                     val pdfScaleY = if (selPageHeight > 0f) selPageHeight / selPtsHeight else 1f
 
-                                    var activePtr = pdfNativePtr
-                                    if (activePtr == 0L) {
-                                        val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
-                                        val cachedFile = java.io.File(context.cacheDir, cacheDocName)
-                                        if (cachedFile.exists() && cachedFile.length() > 0) {
-                                            activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
-                                            if (activePtr != 0L) {
-                                                pdfNativePtr = activePtr
-                                            }
-                                        }
-                                    }
-
-                                    val pageModel = PageTextModelCache.getOrBuild(activeSel.pageNum, activePtr)
+                                    val pageModel = selectionController.activePageModel
+                                        ?: continue
                                     val startStem = selectionController.getStartStem(pageModel)
                                     val endStem = selectionController.getEndStem(pageModel)
                                     val startRect = activeSel.rects.first()
@@ -4097,19 +4092,7 @@ fun PdfCanvasScreen(
                                     val pdfX = (((cursorScreenX - transformOriginX) / scale) - pageLeftAt1x) / pdfScaleX
                                     val pdfY = (((cursorScreenY - transformOriginY) / scale) - pageTopAt1x) / pdfScaleY
 
-                                    var activePtr = pdfNativePtr
-                                    if (activePtr == 0L) {
-                                        val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
-                                        val cachedFile = java.io.File(context.cacheDir, cacheDocName)
-                                        if (cachedFile.exists() && cachedFile.length() > 0) {
-                                            activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
-                                            if (activePtr != 0L) {
-                                                pdfNativePtr = activePtr
-                                            }
-                                        }
-                                    }
-                                    val page = activeSel.pageNum
-                                    val pageModel = PageTextModelCache.getOrBuild(page, activePtr)
+                                    val pageModel = selectionController.activePageModel ?: continue
                                     val prevStart = selectionController.startEndpoint
                                     val prevEnd = selectionController.endEndpoint
 
@@ -4151,6 +4134,7 @@ fun PdfCanvasScreen(
                         detectTapGestures(
 
                             onTap = { offset ->
+                                selectionReadJob?.cancel()
 
                                 if (selectionController.isHandleDragging || selectionController.justEndedDrag) {
                                     selectionController.clearJustEndedDrag()
@@ -4353,33 +4337,7 @@ fun PdfCanvasScreen(
 
                                 
 
-                                // Ensure nativePtr is active; if 0L, try immediate resolution from cached file
-
-                                var activePtr = pdfNativePtr
-
-                                if (activePtr == 0L) {
-
-                                    val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
-
-                                    val cachedFile = java.io.File(context.cacheDir, cacheDocName)
-
-                                    if (cachedFile.exists() && cachedFile.length() > 0) {
-
-                                        activePtr = com.swiffle.app.NativeEngine.openPdfIfAvailable(cachedFile.absolutePath)
-
-                                        if (activePtr != 0L) {
-
-                                            pdfNativePtr = activePtr
-
-                                            PageGeometryCache.clear()
-
-                                        }
-
-                                    }
-
-                                }
-
-
+                                selectionReadJob?.cancel()
 
                                 for (pageIdx in visibilityStateState.value.visiblePages) {
 
@@ -4417,19 +4375,29 @@ fun PdfCanvasScreen(
                                         val pdfX = ((longPressOffset.x - screenLeft) / scale) / pdfScaleX
                                         val pdfY = ((longPressOffset.y - screenTop) / scale) / pdfScaleY
 
-                                        val pageModel = PageTextModelCache.getOrBuild(pageIdx + 1, activePtr)
-                                        if (pageModel.lines.isNotEmpty()) {
-                                            val selected = selectionController.selectWord(
-                                                pageNum = pageIdx + 1,
-                                                pageModel = pageModel,
-                                                pdfX = pdfX,
-                                                pdfY = pdfY
-                                            )
-                                            if (selected) {
+                                        val page = pageIdx + 1
+                                        val nativeSession = pdfNativePtr
+                                        val password = submittedPassword
+                                        selectionReadJob = scope.launch {
+                                            val pageModel = selectionPageCache[page] ?: withContext(Dispatchers.IO) {
+                                                selectionReadMutex.withLock {
+                                                    readSelectionGeometry(context, pdfUri, page, password)
+                                                        ?: PageTextModelCache.getOrBuild(page, nativeSession)
+                                                }
+                                            }.also { model ->
+                                                if (model.words.isNotEmpty() && model.glyphCount <= 25_000) {
+                                                    selectionPageCache[page] = model
+                                                    while (selectionPageCache.size > 3) {
+                                                        selectionPageCache.remove(selectionPageCache.keys.first())
+                                                    }
+                                                }
+                                            }
+                                            if (!isEditModeActive &&
+                                                selectionController.selectWord(page, pageModel, pdfX, pdfY)) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                break
                                             }
                                         }
+                                        break
 
                                     }
 
@@ -4837,7 +4805,9 @@ fun PdfCanvasScreen(
                             }
 
                             val activeSelection = selectionController.currentSelection
-                            if (activeSelection != null && activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
+                            val activeModel = selectionController.activePageModel
+                            if (activeSelection != null && activeModel != null &&
+                                activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
 
                                 val curPtsWidth = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
 
@@ -4849,8 +4819,8 @@ fun PdfCanvasScreen(
 
 
 
-                                val pageModel = PageTextModelCache.getOrBuild(i + 1, pdfNativePtr)
-                                val bands = pageModel.getHighlightBandsForCharRange(activeSelection.startIndex, activeSelection.endIndex)
+                                val pageModel = activeModel
+                                val bands = selectionController.activeBands
                                 HighlightRenderer.draw(
                                     drawScope = this,
                                     bands = bands,
@@ -5383,7 +5353,9 @@ fun PdfCanvasScreen(
                             }
 
                             val activeSelection = selectionController.currentSelection
-                            if (activeSelection != null && activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
+                            val activeModel = selectionController.activePageModel
+                            if (activeSelection != null && activeModel != null &&
+                                activeSelection.pageNum == i + 1 && activeSelection.rects.isNotEmpty()) {
 
                                 val curPtsWidth = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
 
@@ -5395,8 +5367,8 @@ fun PdfCanvasScreen(
 
 
 
-                                val pageModel = PageTextModelCache.getOrBuild(i + 1, pdfNativePtr)
-                                val bands = pageModel.getHighlightBandsForCharRange(activeSelection.startIndex, activeSelection.endIndex)
+                                val pageModel = activeModel
+                                val bands = selectionController.activeBands
                                 HighlightRenderer.draw(
                                     drawScope = this,
                                     bands = bands,
@@ -6315,8 +6287,7 @@ fun PdfCanvasScreen(
                         Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
 
                         val selectionBands = remember(activeSelection) {
-                            PageTextModelCache.getOrBuild(activeSelection.pageNum, pdfNativePtr)
-                                .getHighlightBandsForCharRange(activeSelection.startIndex, activeSelection.endIndex)
+                            selectionController.activeBands
                         }
                         if (selectionBands.isNotEmpty()) {
                             val overlapping = remember(savedHighlights, selectionBands, activeSelection.pageNum) {
@@ -6345,7 +6316,7 @@ fun PdfCanvasScreen(
                         TextButton(
                             onClick = {
                                 val page = activeSelection.pageNum
-                                val pageModel = PageTextModelCache.getOrBuild(page, pdfNativePtr)
+                                val pageModel = selectionController.activePageModel ?: return@TextButton
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectionController.selectAll(page, pageModel)
                             },
