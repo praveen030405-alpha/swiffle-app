@@ -141,6 +141,8 @@ fun SwiffleAiChatScreen(
 
     // Active Attachments State (Document & Image OCR grounding)
     var attachedFileName by remember { mutableStateOf<String?>(null) }
+    var pendingPdf by remember { mutableStateOf<Uri?>(null) }
+    var attachmentVersion by remember { mutableIntStateOf(0) }
     var attachedDocumentText by remember { mutableStateOf<String?>(null) }
     var attachedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var isExtractingAttachment by remember { mutableStateOf(false) }
@@ -197,6 +199,9 @@ fun SwiffleAiChatScreen(
         attachedFileName = null
         attachedPhotoUri = null
         attachedDocumentText = null
+        pendingPdf = null
+        attachmentVersion++
+        isExtractingAttachment = false
     }
 
     fun streamAiResponse(
@@ -211,10 +216,26 @@ fun SwiffleAiChatScreen(
         activeStreamingJob = coroutineScope.launch {
             val thinkingStartMs = System.currentTimeMillis()
 
+            val preceding = messages.takeWhile { it.id != assistantMsgId }
+            val latestAttachment = preceding.lastOrNull { it.isUser && (it.attachedFileName != null || it.attachedPhotoUri != null || it.sourcePdfUri != null) }
+            val source = latestAttachment?.sourcePdfUri
+            val grounding = if (source != null && attachmentContext == null) {
+                try {
+                    readPdfForChat(context, Uri.parse(source), userPrompt)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val index = messages.indexOfFirst { it.id == assistantMsgId }
+                    if (index >= 0) messages[index] = messages[index].copy(text = "Swiffle could not read this PDF. Reattach an unlocked copy and try again.", isErrorNotice = true, isThinking = false, activePhaseText = null)
+                    persistCurrentConversation()
+                    return@launch
+                }
+            } else attachmentContext
+
             val sessionMemoryContext = buildString {
-                if (!attachmentContext.isNullOrBlank()) {
+                if (!grounding.isNullOrBlank()) {
                     append("Attached Document / Image Content:\n\"\"\"\n")
-                    append(attachmentContext.trim())
+                    append(grounding.trim())
                     append("\n\"\"\"\n\n")
                 }
                 val replyIndex = messages.indexOfFirst { it.id == assistantMsgId }
@@ -399,6 +420,8 @@ fun SwiffleAiChatScreen(
         val trimmed = query.trim()
         val currentFileName = attachedFileName
         val currentPhotoUri = attachedPhotoUri
+        if (isExtractingAttachment) return
+        val currentPdf = pendingPdf
         val currentDocText = attachedDocumentText
 
         if (trimmed.isEmpty() && currentFileName == null && currentPhotoUri == null) return
@@ -416,6 +439,9 @@ fun SwiffleAiChatScreen(
         attachedFileName = null
         attachedPhotoUri = null
         attachedDocumentText = null
+        pendingPdf = null
+        attachmentVersion++
+        isExtractingAttachment = false
 
         val runningIdx = messages.indexOfLast { it.isStreaming || it.isThinking }
         if (runningIdx != -1) {
@@ -427,7 +453,8 @@ fun SwiffleAiChatScreen(
             isUser = true,
             text = displayPrompt,
             attachedFileName = currentFileName,
-            attachedPhotoUri = currentPhotoUri
+            attachedPhotoUri = currentPhotoUri,
+            sourcePdfUri = currentPdf?.toString()
         )
         messages.add(userMsg)
 
@@ -488,10 +515,22 @@ fun SwiffleAiChatScreen(
             val name = getFileName(context, uri) ?: "document.pdf"
             attachedFileName = name
             attachedPhotoUri = null
+            val version = ++attachmentVersion
+            pendingPdf = null
+            attachedDocumentText = null
+            if (context.contentResolver.getType(uri) == "application/pdf" || name.endsWith(".pdf", true)) {
+                if (uri.scheme == "content") {
+                    runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    pendingPdf = uri
+                }
+                isExtractingAttachment = false
+                return@rememberLauncherForActivityResult
+            }
             isExtractingAttachment = true
             coroutineScope.launch(Dispatchers.IO) {
                 val extracted = extractTextFromDocUri(context, uri)
                 withContext(Dispatchers.Main) {
+                    if (version != attachmentVersion) return@withContext
                     attachedDocumentText = extracted
                     isExtractingAttachment = false
                     val words = extracted.split(Regex("\\s+")).filter { it.isNotBlank() }.size
@@ -505,12 +544,16 @@ fun SwiffleAiChatScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            val version = ++attachmentVersion
+            pendingPdf = null
+            attachedDocumentText = null
             attachedPhotoUri = uri
             attachedFileName = null
             isExtractingAttachment = true
             coroutineScope.launch(Dispatchers.IO) {
                 val extracted = extractOcrFromImageUri(context, uri)
                 withContext(Dispatchers.Main) {
+                    if (version != attachmentVersion) return@withContext
                     attachedDocumentText = extracted
                     isExtractingAttachment = false
                     val words = extracted.split(Regex("\\s+")).filter { it.isNotBlank() }.size
@@ -526,12 +569,16 @@ fun SwiffleAiChatScreen(
     ) { success ->
         val uri = cameraPhotoUri
         if (success && uri != null) {
+            val version = ++attachmentVersion
+            pendingPdf = null
+            attachedDocumentText = null
             attachedPhotoUri = uri
             attachedFileName = null
             isExtractingAttachment = true
             coroutineScope.launch(Dispatchers.IO) {
                 val extracted = extractOcrFromImageUri(context, uri)
                 withContext(Dispatchers.Main) {
+                    if (version != attachmentVersion) return@withContext
                     attachedDocumentText = extracted
                     isExtractingAttachment = false
                     val words = extracted.split(Regex("\\s+")).filter { it.isNotBlank() }.size
@@ -901,6 +948,9 @@ fun SwiffleAiChatScreen(
                     attachedFileName = null
                     attachedPhotoUri = null
                     attachedDocumentText = null
+                    pendingPdf = null
+                    attachmentVersion++
+                    isExtractingAttachment = false
                 },
                 onQueryChange = { inputQuery = it },
                 onSend = { handleSend(inputQuery) },
@@ -1019,6 +1069,9 @@ fun SwiffleAiChatScreen(
                         attachedFileName = null
                         attachedPhotoUri = null
                         attachedDocumentText = null
+                        pendingPdf = null
+                        attachmentVersion++
+                        isExtractingAttachment = false
                     }
                 },
                 onDeleteSession = { deleteId ->
@@ -1136,6 +1189,7 @@ private fun loadStoredChatSessions(context: Context): List<StoredChatSession> {
                         id = mObj.optString("id").ifBlank { UUID.randomUUID().toString() },
                         isUser = mObj.optBoolean("isUser", false),
                         text = mObj.optString("text", ""),
+                        sourcePdfUri = mObj.optString("sourcePdfUri").takeIf { it.startsWith("content://") },
                         exportedPdfUri = mObj.optString("pdfUri").ifBlank { null },
                         thinkingText = mObj.optString("thinkingText", "").ifBlank { null },
                         thinkingDurationSec = if (mObj.has("thinkingDurationSec") && !mObj.isNull("thinkingDurationSec")) {
@@ -1178,6 +1232,7 @@ private fun writeStoredChatSessions(context: Context, sessions: List<StoredChatS
             mObj.put("id", msg.id)
             mObj.put("isUser", msg.isUser)
             mObj.put("text", msg.text)
+            msg.sourcePdfUri?.let { mObj.put("sourcePdfUri", it) }
             msg.exportedPdfUri?.let { mObj.put("pdfUri", it) }
             if (!msg.thinkingText.isNullOrBlank()) {
                 mObj.put("thinkingText", msg.thinkingText)

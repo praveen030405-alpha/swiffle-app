@@ -39,6 +39,7 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.swiffle.app.ui.chat.PdfChatPassagesTest
           ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK for Release
