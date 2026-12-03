@@ -2,6 +2,7 @@ package com.swiffle.app.ui.home
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
@@ -25,9 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -35,6 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.swiffle.app.auth.OrigamiAuth
 import com.swiffle.app.ui.canvas.PdfCanvasScreen
 import com.swiffle.app.ui.canvas.PdfPreloader
+import com.swiffle.app.ui.canvas.pdfOpeningBackdropTreatment
 import com.swiffle.app.ui.viewer.UniversalDocumentViewerScreen
 import org.json.JSONArray
 import org.json.JSONObject
@@ -364,30 +372,52 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         if (document == null || opening) {
             workspaceState.SaveableStateProvider("workspace") {
-                QuietHomeWorkspace(
-                    files = recentFiles,
-                    starredUris = starredUris,
-                    showRecentDocs = showRecentDocs,
-                    userName = currentUserName,
-                    userEmail = currentUserEmail,
-                    avatarUrl = currentUserAvatarUrl,
-                    onOpenPdf = ::openPicker,
-                    onOpenTools = onConvert,
-                    onOpenAi = onOpenAiChat,
-                    onOpenSettings = onOpenSettings,
-                    onLogout = onLogout,
-                    onOpenDocument = { file ->
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        addRecentFile(file.uri, file.name)
-                        PdfPreloader.preload(context, file.uri, file.name, 10)
-                        openDocument(file.uri, file.name)
-                    },
-                    onToggleStar = { toggleStar(it.uri) },
-                    onRemove = { file ->
-                        if (askBeforeDelete) filePendingDelete = file else deleteRecentFile(file)
-                    }
+                // The workspace owns the pixels behind the reader, not the transparent PDF canvas.
+                val backdrop = pdfOpeningBackdropTreatment(
+                    opening = opening,
+                    blurAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        LocalView.current.isHardwareAccelerated
                 )
+                Box(
+                    Modifier.fillMaxSize()
+                        .then(if (backdrop.blur) Modifier.blur(20.dp) else Modifier)
+                        .then(if (opening) Modifier.clearAndSetSemantics {} else Modifier)
+                ) {
+                    QuietHomeWorkspace(
+                        files = recentFiles,
+                        starredUris = starredUris,
+                        showRecentDocs = showRecentDocs,
+                        userName = currentUserName,
+                        userEmail = currentUserEmail,
+                        avatarUrl = currentUserAvatarUrl,
+                        onOpenPdf = ::openPicker,
+                        onOpenTools = onConvert,
+                        onOpenAi = onOpenAiChat,
+                        onOpenSettings = onOpenSettings,
+                        onLogout = onLogout,
+                        onOpenDocument = { file ->
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            addRecentFile(file.uri, file.name)
+                            PdfPreloader.preload(context, file.uri, file.name, 10)
+                            openDocument(file.uri, file.name)
+                        },
+                        onToggleStar = { toggleStar(it.uri) },
+                        onRemove = { file ->
+                            if (askBeforeDelete) filePendingDelete = file else deleteRecentFile(file)
+                        }
+                    )
+                }
+                if (opening) {
+                    Box(
+                        Modifier.matchParentSize().background(Color.Black.copy(alpha = backdrop.dimAmount))
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                    )
+                }
             }
             filePendingDelete?.let { target ->
                 AlertDialog(

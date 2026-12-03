@@ -5,12 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowManager
+import java.util.function.Consumer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import com.swiffle.app.NativeEngine
 import com.swiffle.app.theme.OrigamiPDFTheme
+import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.home.getFileName
 import com.swiffle.app.ui.home.getFileSize
 import kotlinx.coroutines.CoroutineScope
@@ -30,15 +34,24 @@ class PdfViewerActivity : ComponentActivity() {
     private val currentUriState = mutableStateOf<Uri?>(null)
     private val currentTitleState = mutableStateOf("")
     private val activityScope = CoroutineScope(Dispatchers.IO)
+    private var opening = false
+    private var crossWindowBlurEnabled = false
+    private val blurAvailability = Consumer<Boolean> { enabled ->
+        crossWindowBlurEnabled = enabled
+        if (opening) applyOpeningBackdrop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ThemeManager.init(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            crossWindowBlurEnabled = getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
+        }
         setOpeningBlur(true)
 
-        // Asynchronously ensure NativeEngine is loaded without stalling frame 0
-        NativeEngine.load()
-
+        // The reader warms the native renderer on its IO coroutine. Don't block the
+        // external viewer’s first frame with a redundant JNI load here.
         val uri = intent?.data
         if (uri == null) {
             finishAndRemoveTask()
@@ -48,11 +61,11 @@ class PdfViewerActivity : ComponentActivity() {
         handleIncomingUri(uri)
 
         setContent {
-            OrigamiPDFTheme {
+            OrigamiPDFTheme(darkTheme = ThemeManager.isDarkThemeActive()) {
                 val activeUri = currentUriState.value
                 val activeTitle = currentTitleState.value
 
-                if (activeUri != null) {
+                if (activeUri != null) key(activeUri) {
                     PdfCanvasScreen(
                         pdfUri = activeUri,
                         pdfTitle = activeTitle,
@@ -66,18 +79,49 @@ class PdfViewerActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(WindowManager::class.java)
+                ?.addCrossWindowBlurEnabledListener(mainExecutor, blurAvailability)
+        }
+    }
+
+    override fun onStop() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(WindowManager::class.java)
+                ?.removeCrossWindowBlurEnabledListener(blurAvailability)
+        }
+        super.onStop()
+    }
+
     private fun setOpeningBlur(opening: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
-        val flag = android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        if (opening) {
-            window.setBackgroundBlurRadius((32 * resources.displayMetrics.density).toInt())
-            window.addFlags(flag)
-            window.attributes = window.attributes.apply {
-                setBlurBehindRadius((24 * resources.displayMetrics.density).toInt())
+        if (this.opening == opening) return
+        this.opening = opening
+        applyOpeningBackdrop()
+    }
+
+    private fun applyOpeningBackdrop() {
+        val backdrop = pdfOpeningBackdropTreatment(
+            opening, crossWindowBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (backdrop.blur) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    setBlurBehindRadius((24 * resources.displayMetrics.density).toInt())
+                }
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             }
+        }
+        // The previous app is compositor-owned. On devices with blur disabled, dim
+        // instead of attempting to capture or redraw another app's window.
+        if (opening) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(backdrop.dimAmount)
         } else {
-            window.setBackgroundBlurRadius(0)
-            window.clearFlags(flag)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
     }
 
@@ -89,7 +133,10 @@ class PdfViewerActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let { handleIncomingUri(it) }
+        intent.data?.let {
+            if (it != currentUriState.value) setOpeningBlur(true)
+            handleIncomingUri(it)
+        }
     }
 
     private fun handleIncomingUri(uri: Uri) {

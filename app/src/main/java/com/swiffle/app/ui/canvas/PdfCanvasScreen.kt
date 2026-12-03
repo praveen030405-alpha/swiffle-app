@@ -1444,9 +1444,9 @@ fun PdfCanvasScreen(
         }
     }
 
-    androidx.compose.runtime.DisposableEffect(pdfUri, pageCount == 0) {
-        onOpeningChanged(pageCount == 0)
-        onDispose { onOpeningChanged(false) }
+    val showOpeningPill = pageCount == 0 && !needsPassword && pdfLoadError == null
+    LaunchedEffect(pdfUri, showOpeningPill) {
+        onOpeningChanged(showOpeningPill)
     }
 
 
@@ -3604,7 +3604,7 @@ fun PdfCanvasScreen(
 
         val decay = androidx.compose.animation.rememberSplineBasedDecay<Float>()
 
-    val canvasContainerBg = if (transparentOpening && pageCount == 0) Color.Transparent else canvasBg
+    val canvasContainerBg = if (transparentOpening && showOpeningPill) Color.Transparent else canvasBg
 
 
 
@@ -3632,12 +3632,12 @@ fun PdfCanvasScreen(
 
     ) {
 
-        // Document & UI Layer: frosted backdrop blur during document closing or opening
+        // The opening backdrop belongs to Home or the external viewer window. Blur the canvas only when it contains content.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (supportsBlur && (isClosing || pageCount == 0)) Modifier.blur(20.dp)
+                    if (supportsBlur && isClosing && pageCount > 0) Modifier.blur(20.dp)
                     else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || navigatorOpen)) {
                         // Blur the background document layer only while a utility sheet is open.
                         Modifier.blur(10.dp)
@@ -4798,6 +4798,8 @@ fun PdfCanvasScreen(
 
                                             size = highlightRect.size,
 
+                                            blendMode = BlendMode.Multiply,
+
                                             cornerRadius = corner
 
                                         )
@@ -4849,8 +4851,7 @@ fun PdfCanvasScreen(
                                 HighlightRenderer.draw(this, bands,
                                     if (ptsW > 0f) pageWidthAt1x / ptsW else 1f,
                                     if (ptsH > 0f) curPageHeight / ptsH else 1f,
-                                    pageLeftAt1x, pageTopAt1x, Color(0xFFFFDF4E).copy(alpha = if (isDark) 0.34f else 0.52f),
-                                    isDark = isDark,
+                                    pageLeftAt1x, pageTopAt1x, SelectionTheme.SavedHighlight,
                                     cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
                             }
 
@@ -4878,7 +4879,7 @@ fun PdfCanvasScreen(
                                     scaleY = scaleY,
                                     pageLeft = pageLeftAt1x,
                                     pageTop = pageTopAt1x,
-                                    color = SelectionTheme.SelectionLight,
+                                    color = SelectionTheme.SelectionFill,
                                     cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f)
                                 )
 
@@ -5346,6 +5347,8 @@ fun PdfCanvasScreen(
 
                                             size = highlightRect.size,
 
+                                            blendMode = BlendMode.Multiply,
+
                                             cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f, 2f)
 
                                         )
@@ -5397,8 +5400,7 @@ fun PdfCanvasScreen(
                                 HighlightRenderer.draw(this, bands,
                                     if (ptsW > 0f) pageWidthAt1x / ptsW else 1f,
                                     if (ptsH > 0f) curPageHeight / ptsH else 1f,
-                                    0f, 0f, Color(0xFFFFDF4E).copy(alpha = if (isDark) 0.34f else 0.52f),
-                                    isDark = isDark,
+                                    0f, 0f, SelectionTheme.SavedHighlight,
                                     cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
                             }
 
@@ -5426,7 +5428,7 @@ fun PdfCanvasScreen(
                                     scaleY = scaleY,
                                     pageLeft = 0f,
                                     pageTop = 0f,
-                                    color = SelectionTheme.SelectionLight,
+                                    color = SelectionTheme.SelectionFill,
                                     cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f)
                                 )
 
@@ -5617,13 +5619,6 @@ fun PdfCanvasScreen(
 
             }
 
-        } else if (pageCount == 0) {
-            // Background surface layer that gets hardware blurred behind the opening pill
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(canvasContainerBg)
-            )
         }
     }
 

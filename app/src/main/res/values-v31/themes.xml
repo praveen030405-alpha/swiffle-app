@@ -24,7 +24,5 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-            <item name="android:windowBlurBehindEnabled">true</item>
-        <item name="android:windowBackgroundBlurRadius">32dp</item>
     </style>
 </resources>

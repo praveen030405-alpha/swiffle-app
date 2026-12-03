@@ -142,10 +142,10 @@ def open_app():
     time.sleep(2)
 
 
-def open_fixture():
+def open_fixture(record=False):
     tap("Open PDF", "Open document", "Browse storage")
     try:
-        tap(FIXTURE, retries=1)
+        located = find((FIXTURE,), retries=1)
     except RuntimeError:
         try:
             tap("Show roots", "Show navigation drawer", "Open navigation drawer", retries=1)
@@ -153,15 +153,30 @@ def open_fixture():
             pass
         tap("Downloads", "Download", "~Downloads", retries=2)
         try:
-            tap(FIXTURE, retries=2)
+            located = find((FIXTURE,), retries=2)
         except RuntimeError:
-            # The Downloads provider can omit files pushed outside MediaStore. The
-            # internal-storage provider lists the actual directory instead.
             tap("Show roots", "Show navigation drawer", "Open navigation drawer")
             tap("Internal storage", "~sdk_gphone", "~sdk_phone", "~Pixel")
             tap("Download")
-            tap(FIXTURE)
-    find(("~Go to page, current page",))
+            located = find((FIXTURE,))
+    _, (x1,y1,x2,y2), _ = located
+    recording = None
+    try:
+        if record:
+            recording = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "5500000",
+                "--time-limit", "7", "/sdcard/swiffle-pdf-open.mp4"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.7)
+        adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+        find(("~Go to page, current page",))
+        if recording and recording.wait(timeout=12) == 0:
+            try:
+                adb("pull", "/sdcard/swiffle-pdf-open.mp4", str(OUT / "swiffle-pdf-open.mp4"))
+            except subprocess.SubprocessError:
+                print("Opening recording could not be copied.", flush=True)
+    finally:
+        if recording and recording.poll() is None:
+            recording.kill()
 
 
 def capture_cold_launch():
@@ -223,7 +238,7 @@ fixture_pdf(OUT / FIXTURE)
 adb("shell", "mkdir", "-p", "/sdcard/Download")
 adb("push", str(OUT / FIXTURE), DEVICE_PDF)
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{DEVICE_PDF}")
-open_fixture()
+open_fixture(record=True)
 review("dark")
 verify_bookmarks("dark")
 back()

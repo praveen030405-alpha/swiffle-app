@@ -335,7 +335,7 @@ fun PdfOpeningPill(
         getDocumentOpeningTitle(documentTitle, documentUri)
     }
 
-    DocumentTransitionPill(titleText, isDark, modifier, 850)
+    DocumentTransitionPill(titleText, isDark, modifier, 850, frosted = true)
 }
 
 @Composable
@@ -371,7 +371,8 @@ private fun DocumentTransitionPill(
     titleText: String,
     isDark: Boolean,
     modifier: Modifier,
-    pulseDuration: Int
+    pulseDuration: Int,
+    frosted: Boolean = false
 ) {
     val foreground = if (isDark) Color.White else Color.Black
     val infiniteTransition = rememberInfiniteTransition(label = "opening_pill_anim")
@@ -396,7 +397,10 @@ private fun DocumentTransitionPill(
                 .wrapContentSize()
                 .padding(horizontal = 24.dp)
                 .clip(pillShape)
-                .background(if (isDark) Color.Black else Color.White)
+                .background(
+                    (if (!isDark) Color.White else if (frosted) Color(0xFF161618) else Color.Black)
+                        .copy(alpha = if (frosted) 0.88f else 1f)
+                )
                 .border(1.dp, foreground.copy(alpha = 0.18f), pillShape)
         ) {
             Row(

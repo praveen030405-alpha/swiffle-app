@@ -1,9 +1,7 @@
 package com.swiffle.app.ui.canvas
 
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -14,8 +12,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
  * Universal color tokens for Material 3 selection and TTS read-aloud highlighting.
  */
 object SelectionTheme {
-    val SelectionLight: Color = Color(0xFFFFC1D1)
-    val SelectionDark: Color = Color(0xFFFFC1D1).copy(alpha = 0.35f)
+    val SelectionFill: Color = Color(0xFFFFC1D1).copy(alpha = 0.78f)
+    val SavedHighlight: Color = Color(0xFFFFDF4E).copy(alpha = 0.52f)
     val TtsSentence: Color = Color(0xFFFFDFE8)
     val TtsWord: Color = Color(0xFFFFB2C6)
     val HandleAccent: Color = ReaderChromeColors.Accent
@@ -37,9 +35,8 @@ data class HighlightBand(
 }
 
 /**
- * Enterprise Single Shared Highlight Renderer.
- * Replaces fragmented per-glyph boxes across portrait and landscape modes with
- * continuous per-line bands rendered into a single Path with BlendMode.Multiply.
+ * Single ink-preserving renderer for continuous PDF highlight bands. Both app
+ * themes display the original PDF pixels, so the compositing rule is the same.
  */
 object HighlightRenderer {
 
@@ -89,8 +86,7 @@ object HighlightRenderer {
     }
 
     /**
-     * Draws the continuous highlight bands directly onto the Canvas using BlendMode.Multiply.
-     * This preserves 100% black text contrast and eliminates washed-out SrcOver overlays.
+     * Tints the paper without overlaying a translucent color on black letterforms.
      */
     fun draw(
         drawScope: DrawScope,
@@ -100,8 +96,6 @@ object HighlightRenderer {
         pageLeft: Float,
         pageTop: Float,
         color: Color,
-        isDark: Boolean = false,
-        blendMode: BlendMode = if (isDark) BlendMode.SrcOver else BlendMode.Multiply,
         cornerRadiusPx: Float = 6f,
         scratchPath: Path = Path()
     ) {
@@ -120,7 +114,7 @@ object HighlightRenderer {
         drawScope.drawPath(
             path = path,
             color = color,
-            blendMode = blendMode
+            blendMode = BlendMode.Multiply
         )
     }
 }
