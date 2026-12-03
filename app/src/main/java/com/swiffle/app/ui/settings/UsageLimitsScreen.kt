@@ -223,9 +223,9 @@ fun UsageLimitsSubpage(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // ── SECTION 1: LIVE GEMINI RATE LIMITS (RPM / TPM / RPD) ──────
+                // ── SECTION 1: LIVE ROUTING LIMITS (RPM / TPM / RPD) ──────
                 Text(
-                    text = "LIVE RATE LIMITS (${snapshot.activeModelDisplayName.uppercase()})",
+                    text = "LIVE RATE LIMITS",
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
@@ -260,7 +260,7 @@ fun UsageLimitsSubpage(
                                     color = textPrimary
                                 )
                                 Text(
-                                    text = "${snapshot.activeModelId} • Key: ${snapshot.keySourceLabel}",
+                                    text = "Key: ${snapshot.keySourceLabel}",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.5.sp,
                                     color = textMuted,
@@ -512,7 +512,7 @@ fun UsageLimitsSubpage(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Token counts reflect exact server usageMetadata reported by Gemini Free Tier streams, combined with a 60-second sliding window for real-time RPM & TPM tracking.",
+                                        text = "Token counts use recorded provider usage. Requests and tokens per minute use a rolling 60-second window.",
                                         fontFamily = GoogleSans,
                                         fontSize = 12.sp,
                                         lineHeight = 17.sp,
@@ -539,9 +539,9 @@ fun UsageLimitsSubpage(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // ── SECTION 3: FREE TIER PER-MODEL LIMITS ─────────────────────
+                // ── SECTION 3: ANONYMOUS ROUTING QUOTAS ─────────────────────
                 Text(
-                    text = "FREE TIER MODELS • PER-MODEL QUOTAS",
+                    text = "AUTOMATIC ROUTING QUOTAS",
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
@@ -559,6 +559,7 @@ fun UsageLimitsSubpage(
                         snapshot.perModelStats.forEachIndexed { index, modelStat ->
                             PerModelQuotaRow(
                                 stat = modelStat,
+                                routeNumber = index + 1,
                                 isActive = modelStat.modelId == snapshot.activeModelId,
                                 numberFmt = numberFmt,
                                 accentBlue = accentBlue,
@@ -947,6 +948,7 @@ private fun TokenStatChip(
 @Composable
 private fun PerModelQuotaRow(
     stat: ModelUsageStats,
+    routeNumber: Int,
     isActive: Boolean,
     numberFmt: NumberFormat,
     accentBlue: Color,
@@ -966,7 +968,7 @@ private fun PerModelQuotaRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stat.displayName,
+                text = "Route $routeNumber",
                 fontFamily = GoogleSans,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
@@ -982,7 +984,7 @@ private fun PerModelQuotaRow(
                 )
             } else if (isActive) {
                 Text(
-                    text = "Active Tier",
+                    text = "Active route",
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.5.sp,
@@ -990,7 +992,7 @@ private fun PerModelQuotaRow(
                 )
             } else {
                 Text(
-                    text = stat.tierLabel,
+                    text = "Managed automatically",
                     fontFamily = GoogleSans,
                     fontSize = 11.5.sp,
                     color = textMuted
@@ -999,7 +1001,7 @@ private fun PerModelQuotaRow(
         }
 
         Text(
-            text = "${stat.modelId} • ${stat.requestsLastMinute}/${stat.rpmLimit} RPM • ${numberFmt.format(stat.tokensLastMinute)}/${numberFmt.format(stat.tpmLimit)} TPM • ${stat.requestsToday}/${stat.rpdLimit} RPD",
+            text = "${stat.requestsLastMinute}/${stat.rpmLimit} RPM • ${numberFmt.format(stat.tokensLastMinute)}/${numberFmt.format(stat.tpmLimit)} TPM • ${stat.requestsToday}/${stat.rpdLimit} RPD",
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             color = textMuted

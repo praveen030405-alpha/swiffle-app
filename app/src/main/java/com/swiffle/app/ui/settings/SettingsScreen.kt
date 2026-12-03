@@ -906,7 +906,7 @@ private fun MainSettingsHub(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = liveUsageSnapshot.activeModelDisplayName,
+                                text = "Automatic model selection",
                                 fontFamily = GoogleSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp,
@@ -976,7 +976,7 @@ private fun MainSettingsHub(
                     icon = Icons.Outlined.CloudQueue,
                     title = "Integrations & Cloud Services",
                     subtitle = if (liveUsageSnapshot.hasGeminiKey) {
-                        "Gemini Free Tier (${liveUsageSnapshot.keySourceLabel})"
+                        "Key configured · automatic routing"
                     } else {
                         "Configure Gemini, Groq & OpenRouter keys"
                     },
@@ -3558,7 +3558,7 @@ fun SubscriptionsSubpage(
         Spacer(modifier = Modifier.height(20.dp))
 
         // ═════════════════════════════════════════════════════════════════════════
-        // TIER 1: SWIFFLE PLUS (GEMINI 3.8 FLASH)
+        // TIER 1: SWIFFLE PLUS
         // ═════════════════════════════════════════════════════════════════════════
         val isPlusActive = activeTierId == "plus"
         SettingsGlassSurface(
@@ -3722,7 +3722,7 @@ fun SubscriptionsSubpage(
         Spacer(modifier = Modifier.height(20.dp))
 
         // ═════════════════════════════════════════════════════════════════════════
-        // TIER 2: SWIFFLE PRO (GEMINI 4 ARGON — DEEP REASONING & MATH)
+        // TIER 2: SWIFFLE PRO
         // ═════════════════════════════════════════════════════════════════════════
         val isProActive = activeTierId == "pro"
         SettingsGlassSurface(

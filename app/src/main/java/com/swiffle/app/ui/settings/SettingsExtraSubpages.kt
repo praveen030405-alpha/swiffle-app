@@ -3,9 +3,7 @@ package com.swiffle.app.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -28,8 +25,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
-import com.swiffle.app.ai.offline.OfflineModelState
-import com.swiffle.app.ai.offline.SwiffleOfflineModels
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.components.swiffleLiquidGlass
@@ -37,12 +32,7 @@ import com.swiffle.app.ui.components.swiffleLiquidGlass
 private val extraGlassCardShape = RoundedCornerShape(20.dp)
 private val extraGlassFieldShape = RoundedCornerShape(14.dp)
 
-/**
- * 1. Integrations, AI Providers & API Keys Subpage (`SettingsRoute.GoogleCloud`)
- * Lets users configure their preferred Cloud AI provider (Auto, Groq, OpenRouter, Firebase Gemini),
- * enter/save custom Groq & OpenRouter API keys, pick production Groq models, and inspect
- * the on-device Gemma 2 TFLite Embedding Engine status.
- */
+/** Cloud credentials only; Swiffle chooses and falls back between models internally. */
 @Composable
 fun GoogleCloudAndAiProvidersSubpage(
     onBack: () -> Unit
@@ -52,14 +42,10 @@ fun GoogleCloudAndAiProvidersSubpage(
     val scrollState = rememberScrollState()
 
     val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
-    val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
     val accentBlue = Color(0xFF0078D4)
 
-    var selectedProvider by remember {
-        mutableStateOf(SwiffleAiConfig.getPreferredProvider(context))
-    }
     var geminiKeyInput by remember {
         val prefs = context.getSharedPreferences(SwiffleAiConfig.SYNC_PREFS_NAME, android.content.Context.MODE_PRIVATE)
         mutableStateOf(prefs.getString("gemini_api_key", "") ?: "")
@@ -74,20 +60,6 @@ fun GoogleCloudAndAiProvidersSubpage(
     var showGeminiKey by remember { mutableStateOf(false) }
     var showGroqKey by remember { mutableStateOf(false) }
     var showOpenRouterKey by remember { mutableStateOf(false) }
-    var selectedGeminiModel by remember {
-        mutableStateOf(SwiffleAiConfig.getPreferredGeminiModel(context))
-    }
-    var selectedGroqModel by remember {
-        mutableStateOf(SwiffleAiConfig.getPreferredGroqModel(context))
-    }
-    val liveRateSnapshot by remember {
-        mutableStateOf(SwiffleAiConfig.getUsageRateSnapshot(context))
-    }
-
-    val offlineModels = remember { SwiffleOfflineModels(context) }
-    val modelState by offlineModels.modelState.collectAsState()
-    val isGemmaTfliteReady = modelState is OfflineModelState.Ready
-
     Scaffold(
         topBar = {
             ExtraSubpageTopBar(
@@ -109,162 +81,6 @@ fun GoogleCloudAndAiProvidersSubpage(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // ── SECTION 1: ACTIVE CLOUD AI PROVIDER ───────────────────────────
-            Text(
-                text = "ACTIVE CLOUD AI ROUTING",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = accentBlue,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-
-            Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val providers = listOf(
-                        Triple(
-                            SwiffleAiConfig.PROVIDER_AUTO,
-                            "Auto Failover (Recommended)",
-                            "Exhausts Groq Free & OpenRouter Free tiers first, then switches to Gemini Free Tier."
-                        ),
-                        Triple(
-                            SwiffleAiConfig.PROVIDER_GEMINI,
-                            "Google Gemini Free Tier",
-                            "Streams directly via gemini-2.5-flash, 2.5 Flash-Lite, and 2.5 Pro."
-                        ),
-                        Triple(
-                            SwiffleAiConfig.PROVIDER_GROQ,
-                            "Groq Cloud LPU",
-                            "Ultra-low latency streaming with Llama 3.3 70B & Llama 4 Scout."
-                        ),
-                        Triple(
-                            SwiffleAiConfig.PROVIDER_OPENROUTER,
-                            "OpenRouter Multi-Model Gateway",
-                            "Streams via Llama 3.3 70B & Qwen 2.5 72B Instruct."
-                        )
-                    )
-
-                    providers.forEach { (id, title, subtitle) ->
-                        val isSelected = selectedProvider == id ||
-                            (id == SwiffleAiConfig.PROVIDER_GEMINI && selectedProvider == SwiffleAiConfig.PROVIDER_FIREBASE_GEMINI)
-                        Surface(
-                            shape = extraGlassFieldShape,
-                            color = if (isSelected) accentBlue.copy(alpha = 0.10f) else Color.Transparent,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isSelected) accentBlue else winUiBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("provider_option_$id")
-                                .swiffleLiquidGlass(extraGlassFieldShape, isDark)
-                                .clickable {
-                                    selectedProvider = id
-                                    SwiffleAiConfig.setPreferredProvider(context, id)
-                                    Toast.makeText(context, "Active AI provider updated: $title", Toast.LENGTH_SHORT).show()
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = {
-                                        selectedProvider = id
-                                        SwiffleAiConfig.setPreferredProvider(context, id)
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = title,
-                                        fontFamily = GoogleSans,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = textPrimary
-                                    )
-                                    Text(
-                                        text = subtitle,
-                                        fontFamily = GoogleSans,
-                                        fontSize = 12.sp,
-                                        color = textMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 2: GEMINI FREE TIER MODELS & LIVE RATES ───────────────
-            Text(
-                text = "GEMINI FREE TIER MODELS & RATE LIMITS",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = accentBlue,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-
-            Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val geminiModelIds = remember { SwiffleAiConfig.GEMINI_FREE_MODELS.map { it.modelId }.toSet() }
-                    liveRateSnapshot.perModelStats
-                        .filter { it.modelId in geminiModelIds }
-                        .forEach { stat ->
-                        val isSelected = selectedGeminiModel == stat.modelId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    selectedGeminiModel = stat.modelId
-                                    SwiffleAiConfig.setPreferredGeminiModel(context, stat.modelId)
-                                    Toast.makeText(context, "Default Gemini model: ${stat.displayName}", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedGeminiModel = stat.modelId
-                                    SwiffleAiConfig.setPreferredGeminiModel(context, stat.modelId)
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${stat.displayName} (${stat.tierLabel})",
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
-                                    color = textPrimary
-                                )
-                                Text(
-                                    text = "${stat.modelId} • ${stat.requestsLastMinute}/${stat.rpmLimit} RPM • ${stat.requestsToday}/${stat.rpdLimit} RPD",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = textMuted
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 3: API CREDENTIALS (GEMINI, GROQ & OPENROUTER) ────────
             Text(
                 text = "API CREDENTIALS",
                 fontFamily = GoogleSans,
@@ -283,9 +99,9 @@ fun GoogleCloudAndAiProvidersSubpage(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = if (hasSecretsGeminiKey) {
-                            "Gemini API Key is active from AI Studio Secrets (BuildConfig). Optionally override it below or add Groq/OpenRouter fallback keys."
+                            "A Gemini key is already available. You can override it here or add optional Groq and OpenRouter keys. Swiffle chooses the model automatically."
                         } else {
-                            "Configure GEMINI_API_KEY in AI Studio Secrets or paste your Gemini / Groq / OpenRouter keys below."
+                            "Add the API keys you want to use. Swiffle chooses the model and handles compatible fallbacks automatically."
                         },
                         fontFamily = GoogleSans,
                         fontSize = 12.5.sp,
@@ -380,117 +196,6 @@ fun GoogleCloudAndAiProvidersSubpage(
                             color = if (isDark) Color(0xFFFFAFCC) else Color(0xFF8E1242)
                         )
                     }
-                }
-            }
-
-            // ── SECTION 3: PRODUCTION GROQ MODEL SELECTOR ─────────────────────
-            Text(
-                text = "VERIFIED GROQ PRODUCTION MODELS",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = accentBlue,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-
-            Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val models: List<Pair<String, String>> = listOf(
-                        Pair(SwiffleAiConfig.GROQ_MODEL_SUPREME, "Llama 3.3 70B Versatile (Deep Reasoning)"),
-                        Pair(SwiffleAiConfig.GROQ_MODEL_PRIMARY, "Llama 3.1 8B Instant (Ultra-Fast)"),
-                        Pair(SwiffleAiConfig.GROQ_MODEL_TABLES, "Llama 4 Scout 17B 16E (Multimodal & Tables)")
-                    )
-                    models.forEach { pair ->
-                        val modelId = pair.first
-                        val label = pair.second
-                        val isSelected = selectedGroqModel == modelId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    selectedGroqModel = modelId
-                                    SwiffleAiConfig.setPreferredGroqModel(context, modelId)
-                                    Toast.makeText(context, "Preferred model set to $modelId", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedGroqModel = modelId
-                                    SwiffleAiConfig.setPreferredGroqModel(context, modelId)
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = label,
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
-                                    color = textPrimary
-                                )
-                                Text(
-                                    text = modelId,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp,
-                                    color = textMuted
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 4: GEMMA 2 TFLITE EMBEDDING ENGINE STATUS ─────────────
-            Text(
-                text = "ON-DEVICE GEMMA 2 EMBEDDING ENGINE",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = accentBlue,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-
-            Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(if (isGemmaTfliteReady) Color(0xFF107C41) else Color(0xFFF59E0B))
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isGemmaTfliteReady)
-                                "Neural TFLite Active (google_embeddinggemma_2.tflite · 512d)"
-                            else
-                                "Hybrid BM25 + TF-IDF Active (Download 171 MB TFLite in AI Settings)",
-                            fontFamily = GoogleSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = textPrimary
-                        )
-                    }
-                    Text(
-                        text = "Executes TensorFlow Lite Interpreter neural forward passes with SentencePiece subword tokenization and 512-dimensional Matryoshka L2 projection for semantic PDF RAG.",
-                        fontFamily = GoogleSans,
-                        fontSize = 12.sp,
-                        color = textMuted
-                    )
                 }
             }
 

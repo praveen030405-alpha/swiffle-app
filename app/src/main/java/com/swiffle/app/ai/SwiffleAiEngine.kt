@@ -7,7 +7,9 @@ import com.swiffle.app.ai.client.OpenRouterApiClient
 import com.swiffle.app.ai.client.PollinationsApiClient
 import com.swiffle.app.ai.offline.GemmaEmbeddingEngine
 import com.swiffle.app.ai.offline.SwiffleOfflineModels
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -90,10 +92,16 @@ class SwiffleAiEngine(
         }
         messages.add(AiChatMessage(role = "user", content = fullUserContent))
 
-        val preferredProvider = SwiffleAiConfig.getPreferredProvider(context)
         val geminiApiKey = SwiffleAiConfig.getGeminiApiKey(context).first()
         val groqApiKey = SwiffleAiConfig.getGroqApiKey(context).first()
         val openRouterApiKey = SwiffleAiConfig.getOpenRouterApiKey(context).first()
+        val previousProvider = SwiffleAiConfig.getPreferredProvider(context)
+        val preferredProvider = when {
+            geminiApiKey.isNotBlank() -> SwiffleAiConfig.PROVIDER_AUTO
+            previousProvider == SwiffleAiConfig.PROVIDER_GROQ && groqApiKey.isNotBlank() -> previousProvider
+            previousProvider == SwiffleAiConfig.PROVIDER_OPENROUTER && openRouterApiKey.isNotBlank() -> previousProvider
+            else -> SwiffleAiConfig.PROVIDER_AUTO
+        }
 
         val isOnline = networkMonitor.isCurrentlyOnline()
 
@@ -170,11 +178,12 @@ class SwiffleAiEngine(
             }
 
             else -> {
-                // PROVIDER_AUTO:
-                // 1. Exhaust Cloud Groq Free-Tier pool completely
-                // 2. Exhaust OpenRouter :free model pool completely
-                // 3. Fall back to Google Gemini Free-Tier pool
-                if (groqApiKey.isNotBlank()) {
+                // Automatic mode prefers the configured Gemini pool, and falls
+                // back only to other providers for which the user supplied a key.
+                if (geminiApiKey.isNotBlank()) {
+                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
+                }
+                if (!customSuccess && groqApiKey.isNotBlank()) {
                     customSuccess = executeGroqFreePool(groqApiKey, messages, task, modelTier)
                 }
                 if (!customSuccess && openRouterApiKey.isNotBlank()) {
@@ -189,22 +198,10 @@ class SwiffleAiEngine(
                     }
                     customSuccess = executeOpenRouterFreePool(openRouterApiKey, messages, task, modelTier)
                 }
-                if (!customSuccess && geminiApiKey.isNotBlank()) {
-                    if (groqApiKey.isNotBlank() || openRouterApiKey.isNotBlank()) {
-                        emit(
-                            SwiffleAiStreamEvent.EngineSwitched(
-                                fromEngine = "Groq / OpenRouter Free Tier",
-                                toEngine = "Google Gemini Free Tier",
-                                reason = "Groq and OpenRouter free tiers exhausted. Switching to Gemini free tier."
-                            )
-                        )
-                    }
-                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
-                }
             }
         }
 
-        if (!customSuccess && !allowUnconfiguredFallback) {
+        if (!customSuccess && (!allowUnconfiguredFallback || geminiApiKey.isNotBlank())) {
             emit(SwiffleAiStreamEvent.Error(SwiffleAiException.Unknown(
                 "No configured AI provider could answer. Check Settings → AI Providers & Cloud Integrations, then try again."
             )))
@@ -480,10 +477,7 @@ class SwiffleAiEngine(
         return false
     }
 
-    /**
-     * Stage 3: Executes Google Gemini Free-Tier streaming with automatic intra-tier fallback
-     * across all Gemini free-tier models after Groq and OpenRouter free tiers are exhausted.
-     */
+    /** Automatic allowlisted text routing. Only a pre-answer failure can switch models. */
     private suspend fun kotlinx.coroutines.flow.FlowCollector<SwiffleAiStreamEvent>.executeGeminiFreePool(
         geminiApiKey: String,
         messages: List<AiChatMessage>,
@@ -491,104 +485,88 @@ class SwiffleAiEngine(
         modelTier: SwiffleModelTier?
     ): Boolean {
         if (geminiApiKey.isBlank()) return false
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val isVertexExpress = geminiApiKey.trim().startsWith("AQ.")
+        val catalog = try {
+            geminiClient.discoverTextModels(geminiApiKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SwiffleAiException.InvalidApiKey) {
+            emit(SwiffleAiStreamEvent.Error(e))
+            return true
+        } catch (_: Exception) {
+            null
+        }
+        val candidates = if (isVertexExpress) {
+            // Compatibility for existing Vertex Express credentials. This is not
+            // expanded using the Google Developer catalog, which scopes a different API.
+            listOfNotNull(modelTier?.geminiModelId, SwiffleAiConfig.GEMINI_MODEL_FLASH,
+                SwiffleAiConfig.GEMINI_MODEL_FLASH_LITE, SwiffleAiConfig.GEMINI_MODEL_PRO).distinct()
+        } else GeminiTextRouting.candidates(catalog, modelTier, task)
 
-        val primaryModel = modelTier?.geminiModelId
-            ?: SwiffleAiConfig.getPreferredGeminiModel(context).ifBlank {
-                geminiClient.resolveFreeModelForTask(task)
-            }
-
-        val candidateModels = linkedSetOf(
-            primaryModel,
-            SwiffleAiConfig.GEMINI_MODEL_FLASH,
-            SwiffleAiConfig.GEMINI_MODEL_FLASH_LITE,
-            SwiffleAiConfig.GEMINI_MODEL_PRO
-        ).toList()
-
-        for ((idx, modelId) in candidateModels.withIndex()) {
+        var attempts = 0
+        for (modelId in candidates) {
+            // No more than this many live calls, even if a longer list is available.
+            // Fast failures can pass to a different vetted model within the time budget.
+            if (attempts >= GeminiTextRouting.MAX_CANDIDATES || android.os.SystemClock.elapsedRealtime() - startedAt > 28_000L) break
             if (SwiffleAiConfig.isModelInCooldown(context, modelId) ||
                 SwiffleAiConfig.isModelDailyQuotaExhausted(context, modelId)
-            ) {
-                continue
-            }
+            ) continue
 
+            var hasAnswer = false
             try {
-                emit(
-                    SwiffleAiStreamEvent.StatusUpdate(
-                        if (idx == 0) {
-                            "Opening a Google Gemini free-tier streaming session."
-                        } else {
-                            "Switching smoothly to $modelId to maintain your free-tier stream."
-                        }
-                    )
-                )
-
-                emitAll(
-                    geminiClient.streamChat(
-                        apiKey = geminiApiKey,
-                        model = modelId,
-                        messages = messages,
-                        temperature = modelTier?.defaultTemperature ?: 0.25f
-                    ).onEach { event ->
-                        if (event is SwiffleAiStreamEvent.Completed) {
-                            SwiffleAiConfig.recordDetailedUsage(
-                                context = context,
-                                modelId = event.modelId.ifBlank { modelId },
-                                provider = "Google Gemini",
-                                promptTokens = event.promptTokens,
-                                outputTokens = event.outputTokens,
-                                thoughtTokens = event.thoughtTokens,
-                                totalTokens = event.totalTokens,
-                                latencyMs = event.latencyMs
-                            )
-                        }
+                emit(SwiffleAiStreamEvent.StatusUpdate(
+                    if (attempts++ == 0) "Connecting to your AI provider…"
+                    else "Trying another available model…"
+                ))
+                geminiClient.streamChat(
+                    apiKey = geminiApiKey,
+                    model = modelId,
+                    messages = messages,
+                    temperature = modelTier?.defaultTemperature ?: 0.25f
+                ).collect { event ->
+                    if (event is SwiffleAiStreamEvent.Token && event.text.isNotBlank()) hasAnswer = true
+                    if (event is SwiffleAiStreamEvent.Completed) {
+                        SwiffleAiConfig.recordDetailedUsage(
+                            context = context,
+                            modelId = modelId,
+                            provider = "Google Gemini",
+                            promptTokens = event.promptTokens,
+                            outputTokens = event.outputTokens,
+                            thoughtTokens = event.thoughtTokens,
+                            totalTokens = event.totalTokens,
+                            latencyMs = event.latencyMs
+                        )
+                        emit(event.copy(modelId = ""))
+                    } else {
+                        emit(event)
                     }
-                )
+                }
                 return true
-            } catch (rateLimitEx: SwiffleAiException.RateLimitExhausted) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SwiffleAiException.InvalidApiKey) {
+                emit(SwiffleAiStreamEvent.Error(e))
+                return true
+            } catch (e: SwiffleAiException.StreamInterrupted) {
+                emit(SwiffleAiStreamEvent.Error(e))
+                return true
+            } catch (e: SwiffleAiException.RateLimitExhausted) {
                 SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Google Gemini",
-                    retryAfterSec = rateLimitEx.retryAfterSec,
-                    detailMessage = "Gemini free-tier rate limit hit on $modelId (retry in ${rateLimitEx.retryAfterSec}s)"
+                    context, modelId, "Google Gemini", e.retryAfterSec,
+                    "The provider reached a temporary rate limit."
                 )
-                if (idx < candidateModels.lastIndex) {
-                    emit(
-                        SwiffleAiStreamEvent.EngineSwitched(
-                            fromEngine = "Gemini ($modelId)",
-                            toEngine = "Gemini (${candidateModels[idx + 1]})",
-                            reason = "Free-tier rate limit reached on $modelId."
-                        )
-                    )
-                }
-            } catch (_: SwiffleAiException.InvalidApiKey) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Google Gemini",
-                    retryAfterSec = 10L,
-                    detailMessage = "Gemini API key rejected (HTTP 401/403). Check GEMINI_API_KEY."
-                )
-                break
-            } catch (_: SwiffleAiException.ModelUnavailable) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Google Gemini",
-                    retryAfterSec = 30L,
-                    detailMessage = "$modelId temporarily overloaded."
-                )
-                if (idx < candidateModels.lastIndex) {
-                    emit(
-                        SwiffleAiStreamEvent.EngineSwitched(
-                            fromEngine = "Gemini ($modelId)",
-                            toEngine = "Gemini (${candidateModels[idx + 1]})",
-                            reason = "$modelId temporarily overloaded."
-                        )
-                    )
-                }
             } catch (_: Exception) {
-                continue
+                SwiffleAiConfig.recordRateLimitHit(
+                    context, modelId, "Google Gemini", 30L,
+                    "The provider is temporarily unavailable."
+                )
+            }
+            if (hasAnswer) {
+                emit(SwiffleAiStreamEvent.Error(
+                    SwiffleAiException.StreamInterrupted("The response ended before it was complete.")
+                ))
+                return true
             }
         }
         return false

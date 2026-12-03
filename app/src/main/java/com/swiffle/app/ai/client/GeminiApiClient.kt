@@ -7,33 +7,33 @@ import com.swiffle.app.ai.SwiffleAiException
 import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ai.SwiffleAiTask
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Response
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 
-/**
- * Streaming SSE Client for Google Gemini Free-Tier Models
- * (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`).
- *
- * Automatically supports both:
- * - Vertex AI Express Mode keys (`AQ.*` -> `aiplatform.googleapis.com/v1/publishers/google/models/...:streamGenerateContent?alt=sse`)
- * - Google AI Studio keys (`AIza*` -> `generativelanguage.googleapis.com/v1beta/models/...:streamGenerateContent?alt=sse`)
- * with clean fallback across endpoints and exact `usageMetadata` extraction.
- */
+/** Streams text through the configured Google AI Studio or Vertex Express endpoint. */
 class GeminiApiClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(22, TimeUnit.SECONDS)
+        .callTimeout(78, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
@@ -41,14 +41,60 @@ class GeminiApiClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    fun resolveFreeModelForTask(task: SwiffleAiTask): String {
-        return when (task) {
-            SwiffleAiTask.Summarize -> SwiffleAiConfig.GEMINI_MODEL_FLASH
-            SwiffleAiTask.ExtractTables -> SwiffleAiConfig.GEMINI_MODEL_FLASH
-            SwiffleAiTask.Explain -> SwiffleAiConfig.GEMINI_MODEL_FLASH_LITE
-            SwiffleAiTask.Translate -> SwiffleAiConfig.GEMINI_MODEL_FLASH_LITE
-            SwiffleAiTask.AskQuestion -> SwiffleAiConfig.GEMINI_MODEL_FLASH
+    private data class ModelCatalog(val modelIds: Set<String>, val readAtMs: Long)
+    private companion object {
+        private val catalogs = LinkedHashMap<String, ModelCatalog>(4, 0.75f, true)
+        private const val CATALOG_TTL_MS = 30 * 60 * 1_000L
+    }
+
+    /** Authenticated Google Developer API discovery only. No user text is sent here. */
+    internal suspend fun discoverTextModels(apiKey: String): Set<String>? = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.startsWith("AQ.")) return@withContext null // Existing Vertex Express route.
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        synchronized(catalogs) {
+            catalogs[hash]?.takeIf { System.currentTimeMillis() - it.readAtMs in 0..CATALOG_TTL_MS }?.modelIds
+        }?.let { return@withContext it }
+        val discoveryClient = client.newBuilder().callTimeout(4, TimeUnit.SECONDS).build()
+        val found = linkedSetOf<String>()
+        var pageToken: String? = null
+        repeat(4) {
+            val url = SwiffleAiConfig.GEMINI_STUDIO_BASE_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("pageSize", "1000")
+                .apply { pageToken?.let { addQueryParameter("pageToken", it) } }.build()
+            val request = Request.Builder().url(url)
+                .header("x-goog-api-key", key).header("Accept", "application/json").build()
+            val page = discoveryClient.newCall(request).withCoroutineCancellation { response ->
+                if (!response.isSuccessful) {
+                    val error = response.body?.string().orEmpty()
+                    if (isKeyError(response.code, error)) throw SwiffleAiException.InvalidApiKey("Google Gemini")
+                    return@withContext null
+                }
+                JSONObject(response.body?.string().orEmpty())
+            }
+            val models = page.optJSONArray("models") ?: JSONArray()
+            for (i in 0 until models.length()) {
+                val model = models.optJSONObject(i) ?: continue
+                val methods = model.optJSONArray("supportedGenerationMethods") ?: continue
+                val name = model.optString("name")
+                if (!name.startsWith("models/") || model.optInt("outputTokenLimit", 1) <= 0) continue
+                if ((0 until methods.length()).any {
+                    methods.optString(it) == "generateContent" || methods.optString(it) == "streamGenerateContent"
+                }) found += name.removePrefix("models/")
+            }
+            pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            if (pageToken == null) {
+                val result = found.toSet()
+                synchronized(catalogs) {
+                    catalogs[hash] = ModelCatalog(result, System.currentTimeMillis())
+                    while (catalogs.size > 4) catalogs.remove(catalogs.keys.first())
+                }
+                return@withContext result
+            }
         }
+        // Don't treat a truncated listing as an exhaustive denial.
+        null
     }
 
     fun streamChat(
@@ -65,71 +111,37 @@ class GeminiApiClient(
         val startTimeMs = System.currentTimeMillis()
         val payloadJson = buildGeminiRequestJson(messages, temperature)
 
-        val candidateEndpoints = if (trimmedKey.startsWith("AQ.")) {
-            listOf(
-                "${SwiffleAiConfig.GEMINI_VERTEX_EXPRESS_BASE_URL}/$model:streamGenerateContent?alt=sse",
-                "${SwiffleAiConfig.GEMINI_STUDIO_BASE_URL}/$model:streamGenerateContent?alt=sse"
-            )
-        } else {
-            listOf(
-                "${SwiffleAiConfig.GEMINI_STUDIO_BASE_URL}/$model:streamGenerateContent?alt=sse",
-                "${SwiffleAiConfig.GEMINI_VERTEX_EXPRESS_BASE_URL}/$model:streamGenerateContent?alt=sse"
-            )
-        }
+        // Use only the endpoint that issued the key. A model-level 404 is not a
+        // reason to send credentials or PDF text to a different service endpoint.
+        val base = if (trimmedKey.startsWith("AQ.")) SwiffleAiConfig.GEMINI_VERTEX_EXPRESS_BASE_URL
+            else SwiffleAiConfig.GEMINI_STUDIO_BASE_URL
+        val request = Request.Builder()
+            .url("$base/$model:streamGenerateContent?alt=sse")
+            .addHeader("x-goog-api-key", trimmedKey)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "text/event-stream")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
 
-        var activeResponse: Response? = null
-        var lastErrorCode = 0
-        var lastErrorBody = ""
-
-        for ((index, url) in candidateEndpoints.withIndex()) {
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("x-goog-api-key", trimmedKey)
-                .addHeader("Content-Type", "application/json")
-                .addHeader("Accept", "text/event-stream")
-                .post(payloadJson.toRequestBody(jsonMediaType))
-                .build()
-
-            val resp = client.newCall(request).execute()
-            if (resp.isSuccessful) {
-                activeResponse = resp
-                break
+        client.newCall(request).withCoroutineCancellation { response ->
+            if (!response.isSuccessful) {
+                val code = response.code
+                val retry = response.header("retry-after")?.toLongOrNull()
+                val error = response.body?.string().orEmpty()
+                when {
+                    isKeyError(code, error) -> throw SwiffleAiException.InvalidApiKey("Google Gemini")
+                    code == 429 -> throw SwiffleAiException.RateLimitExhausted(
+                        "Google Gemini", retry ?: extractRetryDelaySeconds(error) ?: 60L
+                    )
+                    code == 400 || code == 404 || code == 503 || code in 500..599 ->
+                        throw SwiffleAiException.ModelUnavailable("Google Gemini")
+                    else -> throw SwiffleAiException.Unknown("Temporary issue reaching the configured AI provider.")
+                }
             }
 
-            lastErrorCode = resp.code
-            val retryAfterHeader = resp.header("retry-after")?.toLongOrNull()
-            lastErrorBody = resp.body?.string().orEmpty()
-            resp.close()
-
-            if (lastErrorCode == 429) {
-                val retrySec = retryAfterHeader ?: extractRetryDelaySeconds(lastErrorBody) ?: 60L
-                throw SwiffleAiException.RateLimitExhausted("Google Gemini ($model)", retrySec)
-            }
-
-            // If key/endpoint mismatch (401/403/404) and another endpoint remains, try fallback endpoint
-            val shouldTryNext = index == 0 && (lastErrorCode == 400 || lastErrorCode == 401 || lastErrorCode == 403 || lastErrorCode == 404)
-            if (!shouldTryNext) {
-                break
-            }
-        }
-
-        val response = activeResponse
-        if (response == null) {
-            when (lastErrorCode) {
-                401, 403 -> throw SwiffleAiException.InvalidApiKey("Google Gemini")
-                404, 500, 503 -> throw SwiffleAiException.ModelUnavailable(model)
-                else -> throw SwiffleAiException.Unknown(
-                    parseGeminiErrorMessage(lastErrorBody).ifBlank {
-                        "Gemini API error ($lastErrorCode). Please verify your API key."
-                    }
-                )
-            }
-        }
-
-        try {
             val body = response.body ?: throw SwiffleAiException.StreamInterrupted("Empty response body from Gemini")
             val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
-            emit(SwiffleAiStreamEvent.StatusUpdate("Connected to $model. Generating response."))
+            emit(SwiffleAiStreamEvent.StatusUpdate("Connected. Generating response."))
 
             val fullAccumulatedText = StringBuilder()
             var streamedTokenEvents = 0
@@ -142,6 +154,8 @@ class GeminiApiClient(
             val pendingThinking = mutableListOf<String>()
             val pendingTokens = mutableListOf<String>()
             val sseDataBuffer = StringBuilder()
+            var finishReason: String? = null
+            var blocked = false
 
             fun processSseEventData(rawJson: String) {
                 if (rawJson.isBlank() || rawJson == "[DONE]") return
@@ -163,8 +177,11 @@ class GeminiApiClient(
                     if (tot > 0) reportedTotalTokens = tot
                 }
 
+                val promptBlock = obj.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                if (promptBlock.isNotEmpty() && promptBlock != "BLOCK_REASON_UNSPECIFIED") blocked = true
                 val candidates = obj.optJSONArray("candidates") ?: return
                 val firstCandidate = candidates.optJSONObject(0) ?: return
+                firstCandidate.optString("finishReason").takeIf { it.isNotBlank() }?.let { finishReason = it }
                 val contentObj = firstCandidate.optJSONObject("content") ?: return
                 val parts = contentObj.optJSONArray("parts") ?: return
 
@@ -246,6 +263,13 @@ class GeminiApiClient(
             }
 
             val finalText = fullAccumulatedText.toString()
+            if (blocked || finishReason in setOf("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION")) {
+                throw SwiffleAiException.StreamInterrupted("The provider couldn't answer this selection.")
+            }
+            if (finalText.isBlank()) throw SwiffleAiException.ModelUnavailable("Google Gemini")
+            if (finishReason != "STOP") {
+                throw SwiffleAiException.StreamInterrupted("The response ended before it was complete.")
+            }
             val fallbackOutTokens = if (reportedOutputTokens > 0) {
                 reportedOutputTokens
             } else {
@@ -261,7 +285,7 @@ class GeminiApiClient(
             emit(
                 SwiffleAiStreamEvent.Completed(
                     fullText = finalText,
-                    engineUsed = "Google Gemini ($model)",
+                    engineUsed = "Google Gemini",
                     latencyMs = elapsedMs,
                     totalTokens = finalTotalTokens,
                     promptTokens = reportedPromptTokens,
@@ -270,13 +294,22 @@ class GeminiApiClient(
                     modelId = model
                 )
             )
-        } finally {
-            try {
-                response.close()
-            } catch (_: Exception) {
-            }
         }
     }.flowOn(Dispatchers.IO)
+
+    @OptIn(InternalCoroutinesApi::class)
+    private suspend inline fun <T> Call.withCoroutineCancellation(block: (Response) -> T): T {
+        // Cancels an active socket on dismissal, including while execute/readLine
+        // is blocking on Dispatchers.IO. Always release the HTTP response.
+        val handle = currentCoroutineContext().job.invokeOnCompletion(
+            onCancelling = true, invokeImmediately = true
+        ) { cause -> if (cause != null) cancel() }
+        return try {
+            execute().use(block)
+        } finally {
+            handle.dispose()
+        }
+    }
 
     private fun buildGeminiRequestJson(
         messages: List<AiChatMessage>,
@@ -326,12 +359,6 @@ class GeminiApiClient(
         return match?.groupValues?.getOrNull(1)?.toLongOrNull()
     }
 
-    private fun parseGeminiErrorMessage(errorBody: String): String {
-        return try {
-            val root = JSONObject(errorBody)
-            root.optJSONObject("error")?.optString("message").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
+    private fun isKeyError(code: Int, error: String): Boolean =
+        code == 401 || code == 403 || (code == 400 && "API_KEY_INVALID" in error)
 }

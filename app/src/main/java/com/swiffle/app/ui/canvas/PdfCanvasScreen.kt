@@ -1,7 +1,6 @@
 package com.swiffle.app.ui.canvas
 
 import com.swiffle.app.theme.GoogleSans
-import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.ui.canvas.links.PdfLinkEngine
 import com.swiffle.app.ui.canvas.links.M3MultiTabBrowserOverlay
@@ -1151,7 +1150,7 @@ fun PdfCanvasScreen(
 
     val ocrRectsCache = remember { mutableMapOf<Int, List<CharRect>>() }
 
-    var showSelectionOverflow by remember { mutableStateOf(false) }
+    var showSelectionOverflow by remember(pdfUri) { mutableStateOf(false) }
     var headerOverflowOpen by remember(pdfUri) { mutableStateOf(false) }
 
     var showAskSwiffleSheet by remember { mutableStateOf(false) }
@@ -1159,6 +1158,14 @@ fun PdfCanvasScreen(
     var askSwiffleText by remember { mutableStateOf("") }
 
     var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
+    var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
+    var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
+
+    fun dismissAskSwiffleCloud() {
+        askSwiffleCloudRequest = null
+        showDockDuringAskSwiffle = true
+    }
+
 
     // Enterprise PDF Load State
     var pdfLoadError by remember { mutableStateOf<String?>(null) }
@@ -1731,7 +1738,7 @@ fun PdfCanvasScreen(
         if (!isClosing) {
 
             isClosing = true
-            askSwiffleCloudRequest = null
+            dismissAskSwiffleCloud()
 
             scope.launch {
 
@@ -1778,7 +1785,7 @@ fun PdfCanvasScreen(
             showAskSwiffleSheet = false
 
         } else if (askSwiffleCloudRequest != null) {
-            askSwiffleCloudRequest = null
+            dismissAskSwiffleCloud()
 
         } else if (currentSelection != null) {
             selectionController.clearSelection()
@@ -1798,7 +1805,7 @@ fun PdfCanvasScreen(
 
 
     LaunchedEffect(isEditModeActive) {
-        if (isEditModeActive) askSwiffleCloudRequest = null
+        if (isEditModeActive) dismissAskSwiffleCloud()
     }
 
     // Auto-save bookmarks when they change
@@ -5901,7 +5908,7 @@ fun PdfCanvasScreen(
                     } else ""
                 } catch (_: Exception) { "" }
                 askSwiffleText = pageText
-                askSwiffleCloudRequest = null
+                dismissAskSwiffleCloud()
                 showAskSwiffleSheet = true
             },
 
@@ -6066,7 +6073,8 @@ fun PdfCanvasScreen(
         // âââââââââââââââââââââââââââââââââââââââââââââââ
 
         PdfBottomDock(
-            visible = showUiBars && pageCount > 0 && selectedEditableObject == null,
+            visible = (showUiBars || askSwiffleCloudRequest != null) &&
+                showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null,
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
             isDark = isDark,
@@ -6154,472 +6162,164 @@ fun PdfCanvasScreen(
 
         // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-        // NATIVE SELECTION FLOATING ACTION BAR (Material 3 Expressive)
-
-        // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-
+        // Keep a compact selection toolbar close to the selected text, even
+        // near the page edges. All secondary actions live in native overflow.
         val activeSelection = currentSelection
-
-        if (activeSelection != null && activeSelection.rects.isNotEmpty() && draggingHandle == null &&
-            activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages) {
-
-            val selPage = activeSelection.pageNum - 1
-
-            val pageTopAt1x = getPageTopAt1x(selPage)
-
-            val pageLeftAt1x = getPageLeftAt1x(selPage)
-
-            val screenTop = pageTopAt1x * scale + offsetY
-
-            val screenLeft = (if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f) + offsetX + pageLeftAt1x * scale
-
-            val curPtsWidth = pageDimensions.getOrNull(selPage)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-
-            val curPtsHeight = pageDimensions.getOrNull(selPage)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-
-            val curPageHeight = getPageHeightAt1x(selPage)
-
-            val ptsToPxX = if (curPtsWidth > 0f) (pageWidthAt1x / curPtsWidth) * scale else scale
-
-            val ptsToPxY = if (curPtsHeight > 0f) (curPageHeight / curPtsHeight) * scale else scale
-
-
-
-            val minX = activeSelection.rects.minOf { it.x }
-
-            val minY = activeSelection.rects.minOf { it.y - it.h }
-
-            val maxX = activeSelection.rects.maxOf { it.x + it.w }
-
-            val maxY = activeSelection.rects.maxOf { it.y }
-
-
-
-            val selScreenLeft = screenLeft + minX * ptsToPxX
-
-            val selScreenTop = screenTop + minY * ptsToPxY
-
-            val selScreenRight = screenLeft + maxX * ptsToPxX
-
-            val selScreenBottom = screenTop + maxY * ptsToPxY
-
-
-
-            var toolbarWidthPx by remember { mutableFloatStateOf(0f) }
-            var toolbarHeightPx by remember { mutableFloatStateOf(0f) }
-
-            val marginPx = with(density) { 16.dp.toPx() }
-            val topBarSafeInset = with(density) { 72.dp.toPx() }
-            val bottomBarSafeInset = with(density) { 96.dp.toPx() }
-            val effectiveToolbarHeight = if (toolbarHeightPx > 0f) toolbarHeightPx else with(density) { 48.dp.toPx() }
-
-            val preferredY = selScreenTop - effectiveToolbarHeight - marginPx
-            val finalY = if (preferredY < topBarSafeInset) {
-                selScreenBottom + marginPx
-            } else {
-                preferredY
-            }.coerceIn(topBarSafeInset, (screenHeight - effectiveToolbarHeight - bottomBarSafeInset).coerceAtLeast(topBarSafeInset))
-
-            val centerX = (selScreenLeft + selScreenRight) / 2f
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(20f)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .onSizeChanged {
-                            toolbarWidthPx = it.width.toFloat()
-                            toolbarHeightPx = it.height.toFloat()
-                        }
-                        .offset {
-                            val halfW = if (toolbarWidthPx > 0f) toolbarWidthPx / 2f else with(density) { 160.dp.toPx() }
-                            val minCenter = halfW + marginPx
-                            val maxCenter = (screenWidth - halfW - marginPx).coerceAtLeast(minCenter)
-                            val clampedCenter = centerX.coerceIn(minCenter, maxCenter)
-                            val offsetX = (clampedCenter - screenWidth / 2f).roundToInt()
-                            IntOffset(offsetX, finalY.roundToInt())
-                        }
-
-                        .shadow(8.dp, RoundedCornerShape(24.dp)),
-
-                    shape = RoundedCornerShape(24.dp),
-
-                    color = if (isDark) Color(0xFF25232A) else Color.White,
-
-                    tonalElevation = 6.dp,
-
-                    border = androidx.compose.foundation.BorderStroke(
-
-                        0.5.dp,
-
-                        if (isDark) Color(0xFF49454F) else Color(0xFFE6E0E9)
-
-                    )
-
-                ) {
-
-                    Row(
-
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-
-                        verticalAlignment = Alignment.CenterVertically
-
-                    ) {
-
-                        Row(
-                            modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                        // 1. Copy Action
-                        TextButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text)
-                                clipboard.setPrimaryClip(clip)
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectionController.clearSelection()
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-                        }
-
-                        // Divider
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-                        val askSwifflePurple = if (isDark) Color(0xFFD0BCFF) else Color(0xFF7C4DFF)
-                        TextButton(
-                            onClick = {
-                                val request = PdfSelectionAsk.from(activeSelection.text) ?: return@TextButton
-                                askSwiffleCloudRequest = request
-                                showSelectionOverflow = false
-                                selectionController.clearSelection()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = askSwifflePurple)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Ask Swiffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                fontFamily = GoogleSans, color = askSwifflePurple)
-                        }
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-                        val selectionBands = remember(activeSelection) {
-                            selectionController.activeBands
-                        }
-                        if (selectionBands.isNotEmpty()) {
-                            val overlapping = remember(savedHighlights, selectionBands, activeSelection.pageNum) {
-                                PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, selectionBands)
-                            }
-                            TextButton(onClick = {
-                                val updated = if (overlapping.isEmpty()) {
-                                    PdfSavedHighlights.add(savedHighlights, activeSelection.pageNum, selectionBands)
-                                } else savedHighlights - overlapping.toSet()
-                                if (updated == null) {
-                                    android.widget.Toast.makeText(context, "Highlight limit reached. Select a smaller section or remove an old highlight.", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    PdfSavedHighlights.write(context, pdfUri.toString(), updated)
-                                    savedHighlights = updated
-                                    selectionController.clearSelection()
-                                }
-                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                                Text(if (overlapping.isEmpty()) "Highlight" else "Remove highlight",
-                                    fontSize = 13.sp, fontFamily = GoogleSans,
-                                    color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-                            }
-                            Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-                        }
-
-                        // 2. Select all Action
-                        TextButton(
-                            onClick = {
-                                val page = activeSelection.pageNum
-                                val pageModel = selectionController.activePageModel ?: return@TextButton
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectionController.selectAll(page, pageModel)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-
-                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all", modifier = Modifier.size(16.dp), tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-
-                            Spacer(Modifier.width(6.dp))
-
-                            Text("Select all", fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = GoogleSans, color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20))
-
-                        }
-
-
-
-                        // Divider
-
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-
-
-                        val detectedUrl = remember(activeSelection.text) {
-                            PdfLinkEngine.extractFirstUrl(activeSelection.text)
-                        }
-
-                        if (detectedUrl != null) {
-                            val linkColor = if (isDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
-                            TextButton(
-                                onClick = {
-                                    browserTabManager.openUrl(context, detectedUrl)
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectionController.clearSelection()
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = "Open Link",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = linkColor
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "Open Link",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = GoogleSans,
-                                    color = linkColor
-                                )
-                            }
-
-                            // Divider
-                            Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-                        }
-
-                        // 0. Chameleon Lossless Text Edit Action
-                        TextButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectionController.clearSelection()
-                                isEditModeActive = true
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = "Edit Text",
-                                modifier = Modifier.size(16.dp),
-                                tint = Color(0xFF0078D4)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Edit Text",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSans,
-                                color = Color(0xFF0078D4)
-                            )
-                        }
-
-                        // Divider
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-                        }
-
-                        // 4. 3 Dots Overflow
-
-                        Box {
-
-                            IconButton(
-
-                                onClick = { showSelectionOverflow = true },
-
-                                modifier = Modifier.size(36.dp)
-
-                            ) {
-
-                                Icon(
-
-                                    Icons.Filled.MoreVert,
-
-                                    contentDescription = "More options",
-
-                                    tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20),
-
-                                    modifier = Modifier.size(20.dp)
-
-                                )
-
-                            }
-
-
-
-                            val menuShape = RoundedCornerShape(24.dp)
-                            DropdownMenu(
-                                expanded = showSelectionOverflow,
-                                onDismissRequest = { showSelectionOverflow = false },
-                                modifier = Modifier.swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true),
-                                shape = menuShape,
-                                containerColor = Color.Transparent,
-                                tonalElevation = 0.dp
-                            ) {
-
-                                DropdownMenuItem(
-
-                                    text = {
-
-                                        Text(
-
-                                            "Read Aloud",
-
-                                            fontFamily = GoogleSans,
-
-                                            fontSize = 14.sp,
-
-                                            fontWeight = FontWeight.Medium,
-
-                                            color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20)
-
-                                        )
-
-                                    },
-
-                                    leadingIcon = {
-
-                                        Icon(
-
-                                            Icons.Filled.GraphicEq,
-
-                                            contentDescription = null,
-
-                                            tint = Color(0xFF7C4DFF),
-
-                                            modifier = Modifier.size(20.dp)
-
-                                        )
-
-                                    },
-
-                                    onClick = {
-
-                                        showSelectionOverflow = false
-                                        val textToSpeak = activeSelection.text
-                                        selectionController.clearSelection()
-
-                                        if (textToSpeak.isNotBlank()) {
-
-                                            godVoiceState = 1
-
-                                            val tts = getOrInitTts()
-
-                                            ttsScope.launch {
-
-                                                tts.synthesizeAndPlay(textToSpeak)
-
-                                            }
-
-                                            isTtsPlaying = true
-
-                                        }
-
-                                    }
-
-                                )
-
-
-
-                                DropdownMenuItem(
-
-                                    text = {
-
-                                        Text(
-
-                                            "Share",
-
-                                            fontFamily = GoogleSans,
-
-                                            fontSize = 14.sp,
-
-                                            fontWeight = FontWeight.Medium,
-
-                                            color = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20)
-
-                                        )
-
-                                    },
-
-                                    leadingIcon = {
-
-                                        Icon(
-
-                                            Icons.Filled.Share,
-
-                                            contentDescription = null,
-
-                                            tint = if (isDark) Color(0xFFE6E0E9) else Color(0xFF1D1B20),
-
-                                            modifier = Modifier.size(20.dp)
-
-                                        )
-
-                                    },
-
-                                    onClick = {
-
-                                        showSelectionOverflow = false
-                                        val textToShare = activeSelection.text
-                                        selectionController.clearSelection()
-
-                                        if (textToShare.isNotBlank()) {
-
-                                            val sendIntent = android.content.Intent().apply {
-
-                                                action = android.content.Intent.ACTION_SEND
-
-                                                putExtra(android.content.Intent.EXTRA_TEXT, textToShare)
-
-                                                type = "text/plain"
-
-                                            }
-
-                                            val shareIntent = android.content.Intent.createChooser(sendIntent, "Share text via")
-
-                                            context.startActivity(shareIntent)
-
-                                        }
-
-                                    }
-
-                                )
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
-
+        val showSelectionToolbar = activeSelection != null && activeSelection.rects.isNotEmpty() &&
+            draggingHandle == null && screenWidth > 0f && screenHeight > 0f &&
+            activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages
+        LaunchedEffect(showSelectionToolbar) {
+            if (!showSelectionToolbar) showSelectionOverflow = false
         }
+        if (showSelectionToolbar && activeSelection != null) {
+            val selPage = activeSelection.pageNum - 1
+            val screenTop = getPageTopAt1x(selPage) * scale + offsetY
+            val screenLeft = (if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f) +
+                offsetX + getPageLeftAt1x(selPage) * scale
+            val widthPt = pageDimensions.getOrNull(selPage)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
+            val heightPt = pageDimensions.getOrNull(selPage)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
+            val ptsToPxX = if (widthPt > 0f) (pageWidthAt1x / widthPt) * scale else scale
+            val ptsToPxY = if (heightPt > 0f) (getPageHeightAt1x(selPage) / heightPt) * scale else scale
+            val selectionLeft = screenLeft + activeSelection.rects.minOf { it.x } * ptsToPxX
+            val selectionTop = screenTop + activeSelection.rects.minOf { it.y - it.h } * ptsToPxY
+            val selectionRight = screenLeft + activeSelection.rects.maxOf { it.x + it.w } * ptsToPxX
+            val selectionBottom = screenTop + activeSelection.rects.maxOf { it.y } * ptsToPxY
 
+            val safeDrawing = WindowInsets.safeDrawing
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val horizontalMargin = with(density) { 10.dp.toPx() }
+            val gap = with(density) { 10.dp.toPx() }
+            val safeLeft = safeDrawing.getLeft(density, layoutDirection) + horizontalMargin
+            val safeRight = screenWidth - safeDrawing.getRight(density, layoutDirection) - horizontalMargin
+            val safeTop = safeDrawing.getTop(density) + with(density) { (if (showUiBars) 56.dp else 8.dp).toPx() }
+            val safeBottom = screenHeight - safeDrawing.getBottom(density) -
+                with(density) { (if (showUiBars) 74.dp else 8.dp).toPx() }
+            val actualWidth = (safeRight - safeLeft).coerceAtLeast(0f)
+            var toolbarWidth by remember { mutableFloatStateOf(0f) }
+            var toolbarHeight by remember { mutableFloatStateOf(0f) }
+            val height = if (toolbarHeight > 0f) toolbarHeight else with(density) { 56.dp.toPx() }
+            val width = if (toolbarWidth > 0f) toolbarWidth.coerceAtMost(actualWidth)
+                else actualWidth.coerceAtMost(with(density) { 356.dp.toPx() })
+            val lastY = (safeBottom - height).coerceAtLeast(safeTop)
+            val above = selectionTop - height - gap
+            val below = selectionBottom + gap
+            val y = (if (above >= safeTop || below > lastY) above else below).coerceIn(safeTop, lastY)
+            val x = (((selectionLeft + selectionRight) / 2f) - width / 2f)
+                .coerceIn(safeLeft, (safeRight - width).coerceAtLeast(safeLeft))
 
+            val bands = remember(activeSelection) { selectionController.activeBands }
+            val overlapping = remember(savedHighlights, bands, activeSelection.pageNum) {
+                PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, bands)
+            }
+            val detectedUrl = remember(activeSelection.text) {
+                PdfLinkEngine.extractFirstUrl(activeSelection.text)
+            }
+            PdfSelectionActionPill(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(20f)
+                    .absoluteOffset { IntOffset((x + width / 2f - screenWidth / 2f).roundToInt(), y.roundToInt()) }
+                    .widthIn(max = with(density) { actualWidth.toDp() })
+                    .onSizeChanged {
+                        toolbarWidth = it.width.toFloat()
+                        toolbarHeight = it.height.toFloat()
+                    },
+                isDark = isDark,
+                maxWidth = with(density) { actualWidth.toDp() },
+                overflowExpanded = showSelectionOverflow,
+                onOverflowChange = { showSelectionOverflow = it },
+                removeHighlight = overlapping.isNotEmpty(),
+                canHighlight = bands.isNotEmpty(),
+                onCopy = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text))
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    selectionController.clearSelection()
+                },
+                onAsk = ask@{
+                    val request = PdfSelectionAsk.from(activeSelection.text) ?: return@ask
+                    showDockDuringAskSwiffle = false
+                    askSwiffleCloudSession += 1
+                    askSwiffleCloudRequest = request
+                    showSelectionOverflow = false
+                    selectionController.clearSelection()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onHighlight = {
+                    val updated = if (overlapping.isEmpty()) {
+                        PdfSavedHighlights.add(savedHighlights, activeSelection.pageNum, bands)
+                    } else savedHighlights - overlapping.toSet()
+                    if (updated == null) {
+                        android.widget.Toast.makeText(context, "Highlight limit reached. Select a smaller section or remove an old highlight.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        PdfSavedHighlights.write(context, pdfUri.toString(), updated)
+                        savedHighlights = updated
+                        selectionController.clearSelection()
+                    }
+                },
+                onSelectAll = selectAll@{
+                    val pageModel = selectionController.activePageModel ?: return@selectAll
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    selectionController.selectAll(activeSelection.pageNum, pageModel)
+                },
+                onOpenLink = detectedUrl?.let { url ->
+                    {
+                        browserTabManager.openUrl(context, url)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        selectionController.clearSelection()
+                    }
+                },
+                onEdit = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    selectionController.clearSelection()
+                    isEditModeActive = true
+                },
+                onReadAloud = {
+                    val textToSpeak = activeSelection.text
+                    selectionController.clearSelection()
+                    if (textToSpeak.isNotBlank()) {
+                        godVoiceState = 1
+                        val tts = getOrInitTts()
+                        ttsScope.launch { tts.synthesizeAndPlay(textToSpeak) }
+                        isTtsPlaying = true
+                    }
+                },
+                onShare = {
+                    val textToShare = activeSelection.text
+                    selectionController.clearSelection()
+                    if (textToShare.isNotBlank()) {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            putExtra(android.content.Intent.EXTRA_TEXT, textToShare)
+                            type = "text/plain"
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent, "Share text via"))
+                    }
+                }
+            )
+        }
 
         // Selection Ask stays in the document layer; the full sheet is only for
         // the separate document-wide Ask Swiffle entry in the header.
         if (!isClosing && !isEditModeActive) {
             askSwiffleCloudRequest?.let { request ->
-                key(request) {
+                val session = askSwiffleCloudSession
+                key(session) {
                     PdfAskSwiffleCloud(
                         request = request,
                         isDark = isDark,
-                        onDismiss = { askSwiffleCloudRequest = null },
+                        onDismiss = { dismissAskSwiffleCloud() },
+                        onDockVisibilityChange = { visible ->
+                            if (askSwiffleCloudRequest != null && askSwiffleCloudSession == session) {
+                                showDockDuringAskSwiffle = visible
+                            }
+                        },
+                        thinkingBottomInset = 24.dp,
+                        answerBottomInset = 80.dp,
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .zIndex(8f)
                             .navigationBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, bottom = if (showUiBars) 80.dp else 18.dp)
+                            .padding(horizontal = 16.dp)
                     )
                 }
             }

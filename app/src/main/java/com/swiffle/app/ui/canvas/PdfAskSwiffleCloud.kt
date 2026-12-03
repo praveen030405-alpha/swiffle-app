@@ -13,14 +13,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,12 +40,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.ui.components.swiffleLiquidGlass
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -58,6 +63,9 @@ internal fun PdfAskSwiffleCloud(
     request: PdfSelectionAsk,
     isDark: Boolean,
     onDismiss: () -> Unit,
+    onDockVisibilityChange: (Boolean) -> Unit,
+    thinkingBottomInset: Dp,
+    answerBottomInset: Dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -96,52 +104,84 @@ internal fun PdfAskSwiffleCloud(
     val accent = if (isDark) Color(0xFFF6AAC7) else Color(0xFF9F174A)
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp * 0.34f).dp.coerceIn(76.dp, 290.dp)
     val shape = RoundedCornerShape(26.dp)
-    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    val thinkingVisibility = remember { MutableTransitionState(false) }
+    thinkingVisibility.targetState = isThinking
+    // The answer and dock wait for the Thinking pill's shrink animation to finish.
+    val showAnswer = !isThinking && thinkingVisibility.isIdle && !thinkingVisibility.currentState
+    val updateDock by rememberUpdatedState(onDockVisibilityChange)
+    LaunchedEffect(showAnswer) { updateDock(showAnswer) }
 
-    AnimatedVisibility(
-        visibleState = visible,
-        modifier = modifier,
-        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.93f, animationSpec = tween(190))
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 410.dp)
-                .animateContentSize()
-                .shadow(9.dp, shape)
-                .swiffleLiquidGlass(shape, isDark, readableBackdrop = true)
-                .testTag("ask_swiffle_cloud")
-                .then(if (isThinking) Modifier else Modifier.fillMaxWidth())
-                .padding(horizontal = 14.dp, vertical = 4.dp)
+    Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visibleState = thinkingVisibility,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = thinkingBottomInset),
+            enter = fadeIn(tween(140)) + expandHorizontally(
+                animationSpec = tween(235, easing = SwiffleMotion.EmphasizedDecelerate),
+                expandFrom = Alignment.CenterHorizontally,
+                initialWidth = { it / 5 }
+            ),
+            exit = fadeOut(tween(135)) + shrinkHorizontally(
+                animationSpec = tween(155, easing = SwiffleMotion.StandardAccelerate),
+                shrinkTowards = Alignment.CenterHorizontally,
+                targetWidth = { it / 6 }
+            )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome, contentDescription = null,
-                    tint = accent, modifier = Modifier.size(16.dp)
-                )
+            Row(
+                modifier = Modifier
+                    .shadow(9.dp, shape)
+                    .swiffleLiquidGlass(shape, isDark, readableBackdrop = true)
+                    .testTag("ask_swiffle_cloud")
+                    .padding(start = 17.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SwiffleThinkingWave(isDark)
                 Spacer(Modifier.width(8.dp))
-                if (isThinking) {
-                    SwiffleThinkingWave(isDark = isDark)
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        "Thinking…", color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                    Spacer(Modifier.width(5.dp))
-                } else {
+                Text(
+                    "Thinking…", color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close Ask Swiffle",
+                        tint = textMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showAnswer,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = answerBottomInset),
+            enter = fadeIn(tween(160, delayMillis = 25)) +
+                expandHorizontally(
+                    animationSpec = tween(260, easing = SwiffleMotion.EmphasizedDecelerate),
+                    expandFrom = Alignment.CenterHorizontally, initialWidth = { it / 3 }
+                ) + expandVertically(
+                    animationSpec = tween(280, easing = SwiffleMotion.EmphasizedDecelerate),
+                    expandFrom = Alignment.Bottom, initialHeight = { it / 4 }
+                ),
+            exit = fadeOut(tween(110)) + shrinkVertically(
+                animationSpec = tween(150), shrinkTowards = Alignment.Bottom
+            )
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 410.dp).fillMaxWidth().animateContentSize()
+                    .shadow(9.dp, shape)
+                    .swiffleLiquidGlass(shape, isDark, readableBackdrop = true)
+                    .testTag("ask_swiffle_answer")
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (response.streaming) "Answering…" else "Ask Swiffle",
                         color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close Ask Swiffle",
+                            tint = textMuted, modifier = Modifier.size(18.dp))
+                    }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close Ask Swiffle",
-                        tint = textMuted, modifier = Modifier.size(18.dp))
-                }
-            }
-            if (!isThinking) {
                 Text(
                     request.displayPrompt, color = textMuted, fontFamily = GoogleSans,
                     fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
