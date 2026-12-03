@@ -49,16 +49,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -86,12 +82,7 @@ import com.swiffle.app.ui.components.GoogleBrandIcon
 import com.swiffle.app.ui.components.WinUiToggleSwitch
 import com.swiffle.app.ui.canvas.PdfPreloader
 import com.swiffle.app.auth.OrigamiAuth
-import com.swiffle.app.ui.components.swiffleLiquidGlass
-import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.theme.LocalSwiffleColors
-import com.swiffle.app.theme.Maroon100
-import com.swiffle.app.theme.Maroon300
-import com.swiffle.app.theme.Maroon600
 import com.swiffle.app.theme.Maroon700
 
 /**
@@ -179,10 +170,10 @@ fun SettingsScreen(
 
     // Handle physical back gesture: Return to Main Settings first, then pop to Home
     BackHandler {
-        if (currentRoute != SettingsRoute.Main) {
-            currentRoute = SettingsRoute.Main
-        } else {
-            onBack()
+        when (currentRoute) {
+            SettingsRoute.Main -> onBack()
+            SettingsRoute.UsageLimits -> currentRoute = SettingsRoute.Intelligence
+            else -> currentRoute = SettingsRoute.Main
         }
     }
 
@@ -208,16 +199,7 @@ fun SettingsScreen(
                     avatarUrl = currentUserAvatarUrl,
                     onBack = onBack,
                     onNavigate = { target -> currentRoute = target },
-                    onAvatarClick = {
-                        if (!isGoogleUser) {
-                            showProfileEditModal = true
-                        }
-                    },
-                    onNameClick = {
-                        if (!isGoogleUser) {
-                            showProfileEditModal = true
-                        }
-                    },
+                    onEditProfile = { if (!isGoogleUser) showProfileEditModal = true },
                     onLogoutClick = { showLogoutConfirmDialog = true }
                 )
             }
@@ -239,7 +221,8 @@ fun SettingsScreen(
             }
             SettingsRoute.Intelligence -> {
                 IntelligenceSubpage(
-                    onBack = { currentRoute = SettingsRoute.Main }
+                    onBack = { currentRoute = SettingsRoute.Main },
+                    onOpenUsage = { currentRoute = SettingsRoute.UsageLimits }
                 )
             }
             SettingsRoute.GoogleCloud -> {
@@ -254,7 +237,7 @@ fun SettingsScreen(
             }
             SettingsRoute.UsageLimits -> {
                 UsageLimitsSubpage(
-                    onBack = { currentRoute = SettingsRoute.Main }
+                    onBack = { currentRoute = SettingsRoute.Intelligence }
                 )
             }
             SettingsRoute.About -> {
@@ -359,21 +342,6 @@ fun SettingsScreen(
     }
 }
 
-private data class SettingsSearchTarget(
-    val title: String,
-    val subtitle: String,
-    val category: String,
-    val icon: ImageVector,
-    val route: SettingsRoute? = null,
-    val isLogout: Boolean = false
-)
-
-/**
- * ══════════════════════════════════════════════════════════════════════════════
- *  THE MASTER SETTINGS HUB (MAIN SCREEN)
- * ══════════════════════════════════════════════════════════════════════════════
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSettingsHub(
     isGoogleUser: Boolean,
@@ -382,719 +350,123 @@ private fun MainSettingsHub(
     avatarUrl: String?,
     onBack: () -> Unit,
     onNavigate: (SettingsRoute) -> Unit,
-    onAvatarClick: () -> Unit,
-    onNameClick: () -> Unit,
+    onEditProfile: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
-    val currentThemeMode by ThemeManager.themeMode.collectAsState()
-    val numberFmt = remember { java.text.NumberFormat.getIntegerInstance() }
-    var liveUsageSnapshot by remember {
-        mutableStateOf(com.swiffle.app.ai.SwiffleAiConfig.getUsageRateSnapshot(context))
-    }
+    val themeMode by ThemeManager.themeMode.collectAsState()
+    val colors = MaterialTheme.colorScheme
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            liveUsageSnapshot = com.swiffle.app.ai.SwiffleAiConfig.getUsageRateSnapshot(context)
-            delay(1500L)
+    SettingsSubpageShell(title = "Settings", onBack = onBack) {
+        SettingsSectionLabel("Preferences")
+        SettingsGroupCard {
+            SettingsItemRow(
+                icon = Icons.Outlined.Tune, title = "Reading & files",
+                subtitle = "PDF behavior, recent documents and storage",
+                onClick = { onNavigate(SettingsRoute.General) }
+            )
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.Outlined.Palette, title = "Appearance", subtitle = themeMode.displayName,
+                onClick = { onNavigate(SettingsRoute.Appearance) }
+            )
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.Outlined.Notifications, title = "Notifications",
+                onClick = { onNavigate(SettingsRoute.Notifications) }
+            )
         }
-    }
 
-    // Interactive tooltip state for Google-authenticated users attempting to edit profile
-    var showGoogleAuthTooltip by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showGoogleAuthTooltip) {
-        if (showGoogleAuthTooltip) {
-            delay(3200)
-            showGoogleAuthTooltip = false
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionLabel("Swiffle AI")
+        SettingsGroupCard {
+            SettingsItemRow(
+                icon = Icons.Outlined.CloudQueue, title = "AI providers",
+                subtitle = "Gemini, Groq and OpenRouter API keys",
+                onClick = { onNavigate(SettingsRoute.GoogleCloud) }
+            )
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.Outlined.Tune, title = "Advanced AI",
+                subtitle = "Local model and assistant preferences",
+                onClick = { onNavigate(SettingsRoute.Intelligence) }
+            )
         }
-    }
 
-    val isDark = ThemeManager.isDarkThemeActive()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF7F7F8)
-    val winUiCard = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF)
-    val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
-    val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
-    val textMuted = if (isDark) Color(0xFFB1B1BB) else Color(0xFF5B5B65)
-    val settingsAccent = if (isDark) Color(0xFFF78BAB) else Color(0xFFAB204A)
-
-    var searchQuery by remember { mutableStateOf("") }
-    var searchFocused by remember { mutableStateOf(false) }
-
-    val allSettings = remember {
-        listOf(
-            SettingsSearchTarget("General", "Default app behavior, file management, cache", "SYSTEM & PREFERENCES", Icons.Outlined.Tune, SettingsRoute.General),
-            SettingsSearchTarget("Appearance", "Theme, Dark mode, Light mode, System default", "SYSTEM & PREFERENCES", Icons.Outlined.Palette, SettingsRoute.Appearance),
-            SettingsSearchTarget("Dark Mode & Theme", "Pure pitch Void Black, OLED optimization", "SYSTEM & PREFERENCES", Icons.Outlined.Palette, SettingsRoute.Appearance),
-            SettingsSearchTarget("Notifications", "Document processing alerts, conversion notifications", "SYSTEM & PREFERENCES", Icons.Outlined.Notifications, SettingsRoute.Notifications),
-            SettingsSearchTarget("Swiffle Intelligence", "Local AI models, smart OCR, document summarization", "INTELLIGENCE & SERVICES", Icons.Outlined.AutoAwesome, SettingsRoute.Intelligence),
-            SettingsSearchTarget("Integrations & Cloud Services", "Google Cloud, Google Drive backup, connected storage", "INTELLIGENCE & SERVICES", Icons.Outlined.CloudQueue, SettingsRoute.GoogleCloud),
-            SettingsSearchTarget("Manage Subscriptions", "Swiffle Plus, plan details, billing, upgrade", "INTELLIGENCE & SERVICES", Icons.Outlined.WorkspacePremium, SettingsRoute.Subscriptions),
-            SettingsSearchTarget("Usage and limits", "Token balance, daily quota, usage breakdown", "INTELLIGENCE & SERVICES", Icons.Outlined.DataUsage, SettingsRoute.UsageLimits),
-            SettingsSearchTarget("About Swiffle", "App version, open source licenses, terms", "ABOUT & SUPPORT", Icons.Outlined.Info, SettingsRoute.About),
-            SettingsSearchTarget("Help & Feedback", "FAQs, report an issue, contact support", "ABOUT & SUPPORT", Icons.Outlined.HelpOutline, SettingsRoute.HelpFeedback),
-            SettingsSearchTarget("Log Out", "Sign out of your account and lock workspace", "SESSION", Icons.AutoMirrored.Rounded.Logout, null, isLogout = true)
-        )
-    }
-
-    val filteredSettings = remember(searchQuery) {
-        if (searchQuery.isBlank()) emptyList()
-        else {
-            val q = searchQuery.trim().lowercase()
-            allSettings.filter {
-                it.title.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.category.lowercase().contains(q)
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(winUiCanvas)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionLabel("Account")
+        SettingsGroupCard {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier.size(42.dp).clip(CircleShape).background(colors.primaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    SettingsGlassSurface(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Settings",
-                        fontFamily = com.swiffle.app.theme.ClaudeSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                        color = textPrimary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Floating Liquid Glass search pill with a clear focus rim.
-                SettingsGlassSurface(
-                    shape = CircleShape,
-                    color = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
-                    border = if (searchFocused) BorderStroke(1.5.dp, settingsAccent) else null,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Search",
-                            tint = if (searchQuery.isNotEmpty()) settingsAccent else textMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Find a setting",
-                                    fontFamily = GoogleSans,
-                                    fontSize = 15.sp,
-                                    color = textMuted
-                                )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = GoogleSans,
-                                    fontSize = 15.sp,
-                                    color = textPrimary
-                                ),
-                                cursorBrush = SolidColor(settingsAccent),
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused }
-                            )
-                        }
-                        if (searchQuery.isNotEmpty()) {
-                            Surface(
-                                onClick = { searchQuery = "" },
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Clear,
-                                        contentDescription = "Clear",
-                                        tint = textMuted,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        containerColor = winUiCanvas,
-        contentWindowInsets = WindowInsets.safeDrawing
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            if (searchQuery.isNotBlank()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 600.dp)
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "SEARCH RESULTS (${filteredSettings.size})",
-                        fontFamily = GoogleSans,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 0.8.sp,
-                        color = settingsAccent,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                    )
-                    if (filteredSettings.isNotEmpty()) {
-                        SettingsGroupCard {
-                            filteredSettings.forEachIndexed { idx, item ->
-                                if (idx > 0) SettingsItemDivider()
-                                SettingsItemRow(
-                                    icon = item.icon,
-                                    title = item.title,
-                                    subtitle = item.subtitle,
-                                    onClick = {
-                                        if (item.isLogout) {
-                                            onLogoutClick()
-                                        } else if (item.route != null) {
-                                            onNavigate(item.route)
-                                        }
-                                    }
-                                )
-                            }
-                        }
+                    if (avatarUrl.isNullOrBlank()) {
+                        Text((userName.firstOrNull() ?: 'S').uppercase(),
+                            style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer)
                     } else {
-                        SettingsGlassSurface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = winUiCard,
-                            border = BorderStroke(1.dp, winUiBorder),
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 32.dp, horizontal = 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = textMuted,
-                                    modifier = Modifier.size(38.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "No settings found for \"$searchQuery\"",
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.5.sp,
-                                    color = textPrimary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Try searching for a different keyword or category.",
-                                    fontFamily = GoogleSans,
-                                    fontSize = 12.5.sp,
-                                    color = textMuted,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(32.dp))
-                }
-            } else {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-
-            // ── HERO ACCOUNT IDENTITY CARD (WinUI 3 Account Banner) ──────────
-            SettingsGlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                color = winUiCard,
-                border = BorderStroke(1.dp, winUiBorder),
-                shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(56.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .border(width = 2.dp, color = settingsAccent, shape = CircleShape)
-                                        .padding(4.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .clickable {
-                                        if (isGoogleUser) {
-                                            showGoogleAuthTooltip = true
-                                        } else {
-                                            onAvatarClick()
-                                        }
-                                    },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (!avatarUrl.isNullOrBlank()) {
-                                        val avatarModel: Any = if (!avatarUrl.startsWith("http")) {
-                                            java.io.File(avatarUrl)
-                                        } else {
-                                            avatarUrl
-                                        }
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(avatarModel)
-                                                .crossfade(true)
-                                                .build(),
-                                            contentDescription = "Avatar",
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        val initial = if (isGoogleUser) {
-                                            (userName.firstOrNull() ?: userEmail?.firstOrNull() ?: 'U').uppercase()
-                                        } else {
-                                            (userName.firstOrNull() ?: 'G').uppercase()
-                                        }
-                                        Text(
-                                            text = initial,
-                                            fontFamily = GoogleSans,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 22.sp,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-
-                                if (!isGoogleUser) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        shadowElevation = 3.dp,
-                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surfaceContainerLow),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(26.dp)
-                                            .clickable(onClick = onAvatarClick)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Edit,
-                                                contentDescription = "Edit Profile",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-
-                                Text(
-                                    text = userName,
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 20.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable {
-                                        if (isGoogleUser) {
-                                            showGoogleAuthTooltip = true
-                                        } else {
-                                            onNameClick()
-                                        }
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(2.dp))
-
-                                Text(
-                                    text = userEmail ?: "Local workspace",
-                                    fontFamily = GoogleSans,
-                                    fontSize = 13.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                            }
-                        }
-
-                    // Expressive Tooltip for Google account users
-                    AnimatedVisibility(
-                        visible = showGoogleAuthTooltip,
-                        enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                        exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.inverseSurface,
-                            modifier = Modifier
-                                .padding(top = 10.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.inverseOnSurface,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Profile is managed by your Google Account and cannot be edited here.",
-                                    fontFamily = GoogleSans,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.inverseOnSurface
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // "Upgrade to Plus" WinUI 3 Tonal Button with Flowing Multi-colored Gemini Border
-                    SettingsGlassSurface(
-                        onClick = { onNavigate(SettingsRoute.Subscriptions) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isDark) Color(0xFF141414) else Color(0xFFF9F9F9),
-                        border = BorderStroke(1.dp, settingsAccent.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            // Swiffle's Official SVG Logo
-                            Image(
-                                painter = androidx.compose.ui.res.painterResource(id = com.swiffle.app.R.drawable.ic_swiffle_logo),
-                                contentDescription = "Swiffle Logo",
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Plans and billing",
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
-                                color = textPrimary
-                            )
-                        }
+                        AsyncImage(
+                            model = if (avatarUrl.startsWith("http")) avatarUrl else java.io.File(avatarUrl),
+                            contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(userName, style = MaterialTheme.typography.titleSmall)
+                    Text(if (isGoogleUser) userEmail.orEmpty() else "Local workspace",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        overflow = TextOverflow.Ellipsis, maxLines = 1)
+                }
+                if (!isGoogleUser) TextButton(onClick = onEditProfile) { Text("Edit profile") }
             }
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.Outlined.WorkspacePremium, title = "Billing",
+                onClick = { onNavigate(SettingsRoute.Subscriptions) }
+            )
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.AutoMirrored.Rounded.Logout,
+                title = if (isGoogleUser) "Sign out" else "Leave guest session", onClick = onLogoutClick
+            )
         }
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // ── GROUP 1: SYSTEM & GENERAL ──────────────────────────────────────
-            Text(
-                text = "SYSTEM & PREFERENCES",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = settingsAccent,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionLabel("Support")
+        SettingsGroupCard {
+            SettingsItemRow(
+                icon = Icons.Outlined.HelpOutline, title = "Help & feedback",
+                onClick = { onNavigate(SettingsRoute.HelpFeedback) }
             )
-            SettingsGroupCard {
-                SettingsItemRow(
-                    icon = Icons.Outlined.Tune,
-                    title = "General",
-                    onClick = { onNavigate(SettingsRoute.General) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.Palette,
-                    title = "Appearance",
-                    subtitle = currentThemeMode.displayName,
-                    onClick = { onNavigate(SettingsRoute.Appearance) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.Notifications,
-                    title = "Notifications",
-                    onClick = { onNavigate(SettingsRoute.Notifications) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // ── GROUP 2: INTELLIGENCE & CLOUD ECOSYSTEM ────────────────────────
-            Text(
-                text = "INTELLIGENCE & SERVICES",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = settingsAccent,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            SettingsItemDivider()
+            SettingsItemRow(
+                icon = Icons.Outlined.Info, title = "About Swiffle",
+                onClick = { onNavigate(SettingsRoute.About) }
             )
-            // Live AI Rate, Usage & Limits Summary Card
-            val tokenProgress = (liveUsageSnapshot.totalTokensToday.toFloat() /
-                liveUsageSnapshot.dailyTokenQuota.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-            SettingsGlassSurface(
-                onClick = { onNavigate(SettingsRoute.UsageLimits) },
-                shape = RoundedCornerShape(18.dp),
-                color = winUiCard,
-                border = BorderStroke(1.dp, winUiBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Automatic model selection",
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
-                                color = textPrimary
-                            )
-                            Text(
-                                text = liveUsageSnapshot.activeProviderLabel,
-                                fontFamily = GoogleSans,
-                                fontSize = 12.sp,
-                                color = textMuted
-                            )
-                        }
-                        Text(
-                            text = if (liveUsageSnapshot.cooldownRemainingSec > 0) {
-                                "Cooldown ${liveUsageSnapshot.cooldownRemainingSec}s"
-                            } else {
-                                "${liveUsageSnapshot.currentRpm}/${liveUsageSnapshot.rpmLimit} RPM"
-                            },
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
-                            color = if (liveUsageSnapshot.cooldownRemainingSec > 0) {
-                                Color(0xFFD97706)
-                            } else {
-                                settingsAccent
-                            }
-                        )
-                    }
-
-                    LinearProgressIndicator(
-                        progress = { tokenProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(CircleShape),
-                        color = settingsAccent,
-                        trackColor = textMuted.copy(alpha = 0.16f)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "${numberFmt.format(liveUsageSnapshot.totalTokensToday)} / ${numberFmt.format(liveUsageSnapshot.dailyTokenQuota)} tok",
-                            fontFamily = GoogleSans,
-                            fontSize = 11.5.sp,
-                            color = textMuted
-                        )
-                        Text(
-                            text = "${liveUsageSnapshot.currentRpd}/${liveUsageSnapshot.rpdLimit} RPD • ${numberFmt.format(liveUsageSnapshot.currentTpm)}/${numberFmt.format(liveUsageSnapshot.tpmLimit)} TPM",
-                            fontFamily = GoogleSans,
-                            fontSize = 11.5.sp,
-                            color = textMuted
-                        )
-                    }
-                }
-            }
-            SettingsGroupCard {
-                SettingsItemRow(
-                    iconPainter = androidx.compose.ui.res.painterResource(id = com.swiffle.app.R.drawable.ic_swiffle_logo_monochrome),
-                    title = "Swiffle Intelligence",
-                    onClick = { onNavigate(SettingsRoute.Intelligence) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.CloudQueue,
-                    title = "Integrations & Cloud Services",
-                    subtitle = if (liveUsageSnapshot.hasGeminiKey) {
-                        "Key configured · automatic routing"
-                    } else {
-                        "Configure Gemini, Groq & OpenRouter keys"
-                    },
-                    onClick = { onNavigate(SettingsRoute.GoogleCloud) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.WorkspacePremium,
-                    title = "Manage Subscriptions",
-                    onClick = { onNavigate(SettingsRoute.Subscriptions) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.DataUsage,
-                    title = "Usage and limits",
-                    subtitle = "${liveUsageSnapshot.currentRpm}/${liveUsageSnapshot.rpmLimit} RPM • ${liveUsageSnapshot.currentRpd}/${liveUsageSnapshot.rpdLimit} RPD • ${numberFmt.format(liveUsageSnapshot.totalTokensToday)} tok",
-                    onClick = { onNavigate(SettingsRoute.UsageLimits) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // ── GROUP 3: SUPPORT & INFORMATION ─────────────────────────────────
-            Text(
-                text = "ABOUT & SUPPORT",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = settingsAccent,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-            )
-            SettingsGroupCard {
-                SettingsItemRow(
-                    icon = Icons.Outlined.Info,
-                    title = "About Swiffle",
-                    onClick = { onNavigate(SettingsRoute.About) }
-                )
-                SettingsItemDivider()
-                SettingsItemRow(
-                    icon = Icons.Outlined.HelpOutline,
-                    title = "Help & Feedback",
-                    onClick = { onNavigate(SettingsRoute.HelpFeedback) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // ── GROUP 4: SESSION CONTROL (RED LOG OUT) ─────────────────────────
-            Text(
-                text = "SESSION",
-                fontFamily = GoogleSans,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.8.sp,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-            )
-            SettingsGroupCard {
-                Surface(
-                    onClick = onLogoutClick,
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = "Log Out",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text(
-                            text = "Log Out",
-                            fontFamily = GoogleSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.5.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
-            }
-            }
         }
     }
 }
 
-/**
- * Windows 11 WinUI 3 Group Container (Progressive 8px Corner Radius)
- */
+@Composable
+private fun SettingsSectionLabel(title: String) {
+    Text(
+        text = title, style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() }
+    )
+}
+
 @Composable
 private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
     val isDark = ThemeManager.isDarkThemeActive()
-    SettingsGlassSurface(
+    SettingsSurface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF),
-        border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1132,7 +504,8 @@ private fun SettingsItemRow(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .swiffleLiquidGlass(RoundedCornerShape(12.dp), isDark, readableBackdrop = true),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1215,7 +588,8 @@ private fun SettingsSwitchRow(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .swiffleLiquidGlass(RoundedCornerShape(12.dp), isDark, readableBackdrop = true),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 if (iconPainter != null) {
@@ -1268,17 +642,14 @@ private fun SettingsSwitchRow(
 fun SettingsSubpageShell(
     title: String,
     onBack: () -> Unit,
-    backdropBlurred: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = ThemeManager.isDarkThemeActive()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF7F7F8)
+    val winUiCanvas = MaterialTheme.colorScheme.surface
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
-    val textMuted = if (isDark) Color(0xFFB1B1BB) else Color(0xFF5B5B65)
     val scrollState = rememberScrollState()
 
     Scaffold(
-        modifier = Modifier.swifflePopupBackdrop(backdropBlurred),
         topBar = {
             Column(
                 modifier = Modifier
@@ -1292,10 +663,8 @@ fun SettingsSubpageShell(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SettingsGlassSurface(
+                    IconButton(
                         onClick = onBack,
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.Transparent,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1312,8 +681,9 @@ fun SettingsSubpageShell(
                         text = title,
                         fontFamily = GoogleSans,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = textPrimary
+                        fontSize = 21.sp,
+                        color = textPrimary,
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
                 HorizontalDivider(
@@ -1394,16 +764,6 @@ private fun GeneralSubpage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            val currentStatus = checkDefaultPdfViewer()
-            if (currentStatus != isDefaultPdf) {
-                isDefaultPdf = currentStatus
-            }
-            delay(800)
-        }
-    }
-
     fun launchDefaultAppsChooser() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1430,9 +790,6 @@ private fun GeneralSubpage(
     // ── 2. PREFERENCE STATES ──────────────────────────────────────────────────
     var rememberReadingPosition by remember {
         mutableStateOf(sharedPrefs.getBoolean("pref_remember_reading_position", false))
-    }
-    var pageTurnAnimation by remember {
-        mutableStateOf(sharedPrefs.getBoolean("pref_page_turn_animation", false))
     }
     var keepScreenAwake by remember {
         mutableStateOf(sharedPrefs.getBoolean("pref_keep_screen_awake", true))
@@ -1521,7 +878,7 @@ private fun GeneralSubpage(
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     SettingsSubpageShell(
-        title = "General",
+        title = "Reading & files",
         onBack = onBack
     ) {
         // ── TOP PILL: SET AS DEFAULT PDF VIEWER (Dismisses once set) ───────────
@@ -1531,7 +888,7 @@ private fun GeneralSubpage(
             exit = fadeOut() + shrinkVertically()
         ) {
             Column {
-                SettingsGlassSurface(
+                SettingsSurface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                     border = BorderStroke(
@@ -1639,17 +996,6 @@ private fun GeneralSubpage(
 
         SettingsGroupCard {
             SettingsSwitchRow(
-                icon = Icons.Outlined.AutoStories,
-                title = "Page Turn Animation",
-                subtitle = "Curl and flip transitions between pages (Coming Soon)",
-                checked = pageTurnAnimation,
-                onCheckedChange = { isChecked ->
-                    pageTurnAnimation = isChecked
-                    sharedPrefs.edit().putBoolean("pref_page_turn_animation", isChecked).apply()
-                }
-            )
-            SettingsItemDivider()
-            SettingsSwitchRow(
                 icon = Icons.Outlined.LightMode,
                 title = "Keep Screen Awake While Reading",
                 subtitle = "Prevent your screen from turning off while reading documents.",
@@ -1722,7 +1068,7 @@ private fun GeneralSubpage(
                             )
                             if (customFolderDisplayName != null) {
                                 Spacer(modifier = Modifier.width(6.dp))
-                                SettingsGlassSurface(
+                                SettingsSurface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                 ) {
@@ -2419,7 +1765,7 @@ private fun NotificationsSubpage(onBack: () -> Unit) {
         onBack = onBack
     ) {
         // System Permission Status Card
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (areSystemNotificationsEnabled) MaterialTheme.colorScheme.surfaceContainerLow
                     else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
@@ -2580,7 +1926,7 @@ private fun NotificationsSubpage(onBack: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IntelligenceSubpage(onBack: () -> Unit) {
+private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
     val context = LocalContext.current
     val sharedPrefs = remember { context.getSharedPreferences("OrigamiPrefs", Context.MODE_PRIVATE) }
 
@@ -2595,77 +1941,10 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
     var showEditPromptDialog by remember { mutableStateOf(false) }
 
     SettingsSubpageShell(
-        title = "Swiffle Intelligence",
-        onBack = onBack,
-        backdropBlurred = showEditNameDialog || showEditPromptDialog
+        title = "Advanced AI",
+        onBack = onBack
     ) {
-        // Hero Aurora Header Card with Monochromatic Swiffle Logo
-        SettingsGlassSurface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = androidx.compose.ui.res.painterResource(id = com.swiffle.app.R.drawable.ic_swiffle_logo),
-                            contentDescription = "Swiffle Intelligence",
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = aiCustomName,
-                            fontFamily = GoogleSans,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Private Document Assistant",
-                            fontFamily = GoogleSans,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "Swiffle Intelligence works seamlessly alongside you to analyze, summarize, and translate documents. All file contents stay private on your device and are never shared.",
-                    fontFamily = GoogleSans,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Section: Personalization & Prompts
-        Text(
-            text = "PERSONALIZATION",
-            fontFamily = GoogleSans,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 1.sp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-        )
-
+        SettingsSectionLabel("Assistant")
         SettingsGroupCard {
             SettingsItemRow(
                 icon = Icons.Outlined.SmartToy,
@@ -2684,87 +1963,8 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // System Prompt Hierarchy Guarantee Pill
-        SettingsGlassSurface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shield,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Your custom instructions are prioritized for tone and formatting, while Swiffle's document accuracy safeguards always preserve exact factual fidelity.",
-                    fontFamily = GoogleSans,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Section: AI Capabilities
-        Text(
-            text = "AI CAPABILITIES",
-            fontFamily = GoogleSans,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 1.sp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-        )
-
-        SettingsGroupCard {
-            CapabilityRow(
-                icon = Icons.Outlined.Summarize,
-                title = "Instant Page Summaries",
-                description = "Get the key bullet points from multi-page chapters in seconds."
-            )
-            SettingsItemDivider()
-            CapabilityRow(
-                icon = Icons.Outlined.QuestionAnswer,
-                title = "Document Q&A",
-                description = "Ask questions directly about figures, terms, and contracts."
-            )
-            SettingsItemDivider()
-            CapabilityRow(
-                icon = Icons.Outlined.TableChart,
-                title = "Table & Data Extraction",
-                description = "Convert printed tables into structured, copyable spreadsheets."
-            )
-            SettingsItemDivider()
-            CapabilityRow(
-                icon = Icons.Outlined.Translate,
-                title = "Multilingual Translation",
-                description = "Translate clauses and paragraphs smoothly across 100+ languages."
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Section: On-Device Google AI & Offline Intelligence
-        Text(
-            text = "ON-DEVICE AI MODEL",
-            fontFamily = GoogleSans,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 1.sp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-        )
-
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionLabel("On-device model")
         val offlineManager = remember { com.swiffle.app.ai.offline.SwiffleOfflineModels(context) }
         val offlineState by offlineManager.modelState.collectAsState()
         val coroutineScope = rememberCoroutineScope()
@@ -2816,7 +2016,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Runs 100% locally on your smartphone with zero internet connection required. Powers offline vector search, semantic embeddings, and instant document Q&A.",
+                    text = "The download enables local document search. Cloud answers require a connection and send the selected text to your configured AI provider.",
                     fontFamily = GoogleSans,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -2939,41 +2139,15 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Section: AI Privacy
-        Text(
-            text = "AI PRIVACY",
-            fontFamily = GoogleSans,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 1.sp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-        )
-
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionLabel("Diagnostics")
         SettingsGroupCard {
-            CapabilityRow(
-                icon = Icons.Outlined.Lock,
-                title = "Zero Data Sharing",
-                description = "Files are never uploaded for model training or public indexing."
-            )
-            SettingsItemDivider()
-            CapabilityRow(
-                icon = Icons.Outlined.Security,
-                title = "Encrypted Local Processing",
-                description = "Document parsing executes strictly within your private device sandbox."
-            )
-            SettingsItemDivider()
-            CapabilityRow(
-                icon = Icons.Outlined.VpnKey,
-                title = "Zero-Knowledge Telemetry",
-                description = "Prompts and responses are never logged to third-party ad networks."
+            SettingsItemRow(
+                icon = Icons.Outlined.DataUsage, title = "Usage and limits",
+                subtitle = "Provider quotas and recent usage", onClick = onOpenUsage
             )
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
+        Spacer(Modifier.height(12.dp))
         // Reset to Default button
         TextButton(
             onClick = {
@@ -2998,7 +2172,6 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         Spacer(modifier = Modifier.height(16.dp))
     }
 
-    val sheetIsDark = ThemeManager.isDarkThemeActive()
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     // Bottom Modal: Edit AI Name (Compact Bottom Sheet, Not Full Screen)
     if (showEditNameDialog) {
@@ -3006,11 +2179,10 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { showEditNameDialog = false },
             sheetState = nameSheetState,
-            containerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
             dragHandle = { BottomSheetDefaults.DragHandle() },
-            shape = sheetShape,
-            modifier = Modifier.swiffleLiquidGlass(sheetShape, sheetIsDark, readableBackdrop = true)
+            shape = sheetShape
         ) {
             var tempName by remember { mutableStateOf(aiCustomName) }
             Column(
@@ -3034,7 +2206,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                SettingsGlassTextField(
+                SettingsTextField(
                     value = tempName,
                     onValueChange = { tempName = it },
                     label = { Text("Assistant Name") },
@@ -3081,12 +2253,11 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { showEditPromptDialog = false },
             sheetState = promptSheetState,
-            containerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
             dragHandle = { BottomSheetDefaults.DragHandle() },
             shape = sheetShape,
             modifier = Modifier.fillMaxHeight().statusBarsPadding()
-                .swiffleLiquidGlass(sheetShape, sheetIsDark, readableBackdrop = true)
         ) {
             var tempPrompt by remember { mutableStateOf(aiCustomPrompt) }
             Column(
@@ -3111,7 +2282,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                SettingsGlassTextField(
+                SettingsTextField(
                     value = tempPrompt,
                     onValueChange = { tempPrompt = it },
                     placeholder = { Text("Enter your custom system instructions and document persona preferences...") },
@@ -3255,15 +2426,6 @@ private fun ProfileEditModal(
         }
     }
 
-    // Red Liquid Glass Gradient for Avatar Halo
-    val maroonAuroraBrush = remember {
-        Brush.sweepGradient(
-            colors = listOf(
-                Maroon700, Maroon600, Maroon300, Maroon100, Maroon300, Maroon700
-            )
-        )
-    }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -3283,7 +2445,7 @@ private fun ProfileEditModal(
                 Box(
                     modifier = Modifier
                         .size(92.dp)
-                        .border(width = 3.dp, brush = maroonAuroraBrush, shape = CircleShape)
+                        .border(width = 3.dp, color = MaterialTheme.colorScheme.outlineVariant, shape = CircleShape)
                         .padding(4.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
@@ -3368,7 +2530,7 @@ private fun ProfileEditModal(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 // Name Input Field
-                SettingsGlassTextField(
+                SettingsTextField(
                     value = editedName,
                     onValueChange = { editedName = it },
                     label = { Text("Display Name", fontFamily = GoogleSans) },
@@ -3420,37 +2582,14 @@ fun SubscriptionsSubpage(
     var isAnnualBilling by remember { mutableStateOf(false) }
     var selectedProTierOption by remember { mutableIntStateOf(1) } // 0: Standard, 1: More Usage / Best Value, 2: Max Usage
 
-    // Silky smooth flowing aurora border brush for whichever subscription card is currently active
-    val infiniteTransition = rememberInfiniteTransition(label = "ActiveCardAuroraTransition")
-    val borderRotationAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ActiveCardBorderRotation"
-    )
-    val flowingAuroraCardBrush = remember(borderRotationAngle) {
-        val angleRad = Math.toRadians(borderRotationAngle.toDouble())
-        val cos = kotlin.math.cos(angleRad).toFloat()
-        val sin = kotlin.math.sin(angleRad).toFloat()
-        Brush.linearGradient(
-            colors = listOf(
-                Maroon700, Maroon600, Maroon300, Maroon100, Maroon300, Maroon700
-            ),
-            start = androidx.compose.ui.geometry.Offset(500f * (1f - cos), 500f * (1f - sin)),
-            end = androidx.compose.ui.geometry.Offset(500f * (1f + cos), 500f * (1f + sin))
-        )
-    }
-
+    val activePlanStroke = MaterialTheme.colorScheme.primary
     SettingsSubpageShell(
         title = "Manage Subscriptions",
         onBack = onBack
     ) {
 
         // ── WINUI 3 FLUENT SEGMENTED BILLING CYCLE TOGGLE ──
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -3556,10 +2695,10 @@ fun SubscriptionsSubpage(
         // TIER 1: SWIFFLE PLUS
         // ═════════════════════════════════════════════════════════════════════════
         val isPlusActive = activeTierId == "plus"
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (isPlusActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (isPlusActive) BorderStroke(1.dp, flowingAuroraCardBrush)
+            border = if (isPlusActive) BorderStroke(1.dp, activePlanStroke)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -3720,10 +2859,10 @@ fun SubscriptionsSubpage(
         // TIER 2: SWIFFLE PRO
         // ═════════════════════════════════════════════════════════════════════════
         val isProActive = activeTierId == "pro"
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (isProActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (isProActive) BorderStroke(1.dp, flowingAuroraCardBrush)
+            border = if (isProActive) BorderStroke(1.dp, activePlanStroke)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -3907,10 +3046,10 @@ fun SubscriptionsSubpage(
         // TIER 3: BUSINESS (TEAM WORKSPACES & POOLED QUOTAS)
         // ═════════════════════════════════════════════════════════════════════════
         val isBusinessActive = activeTierId == "business"
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (isBusinessActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (isBusinessActive) BorderStroke(1.dp, flowingAuroraCardBrush)
+            border = if (isBusinessActive) BorderStroke(1.dp, activePlanStroke)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -4079,10 +3218,10 @@ fun SubscriptionsSubpage(
         // TIER 4: FREE PLAN (USER'S ACTIVE TIER — CHATGPT STYLE)
         // ═════════════════════════════════════════════════════════════════════════
         val isFreeActive = activeTierId == "free"
-        SettingsGlassSurface(
+        SettingsSurface(
             shape = RoundedCornerShape(20.dp),
             color = if (isFreeActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (isFreeActive) BorderStroke(1.dp, flowingAuroraCardBrush)
+            border = if (isFreeActive) BorderStroke(1.dp, activePlanStroke)
                      else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -4244,7 +3383,7 @@ private fun ProPricingTierCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    SettingsGlassSurface(
+    SettingsSurface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLowest,

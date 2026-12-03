@@ -27,11 +27,10 @@ import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.ThemeManager
-import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.theme.LocalSwiffleColors
 
-private val extraGlassCardShape = RoundedCornerShape(20.dp)
-private val extraGlassFieldShape = RoundedCornerShape(14.dp)
+private val settingsCardShape = RoundedCornerShape(20.dp)
+private val settingsFieldShape = RoundedCornerShape(14.dp)
 
 /** Cloud credentials only; Swiffle chooses and falls back between models internally. */
 @Composable
@@ -42,7 +41,7 @@ fun GoogleCloudAndAiProvidersSubpage(
     val isDark = ThemeManager.isDarkThemeActive()
     val scrollState = rememberScrollState()
 
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
+    val winUiCanvas = MaterialTheme.colorScheme.surface
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
     val brandAccent = LocalSwiffleColors.current.primaryAccent
@@ -64,7 +63,7 @@ fun GoogleCloudAndAiProvidersSubpage(
     Scaffold(
         topBar = {
             ExtraSubpageTopBar(
-                title = "AI Providers & Cloud Integrations",
+                title = "AI providers",
                 isDark = isDark,
                 textPrimary = textPrimary,
                 winUiCanvas = winUiCanvas,
@@ -83,7 +82,7 @@ fun GoogleCloudAndAiProvidersSubpage(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "API CREDENTIALS",
+                text = "API keys",
                 fontFamily = GoogleSans,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.5.sp,
@@ -93,9 +92,10 @@ fun GoogleCloudAndAiProvidersSubpage(
             )
 
             Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -110,14 +110,14 @@ fun GoogleCloudAndAiProvidersSubpage(
                     )
 
                     OutlinedTextField(
-                        shape = extraGlassFieldShape,
+                        shape = settingsFieldShape,
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedContainerColor = Color.Transparent,
                             focusedContainerColor = Color.Transparent
                         ),
                         value = geminiKeyInput,
                         onValueChange = { newValue -> geminiKeyInput = newValue },
-                        label = { Text("Google Gemini API Key (Optional Override)", fontFamily = GoogleSans) },
+                        label = { Text("Google Gemini", fontFamily = GoogleSans) },
                         singleLine = true,
                         visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -127,19 +127,18 @@ fun GoogleCloudAndAiProvidersSubpage(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .swiffleLiquidGlass(extraGlassFieldShape, isDark)
                             .testTag("gemini_api_key_input")
                     )
 
                     OutlinedTextField(
-                        shape = extraGlassFieldShape,
+                        shape = settingsFieldShape,
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedContainerColor = Color.Transparent,
                             focusedContainerColor = Color.Transparent
                         ),
                         value = groqKeyInput,
                         onValueChange = { newValue -> groqKeyInput = newValue },
-                        label = { Text("Groq Cloud API Key (gsk_...)", fontFamily = GoogleSans) },
+                        label = { Text("Groq", fontFamily = GoogleSans) },
                         singleLine = true,
                         visualTransformation = if (showGroqKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -149,19 +148,18 @@ fun GoogleCloudAndAiProvidersSubpage(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .swiffleLiquidGlass(extraGlassFieldShape, isDark)
                             .testTag("groq_api_key_input")
                     )
 
                     OutlinedTextField(
-                        shape = extraGlassFieldShape,
+                        shape = settingsFieldShape,
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedContainerColor = Color.Transparent,
                             focusedContainerColor = Color.Transparent
                         ),
                         value = openRouterKeyInput,
                         onValueChange = { newValue -> openRouterKeyInput = newValue },
-                        label = { Text("OpenRouter API Key (sk-or-...)", fontFamily = GoogleSans) },
+                        label = { Text("OpenRouter", fontFamily = GoogleSans) },
                         singleLine = true,
                         visualTransformation = if (showOpenRouterKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -171,7 +169,6 @@ fun GoogleCloudAndAiProvidersSubpage(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .swiffleLiquidGlass(extraGlassFieldShape, isDark)
                             .testTag("openrouter_api_key_input")
                     )
 
@@ -180,21 +177,18 @@ fun GoogleCloudAndAiProvidersSubpage(
                             SwiffleAiConfig.saveGeminiApiKeySync(context, geminiKeyInput)
                             SwiffleAiConfig.saveGroqApiKeySync(context, groqKeyInput)
                             SwiffleAiConfig.saveOpenRouterApiKeySync(context, openRouterKeyInput)
-                            Toast.makeText(context, "API keys saved securely", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "API keys saved", Toast.LENGTH_SHORT).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
                         shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .swiffleLiquidGlass(CircleShape, isDark)
                             .testTag("save_api_keys_button")
                     ) {
                         Text(
-                            text = "Save API Credentials",
+                            text = "Save keys",
                             fontFamily = GoogleSans,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFFFAFCC) else Color(0xFF8E1242)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -214,7 +208,7 @@ fun AboutSwiffleSubpage(
 ) {
     val isDark = ThemeManager.isDarkThemeActive()
     val scrollState = rememberScrollState()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
+    val winUiCanvas = MaterialTheme.colorScheme.surface
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
 
@@ -240,61 +234,31 @@ fun AboutSwiffleSubpage(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Swiffle Document & AI Studio",
+                        text = "Swiffle",
                         fontFamily = GoogleSans,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         color = textPrimary
                     )
                     Text(
-                        text = "Version 1.0.0 • Production Build (ARM64-v8a)",
+                        text = "Version ${com.swiffle.app.BuildConfig.VERSION_NAME}",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         color = LocalSwiffleColors.current.primaryAccent
                     )
                     Text(
-                        text = "Next-generation PDF, Excel (.xlsx), and Word (.docx) workspace combining native vector document rendering, optical font synthesis, and hybrid RAG intelligence.",
+                        text = "Read, annotate and convert documents. Online AI features share relevant excerpts with your configured provider.",
                         fontFamily = GoogleSans,
                         fontSize = 13.5.sp,
                         color = textMuted
                     )
-                }
-            }
-
-            val modules = listOf(
-                Pair("Chameleon AST + PaddleOCR Editor", "Extracts native PDF text operators via PDFBox AST and falls back to 5-stage PaddleOCR + Wavelet paper inpainting for scanned documents."),
-                Pair("Hybrid Vector + OCR Excel Converter", "Reconstructs multi-column tables from vector PDF glyph coordinates or high-DPI ML Kit OCR into formatted Apache POI .xlsx spreadsheets."),
-                Pair("Gemma 2 TFLite 512d RAG Engine", "Runs TensorFlow Lite Interpreter semantic embeddings with Matryoshka 512d L2 normalization and BM25 lexical fusion."),
-                Pair("Fluent Office Viewers", "Sticky 2D Excel spreadsheet grid with live formula evaluation (SUM, AVERAGE, IF, VLOOKUP) and reactive Word print-layout studio.")
-            )
-
-            modules.forEach { pair ->
-                Surface(
-                    shape = extraGlassCardShape,
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = pair.first,
-                            fontFamily = GoogleSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.5.sp,
-                            color = textPrimary
-                        )
-                        Text(
-                            text = pair.second,
-                            fontFamily = GoogleSans,
-                            fontSize = 12.5.sp,
-                            color = textMuted
-                        )
-                    }
                 }
             }
         }
@@ -311,7 +275,7 @@ fun HelpAndFeedbackSubpage(
     val context = LocalContext.current
     val isDark = ThemeManager.isDarkThemeActive()
     val scrollState = rememberScrollState()
-    val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
+    val winUiCanvas = MaterialTheme.colorScheme.surface
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
 
@@ -339,26 +303,27 @@ fun HelpAndFeedbackSubpage(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
-                shape = extraGlassCardShape,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().swiffleLiquidGlass(extraGlassCardShape, isDark)
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Send Diagnostic Feedback",
+                        text = "Contact support",
                         fontFamily = GoogleSans,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.5.sp,
                         color = textPrimary
                     )
                     Text(
-                        text = "Describe any document conversion issue, PDF font rendering question, or feature request below.",
+                        text = "Describe the issue or request. Avoid including passwords, API keys or private document text.",
                         fontFamily = GoogleSans,
                         fontSize = 12.5.sp,
                         color = textMuted
                     )
                     OutlinedTextField(
-                        shape = extraGlassFieldShape,
+                        shape = settingsFieldShape,
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedContainerColor = Color.Transparent,
                             focusedContainerColor = Color.Transparent
@@ -369,7 +334,6 @@ fun HelpAndFeedbackSubpage(
                         minLines = 4,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .swiffleLiquidGlass(extraGlassFieldShape, isDark)
                             .testTag("feedback_input")
                     )
                     Button(
@@ -382,23 +346,19 @@ fun HelpAndFeedbackSubpage(
                                 }
                                 context.startActivity(Intent.createChooser(emailIntent, "Send Feedback"))
                             } catch (_: Exception) {
-                                Toast.makeText(context, "Feedback recorded locally. Thank you!", Toast.LENGTH_SHORT).show()
-                                feedbackText = ""
+                                Toast.makeText(context, "Could not open an email app. Your draft is still here.", Toast.LENGTH_LONG).show()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
                         shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
-                            .swiffleLiquidGlass(CircleShape, isDark)
                             .testTag("send_feedback_button")
                     ) {
                         Text(
                             text = "Submit Feedback",
                             fontFamily = GoogleSans,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFFFAFCC) else Color(0xFF8E1242)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -431,7 +391,7 @@ private fun ExtraSubpageTopBar(
                 onClick = onBack,
                 shape = CircleShape,
                 color = Color.Transparent,
-                modifier = Modifier.size(48.dp).swiffleLiquidGlass(CircleShape, isDark)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
