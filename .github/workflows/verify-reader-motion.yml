@@ -37,7 +37,12 @@ jobs:
           yes | "$sdk/sdkmanager" --licenses >/dev/null || true
           sudo chmod a+rw /dev/kvm
           "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
-          echo no | "$sdk/avdmanager" create avd --force --name reply-motion --package "system-images;android-34;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name reply-motion --path "$ANDROID_AVD_HOME/reply-motion.avd" --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          test -f "$ANDROID_AVD_HOME/reply-motion.ini"
           "$ANDROID_HOME/emulator/emulator" @reply-motion -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/reply-motion-emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true; tail -40 /tmp/reply-motion-emulator.log' EXIT
