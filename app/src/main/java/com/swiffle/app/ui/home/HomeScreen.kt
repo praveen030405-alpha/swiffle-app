@@ -109,6 +109,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.swiffle.app.ui.components.swifflePopupBackdrop
+import androidx.compose.runtime.mutableStateMapOf
 
 const val MAX_RECENT_FILES = 15
 
@@ -479,6 +481,8 @@ fun HomeScreen(
     val isPdf = document != null && document.second.substringAfterLast('.', "").lowercase() !in
         listOf("xlsx", "xls", "csv", "docx", "doc", "md", "markdown", "html", "htm")
     var opening by remember(document) { mutableStateOf(isPdf) }
+    var profileMenuOpen by remember { mutableStateOf(false) }
+    val documentMenusOpen = remember { mutableStateMapOf<Pair<Int, String>, Boolean>() }
     Box(Modifier.fillMaxSize().background(tokens.bgVoid)) {
         if (document == null || opening) {
             val starredCount = remember(recentFiles, starredUris) {
@@ -486,7 +490,9 @@ fun HomeScreen(
             }
 
             ModalNavigationDrawer(
-                modifier = if (opening) Modifier.blur(24.dp) else Modifier,
+                modifier = if (opening) Modifier.blur(24.dp) else Modifier.swifflePopupBackdrop(
+                    visible = profileMenuOpen || documentMenusOpen.isNotEmpty()
+                ),
                 drawerState = drawerState,
                 gesturesEnabled = true,
                 scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.65f else 0.36f),
@@ -628,6 +634,7 @@ fun HomeScreen(
                                     currentUserName = currentUserName,
                                     onOpenSettings = onOpenSettings,
                                     onLogout = onLogout,
+                                    onProfileMenuVisibilityChanged = { profileMenuOpen = it },
                                     onOpenDrawer = {
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
@@ -792,6 +799,7 @@ fun HomeScreen(
                                             }
                                         } else {
                                             items(pageFiles, key = { it.uri.toString() }) { file ->
+                                                val menuKey = pageIndex to file.uri.toString()
                                                 val isStarred = starredUris.contains(file.uri.toString())
                                                 ObsidianDocumentRow(
                                                     file = file,
@@ -809,7 +817,11 @@ fun HomeScreen(
                                                             deleteRecentFile(file)
                                                         }
                                                     },
-                                                    onToggleStar = { toggleStar(file.uri) }
+                                                    onToggleStar = { toggleStar(file.uri) },
+                                                    onMenuVisibilityChanged = { open ->
+                                                        if (open) documentMenusOpen[menuKey] = true
+                                                        else documentMenusOpen.remove(menuKey)
+                                                    }
                                                 )
                                                 Spacer(modifier = Modifier.height(10.dp))
                                             }

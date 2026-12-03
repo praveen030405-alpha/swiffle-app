@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.ui.components.swiffleLiquidGlass
 
 /**
  * High-Class Native Material 4 / Material 3 Pro Top App Bar for PDF Immersion Canvas:
@@ -78,10 +79,22 @@ fun PdfHeaderToolbar(
     hasUnsavedEdits: Boolean = false,
     onToggleEditMode: () -> Unit = {},
     onSaveEditedPdf: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOverflowVisibilityChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showOverflow by remember { mutableStateOf(false) }
+
+    val notifyOverflow by rememberUpdatedState(onOverflowVisibilityChange)
+    LaunchedEffect(visible) {
+        if (!visible) showOverflow = false
+    }
+    if (showOverflow && visible) {
+        DisposableEffect(Unit) {
+            notifyOverflow(true)
+            onDispose { notifyOverflow(false) }
+        }
+    }
 
     // Windows 11 Fluent WinUI 3 CommandBar Tokens
     val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF9F9F9)
@@ -246,15 +259,17 @@ fun PdfHeaderToolbar(
                             )
                         }
 
-                        // Windows 11 Fluent WinUI 3 MenuFlyout
+                        val menuShape = RoundedCornerShape(24.dp)
                         DropdownMenu(
-                            expanded = showOverflow,
+                            expanded = showOverflow && visible,
                             onDismissRequest = { showOverflow = false },
-                            shape = RoundedCornerShape(8.dp),
-                            containerColor = if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF),
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(1.dp, if (isDark) Color(0x33FFFFFF) else Color(0x18000000)),
-                            modifier = Modifier.widthIn(min = 220.dp, max = 280.dp)
+                            shape = menuShape,
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            shadowElevation = if (isDark) 18.dp else 10.dp,
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 280.dp)
+                                .swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true)
                         ) {
                             // Swiffle AI Assistant
                             DropdownMenuItem(

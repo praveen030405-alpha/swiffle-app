@@ -1,5 +1,6 @@
 package com.swiffle.app.ui.canvas
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.ui.components.swiffleLiquidGlass
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -63,7 +64,6 @@ fun PdfJumpBottomSheet(
 
     val haptic = LocalHapticFeedback.current
     val enterpriseAccent = Color(0xFF0078D4)
-    val sheetSurfaceColor = if (isDark) Color(0xFF0C0C0C) else Color(0xFFFFFFFF)
     val sheetBorderColor = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val menuText = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val density = LocalDensity.current
@@ -85,10 +85,13 @@ fun PdfJumpBottomSheet(
 
     val coroutineScope = rememberCoroutineScope()
 
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
+        modifier = Modifier.swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetSurfaceColor,
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -115,7 +118,7 @@ fun PdfJumpBottomSheet(
                 )
             }
         },
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+        shape = sheetShape
     ) {
         Box(
             modifier = Modifier

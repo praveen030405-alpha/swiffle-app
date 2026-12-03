@@ -85,6 +85,8 @@ import com.swiffle.app.theme.ThemeManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 /**
  * Live Usage, Rate Limits (RPM / TPM / RPD), and Quota Telemetry Screen.
@@ -157,6 +159,7 @@ fun UsageLimitsSubpage(
     val warnAmber = if (isDark) Color(0xFFF5B041) else Color(0xFFD97706)
 
     Scaffold(
+        modifier = Modifier.swifflePopupBackdrop(showRechargeSheet),
         topBar = {
             Column(
                 modifier = Modifier
@@ -721,11 +724,14 @@ fun UsageLimitsSubpage(
     }
 
     if (showRechargeSheet) {
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ModalBottomSheet(
             onDismissRequest = { showRechargeSheet = false },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            shape = sheetShape,
+            modifier = Modifier.swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true),
             dragHandle = { BottomSheetDefaults.DragHandle() }
         ) {
             var tempMinBalance by remember { mutableStateOf(minBalance) }

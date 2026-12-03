@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.theme.GoogleSans
 import kotlin.random.Random
+import com.swiffle.app.ui.components.swiffleLiquidGlass
 
 /**
  * Material 3 Expressive Multi-Bar Realtime Soundwave.
@@ -121,12 +122,15 @@ fun GodVoiceSheet(
     )
     val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
+    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ModalBottomSheet(
+        modifier = Modifier.swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true),
         onDismissRequest = onClose,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 6.dp,
+        shape = sheetShape,
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),

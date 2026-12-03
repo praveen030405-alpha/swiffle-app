@@ -1,14 +1,12 @@
 package com.swiffle.app.ui.canvas
 
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.ui.canvas.links.PdfLinkEngine
 import com.swiffle.app.ui.canvas.links.M3MultiTabBrowserOverlay
 import com.swiffle.app.ui.canvas.links.BrowserTabManager
-import com.swiffle.app.ai.SwiffleAiEngine
-import com.swiffle.app.ai.SwiffleAiTask
-import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ui.canvas.FloatingAiOrbWithCloud
-import com.swiffle.app.ui.canvas.computeCrispThinkingPhase
 import com.swiffle.app.ui.canvas.editor.EditableObject
 import com.swiffle.app.ui.canvas.editor.EditObjectType
 import com.swiffle.app.ui.canvas.editor.InpaintedPatch
@@ -1154,16 +1152,13 @@ fun PdfCanvasScreen(
     val ocrRectsCache = remember { mutableMapOf<Int, List<CharRect>>() }
 
     var showSelectionOverflow by remember { mutableStateOf(false) }
+    var headerOverflowOpen by remember(pdfUri) { mutableStateOf(false) }
 
     var showAskSwiffleSheet by remember { mutableStateOf(false) }
 
     var askSwiffleText by remember { mutableStateOf("") }
 
-    // Floating AI Orb with Suggestion Cloud States (Bug 3 Upgrade)
-    var floatingAiPrompt by remember { mutableStateOf<String?>(null) }
-    var floatingAiThinkingStatus by remember { mutableStateOf<String?>(null) }
-    var floatingAiIsThinking by remember { mutableStateOf(false) }
-    var floatingAiAnswer by remember { mutableStateOf<String?>(null) }
+    var askSwiffleSelection by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
 
     // Enterprise PDF Load State
     var pdfLoadError by remember { mutableStateOf<String?>(null) }
@@ -3594,11 +3589,12 @@ fun PdfCanvasScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (supportsBlur && (isClosing || pageCount == 0)) {
-                        Modifier.blur(20.dp)
-                    } else {
-                        Modifier
-                    }
+                    if (supportsBlur && (isClosing || pageCount == 0)) Modifier.blur(20.dp)
+                    else Modifier.swifflePopupBackdrop(
+                        headerOverflowOpen || showSelectionOverflow || showAskSwiffleSheet ||
+                            showGoToPageDialog || showDetailsDialog || showThumbnails ||
+                            showBookmarks || godVoiceState == 2
+                    )
                 )
 
                 .then(
@@ -5844,6 +5840,7 @@ fun PdfCanvasScreen(
 
             visible = showUiBars && !isSearchExpanded && pageCount > 0,
 
+            onOverflowVisibilityChange = { headerOverflowOpen = it },
             isDark = isDark,
 
             onBack = { triggerClose() },
@@ -5896,6 +5893,7 @@ fun PdfCanvasScreen(
                     } else ""
                 } catch (_: Exception) { "" }
                 askSwiffleText = pageText
+                askSwiffleSelection = null
                 showAskSwiffleSheet = true
             },
 
@@ -6286,6 +6284,26 @@ fun PdfCanvasScreen(
                         // Divider
                         Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
 
+                        val askSwifflePurple = if (isDark) Color(0xFFD0BCFF) else Color(0xFF7C4DFF)
+                        TextButton(
+                            onClick = {
+                                val request = PdfSelectionAsk.from(activeSelection.text) ?: return@TextButton
+                                askSwiffleText = request.excerpt
+                                askSwiffleSelection = request
+                                showAskSwiffleSheet = true
+                                showSelectionOverflow = false
+                                selectionController.clearSelection()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = askSwifflePurple)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ask Swiffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                fontFamily = GoogleSans, color = askSwifflePurple)
+                        }
+                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
+
                         val selectionBands = remember(activeSelection) {
                             selectionController.activeBands
                         }
@@ -6401,100 +6419,6 @@ fun PdfCanvasScreen(
                         // Divider
                         Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
 
-                        // 3. Ask Swiffle Action (Clean purple text & icon, NO background overlay)
-
-                        val askSwifflePurple = if (isDark) Color(0xFFD0BCFF) else Color(0xFF7C4DFF)
-
-                        TextButton(
-
-                            onClick = {
-                                val trimmed = activeSelection.text.trim()
-                                askSwiffleText = trimmed
-                                selectionController.clearSelection()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-
-                                // Direct intelligence into Floating AI Suggestion Cloud
-                                floatingAiPrompt = trimmed
-                                floatingAiIsThinking = true
-                                floatingAiThinkingStatus = "Analyzing document..."
-                                floatingAiAnswer = null
-
-                                val aiEngine = SwiffleAiEngine(context)
-                                scope.launch {
-                                    try {
-                                        var accumulatedReasoning = ""
-                                        var accumulatedContent = ""
-                                        aiEngine.query(
-                                            userPrompt = "Provide a clean, concise, 1-line definition or simple explanation of the following text: \"$trimmed\"",
-                                            documentContext = trimmed,
-                                            task = SwiffleAiTask.Explain
-                                        ).collect { event ->
-                                            when (event) {
-                                                is SwiffleAiStreamEvent.Thinking -> {
-                                                    accumulatedReasoning += event.text
-                                                    val phase = computeCrispThinkingPhase(accumulatedReasoning, trimmed)
-                                                    if (phase.isNotBlank()) {
-                                                        floatingAiThinkingStatus = phase
-                                                    }
-                                                }
-                                                is SwiffleAiStreamEvent.Token -> {
-                                                    floatingAiIsThinking = false
-                                                    accumulatedContent += event.text
-                                                    floatingAiAnswer = accumulatedContent.trim()
-                                                }
-                                                is SwiffleAiStreamEvent.Completed -> {
-                                                    floatingAiIsThinking = false
-                                                }
-                                                is SwiffleAiStreamEvent.Error -> {
-                                                    floatingAiIsThinking = false
-                                                    if (floatingAiAnswer.isNullOrBlank()) {
-                                                        floatingAiAnswer = "Analysis ready: Tap to explore complete document insights."
-                                                    }
-                                                }
-                                                else -> Unit
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        floatingAiIsThinking = false
-                                        if (floatingAiAnswer.isNullOrBlank()) {
-                                            floatingAiAnswer = "Tap to open Swiffle AI and explore this section."
-                                        }
-                                    }
-                                }
-                            },
-
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-
-                            colors = ButtonDefaults.textButtonColors(
-
-                                containerColor = Color.Transparent,
-
-                                contentColor = askSwifflePurple
-
-                            ),
-
-                            shape = RoundedCornerShape(16.dp),
-
-                            modifier = Modifier.padding(horizontal = 2.dp)
-
-                        ) {
-
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = "Ask Swiffle", modifier = Modifier.size(15.dp), tint = askSwifflePurple)
-
-                            Spacer(Modifier.width(6.dp))
-
-                            Text("Ask Swiffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans, color = askSwifflePurple)
-
-                        }
-
-
-
-                        // Divider
-
-                        Box(Modifier.width(1.dp).height(18.dp).background(if (isDark) Color(0xFF49454F) else Color(0xFFE0E0E0)))
-
-
-
                         }
 
                         // 4. 3 Dots Overflow
@@ -6525,12 +6449,14 @@ fun PdfCanvasScreen(
 
 
 
+                            val menuShape = RoundedCornerShape(24.dp)
                             DropdownMenu(
                                 expanded = showSelectionOverflow,
                                 onDismissRequest = { showSelectionOverflow = false },
-                                modifier = Modifier.background(if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF)),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (isDark) Color(0x33FFFFFF) else Color(0x18000000))
+                                modifier = Modifier.swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true),
+                                shape = menuShape,
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp
                             ) {
 
                                 DropdownMenuItem(
@@ -6682,6 +6608,7 @@ fun PdfCanvasScreen(
             visible = showAskSwiffleSheet,
 
             selectedText = askSwiffleText,
+            selectionRequest = askSwiffleSelection,
 
             isDark = isDark,
 

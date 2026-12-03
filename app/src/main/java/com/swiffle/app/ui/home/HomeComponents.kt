@@ -132,6 +132,9 @@ import com.swiffle.app.ui.components.MaroonIvoryText
 import com.swiffle.app.ui.components.PdfThumbnailImage
 import com.swiffle.app.ui.convert.FluentIcons
 import java.io.File
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 
 @Immutable
 data class HomeThemeTokens(
@@ -205,12 +208,14 @@ fun ObsidianSearchIsland(
     currentUserName: String?,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit,
-    onOpenDrawer: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onProfileMenuVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var isSearchFocused by remember { mutableStateOf(false) }
     var isProfileMenuExpanded by remember { mutableStateOf(false) }
+    ReportHomePopupVisibility(isProfileMenuExpanded, onProfileMenuVisibilityChanged)
 
     val pillShape = RoundedCornerShape(999.dp)
     val fillBrush = remember(tokens, isSearchFocused) {
@@ -358,32 +363,17 @@ fun ObsidianSearchIsland(
                     )
                 }
 
-                val menuShape = RoundedCornerShape(20.dp)
+                val menuShape = RoundedCornerShape(24.dp)
                 DropdownMenu(
                     expanded = isProfileMenuExpanded,
                     onDismissRequest = { isProfileMenuExpanded = false },
                     shape = menuShape,
-                    containerColor = if (tokens.isDark) Color(0xFF0E0E13) else tokens.cardTop,
+                    containerColor = Color.Transparent,
                     tonalElevation = 0.dp,
-                    shadowElevation = 16.dp,
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                tokens.borderStrong,
-                                tokens.accentRose.copy(alpha = 0.18f),
-                                tokens.borderSubtle
-                            )
-                        )
-                    ),
+                    shadowElevation = if (tokens.isDark) 18.dp else 10.dp,
                     modifier = Modifier
                         .widthIn(min = 230.dp, max = 280.dp)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(tokens.surfaceElevatedTop, tokens.surfaceElevatedBottom)
-                            ),
-                            shape = menuShape
-                        )
+                        .swiffleLiquidGlass(menuShape, tokens.isDark, tokens.accentRose, readableBackdrop = true)
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -979,10 +969,12 @@ fun ObsidianDocumentRow(
     isStarred: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    onToggleStar: () -> Unit
+    onToggleStar: () -> Unit,
+    onMenuVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
+    ReportHomePopupVisibility(showMenu, onMenuVisibilityChanged)
 
     val dateStr = remember(file.timestamp) { formatRecentTime(file.timestamp) }
     val sizeStr = remember(file.size) {
@@ -1077,21 +1069,17 @@ fun ObsidianDocumentRow(
                 )
             }
 
-            val menuShape = RoundedCornerShape(18.dp)
+            val menuShape = RoundedCornerShape(24.dp)
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
                 shape = menuShape,
-                containerColor = if (tokens.isDark) Color(0xFF0E0E13) else tokens.cardTop,
+                containerColor = Color.Transparent,
                 tonalElevation = 0.dp,
-                shadowElevation = 14.dp,
-                border = BorderStroke(0.8.dp, tokens.borderStrong),
+                shadowElevation = if (tokens.isDark) 18.dp else 10.dp,
                 modifier = Modifier
                     .widthIn(min = 196.dp, max = 260.dp)
-                    .background(
-                        Brush.verticalGradient(listOf(tokens.surfaceElevatedTop, tokens.surfaceElevatedBottom)),
-                        menuShape
-                    )
+                    .swiffleLiquidGlass(menuShape, tokens.isDark, tokens.accentRose, readableBackdrop = true)
             ) {
                 DropdownMenuItem(
                     text = {
@@ -1926,6 +1914,18 @@ private fun ObsidianDrawerItem(
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
+        }
+    }
+}
+
+/** Popups render in their own window, so only the underlying Home layer gets blurred. */
+@Composable
+private fun ReportHomePopupVisibility(expanded: Boolean, onVisibilityChanged: (Boolean) -> Unit) {
+    val notify by rememberUpdatedState(onVisibilityChanged)
+    if (expanded) {
+        DisposableEffect(Unit) {
+            notify(true)
+            onDispose { notify(false) }
         }
     }
 }

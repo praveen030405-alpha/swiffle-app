@@ -682,8 +682,9 @@ fun SwiffleAiChatScreen(
     val rootBgColor = if (isDark) Color(0xFF000000) else tokens.bgVoid
 
     val isAnyHeaderMenuOpen = modelMenuExpanded || overflowMenuExpanded
+    val showLiquidBackdrop = isAnyHeaderMenuOpen || showHistorySheet || showUsageLimitsSheet
     val liquidBackdropBlurDp by animateDpAsState(
-        targetValue = if (isAnyHeaderMenuOpen) 16.dp else 0.dp,
+        targetValue = if (showLiquidBackdrop) 16.dp else 0.dp,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "liquid_glass_backdrop_blur"
     )

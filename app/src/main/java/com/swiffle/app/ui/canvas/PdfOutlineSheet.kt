@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.ui.components.swiffleLiquidGlass
 
 /**
  * Pure Material 3 Pro Interactive Thumbnail Grid & Outline Sheet
@@ -88,7 +89,6 @@ fun PdfOutlineSheet(
     )
 
     // Windows 11 Fluent WinUI 3 Tokens
-    val sheetBg = if (isDark) Color(0xFF0C0C0C) else Color(0xFFFFFFFF)
     val sheetBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
     val primaryAccent = Color(0xFF0078D4)
     val primaryContainer = Color(0xFF0078D4).copy(alpha = 0.15f)
@@ -103,16 +103,19 @@ fun PdfOutlineSheet(
     val cutoutStart = with(density) { WindowInsets.displayCutout.asPaddingValues().calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) }
     val cutoutEnd = with(density) { WindowInsets.displayCutout.asPaddingValues().calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) }
 
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
+        modifier = Modifier.swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetBg,
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             )
         },
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+        shape = sheetShape
     ) {
         Box(
             modifier = Modifier

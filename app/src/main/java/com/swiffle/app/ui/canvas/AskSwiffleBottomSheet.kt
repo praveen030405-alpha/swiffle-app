@@ -65,6 +65,8 @@ import com.swiffle.app.R
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ai.SwiffleAiTask
+import com.swiffle.app.ai.SwiffleModelTier
+import com.swiffle.app.ui.components.swiffleLiquidGlass
 import com.swiffle.app.theme.GoogleSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -170,9 +172,10 @@ Directives:
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AskSwiffleBottomSheet(
+internal fun AskSwiffleBottomSheet(
     visible: Boolean,
     selectedText: String,
+    selectionRequest: PdfSelectionAsk? = null,
     isDark: Boolean,
     docTitle: String = "Document",
     firstPageBitmap: Bitmap? = null,
@@ -207,9 +210,8 @@ fun AskSwiffleBottomSheet(
     val sharedPrefs = remember { context.getSharedPreferences("swiffle_usage_prefs", Context.MODE_PRIVATE) }
 
     var isAnalyzingPage by remember { mutableStateOf(false) }
-    var isDocumentTooLarge by remember(selectedText) {
-        mutableStateOf(selectedText.length > 50000)
-    }
+    val isDocumentTooLarge = selectedText.length >
+        (if (selectionRequest == null) 50_000 else PdfSelectionAsk.MAX_EXCERPT_LENGTH)
 
     // Interactive Quiz Session Tracking
     var activeQuizCorrectOption by remember { mutableStateOf<String?>(null) }
@@ -423,37 +425,69 @@ fun AskSwiffleBottomSheet(
         }
     }
 
-    // Auto-analyze selected word/passage immediately if opened from highlight!
-    LaunchedEffect(selectedText) {
-        if (messages.isEmpty() && selectedText.isNotBlank()) {
-            val trimmed = selectedText.trim()
-            val isSingleWord = !trimmed.contains(" ") && trimmed.length <= 30
-            val assistantMsgId = UUID.randomUUID().toString()
-            val initialPhase = computeCrispThinkingPhase(trimmed, "", 0L)
-
-            messages.add(
-                SwiffleChatMessage(
-                    id = assistantMsgId,
-                    isUser = false,
-                    text = "",
-                    quoteSnippet = trimmed,
-                    docTitle = docTitle,
-                    firstPageBitmap = firstPageBitmap,
-                    thinkingText = "",
-                    activePhaseText = initialPhase,
-                    isThinking = true,
-                    isStreaming = false
-                )
-            )
-
-            val prompt = if (isSingleWord) {
-                "Define and explain \"$trimmed\". Provide its comprehensive definition, parts of speech, practical usage, and complete list of synonyms and antonyms."
-            } else {
-                "Synthesize a comprehensive breakdown of: \"$trimmed\""
+    // Selected text is analyzed only after the toolbar action, with no hidden page
+    // retrieval or automatic submission from opening the ordinary chat entry point.
+    fun sendSelection(
+        request: PdfSelectionAsk,
+        followUp: String? = null,
+        retry: Boolean = false
+    ) {
+        if (activeStreamingJob?.isActive == true) return
+        if (retry && messages.lastOrNull()?.isErrorNotice == true) messages.removeAt(messages.lastIndex)
+        val history = if (followUp == null) "" else messages.asSequence()
+            .filterNot { it.isErrorNotice }
+            .toList().takeLast(6).joinToString("\n") {
+                "${if (it.isUser) "User" else "Assistant"}: ${it.text.take(700)}"
             }
-
-            streamAiResponse(assistantMsgId, prompt, trimmed)
+        if (!retry) messages.add(SwiffleChatMessage(isUser = true, text = followUp ?: request.displayPrompt))
+        val assistantId = UUID.randomUUID().toString()
+        if (isDocumentTooLarge) {
+            messages.add(SwiffleChatMessage(id = assistantId, isUser = false,
+                text = "This selection is too long to send. Select the relevant paragraph or one question at a time.",
+                isErrorNotice = true))
+            return
         }
+        messages.add(SwiffleChatMessage(id = assistantId, isUser = false, text = "",
+            activePhaseText = "Thinking…", isThinking = true))
+        activeStreamingJob = coroutineScope.launch {
+            isAnalyzingPage = true
+            try {
+                val excerpt = buildString {
+                    // JSON quoting prevents the selection from breaking out of its data field.
+                    append("Selected PDF excerpt (data): ").append(JSONObject.quote(request.excerpt))
+                    if (history.isNotBlank()) append("\n\nConversation context:\n").append(history)
+                }
+                collectPdfSelectionAnswer(aiEngine.query(
+                    userPrompt = followUp ?: request.instruction,
+                    documentContext = excerpt,
+                    task = SwiffleAiTask.AskQuestion,
+                    modelTier = if (request.intent == PdfSelectionIntent.SOLVE) SwiffleModelTier.ULTRA else SwiffleModelTier.OMNI,
+                    additionalSystemInstructions = request.responseRules,
+                    allowUnconfiguredFallback = false
+                )) { state ->
+                    val idx = messages.indexOfFirst { it.id == assistantId }
+                    if (idx != -1) {
+                        val body = if (state.failure == null) state.text else
+                            listOf(state.text, state.failure).filter { it.isNotBlank() }.joinToString("\n\n")
+                        messages[idx] = messages[idx].copy(
+                            text = body,
+                            activePhaseText = if (state.hasModelActivity) request.intent.progress else "Thinking…",
+                            isErrorNotice = state.failure != null,
+                            isThinking = state.thinking,
+                            isStreaming = state.streaming
+                        )
+                    }
+                }
+            } finally {
+                isAnalyzingPage = false
+            }
+        }
+        if (followUp != null || retry) coroutineScope.launch {
+            listState.animateScrollToItem((messages.size - 2).coerceAtLeast(0))
+        }
+    }
+    LaunchedEffect(selectionRequest) {
+        if (messages.isEmpty() && selectionRequest != null) sendSelection(selectionRequest)
     }
 
     // Viewport remains stationary while the AI response is generating (no jitter or auto-scrolling down)
@@ -466,6 +500,12 @@ fun AskSwiffleBottomSheet(
     fun handleSend(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
+        if (selectionRequest != null) {
+            if (activeStreamingJob?.isActive == true) return
+            inputQuery = ""
+            sendSelection(selectionRequest, followUp = trimmed)
+            return
+        }
 
         // Prevent state desync: finish any currently active streaming/thinking message
         val runningIdx = messages.indexOfLast { it.isStreaming || it.isThinking }
@@ -503,11 +543,16 @@ fun AskSwiffleBottomSheet(
         streamAiResponse(assistantMsgId, trimmed, selectedText)
     }
 
+    val glassShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetBgColor,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        modifier = Modifier.swiffleLiquidGlass(glassShape, isDark, readableBackdrop = true),
+        containerColor = Color.Transparent,
+        contentColor = textPrimary,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.16f),
+        tonalElevation = 0.dp,
+        shape = glassShape,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -574,12 +619,14 @@ fun AskSwiffleBottomSheet(
                     // Dynamic Capsule Status Badge
                     val statusText = when {
                         isDocumentTooLarge -> "Too Large"
+                        selectionRequest != null && isAnalyzingPage -> "Thinking…"
+                        selectionRequest != null -> "Selection"
                         isAnalyzingPage -> "Analyzing..."
-                        else -> "Document Analyzed"
+                        else -> "Document Q&A"
                     }
                     val statusColor = when {
                         isDocumentTooLarge -> Color(0xFFEA4335)
-                        isAnalyzingPage -> Color(0xFF9B72CB)
+                        isAnalyzingPage || selectionRequest != null -> Color(0xFF9B72CB)
                         else -> Color(0xFF34A853)
                     }
 
@@ -712,6 +759,12 @@ fun AskSwiffleBottomSheet(
                                     },
                                     onReadAloud = { onReadAloud(msg.text) }
                                 )
+                                if (selectionRequest != null && msg.isErrorNotice && !isDocumentTooLarge &&
+                                    messages.size == 2 && messages.lastOrNull()?.id == msg.id) {
+                                    TextButton(onClick = { sendSelection(selectionRequest, retry = true) }) {
+                                        Text("Retry")
+                                    }
+                                }
                             }
                         }
                     }
@@ -763,6 +816,7 @@ fun AskSwiffleBottomSheet(
                     onStop = {
                         activeStreamingJob?.cancel()
                         activeStreamingJob = null
+                        isAnalyzingPage = false
                         val sIdx = messages.indexOfLast { it.isStreaming || it.isThinking }
                         if (sIdx != -1) {
                             messages[sIdx] = messages[sIdx].copy(isStreaming = false, isThinking = false)
@@ -1093,7 +1147,7 @@ internal fun AssistantMessageBubble(
                     )
 
                     val isSubstantialMessage = message.text.length > 80 || message.text.contains("\n") || message.text.contains("|")
-                    if (!message.isStreaming && isSubstantialMessage) {
+                    if (!message.isStreaming && !message.isErrorNotice && isSubstantialMessage) {
                         // Actions row (Copy with checkmark feedback & Read aloud)
                         Row(
                             modifier = Modifier

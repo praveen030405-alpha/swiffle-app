@@ -85,6 +85,8 @@ import com.swiffle.app.ui.components.GoogleBrandIcon
 import com.swiffle.app.ui.components.WinUiToggleSwitch
 import com.swiffle.app.ui.canvas.PdfPreloader
 import com.swiffle.app.auth.OrigamiAuth
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 /**
  * ══════════════════════════════════════════════════════════════════════════════
@@ -1261,6 +1263,7 @@ private fun SettingsSwitchRow(
 fun SettingsSubpageShell(
     title: String,
     onBack: () -> Unit,
+    backdropBlurred: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = ThemeManager.isDarkThemeActive()
@@ -1270,6 +1273,7 @@ fun SettingsSubpageShell(
     val scrollState = rememberScrollState()
 
     Scaffold(
+        modifier = Modifier.swifflePopupBackdrop(backdropBlurred),
         topBar = {
             Column(
                 modifier = Modifier
@@ -2587,7 +2591,8 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
 
     SettingsSubpageShell(
         title = "Swiffle Intelligence",
-        onBack = onBack
+        onBack = onBack,
+        backdropBlurred = showEditNameDialog || showEditPromptDialog
     ) {
         // Hero Aurora Header Card with Monochromatic Swiffle Logo
         Surface(
@@ -2988,15 +2993,19 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         Spacer(modifier = Modifier.height(16.dp))
     }
 
+    val sheetIsDark = ThemeManager.isDarkThemeActive()
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     // Bottom Modal: Edit AI Name (Compact Bottom Sheet, Not Full Screen)
     if (showEditNameDialog) {
         val nameSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showEditNameDialog = false },
             sheetState = nameSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
             dragHandle = { BottomSheetDefaults.DragHandle() },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = sheetShape,
+            modifier = Modifier.swiffleLiquidGlass(sheetShape, sheetIsDark, readableBackdrop = true)
         ) {
             var tempName by remember { mutableStateOf(aiCustomName) }
             Column(
@@ -3067,10 +3076,12 @@ private fun IntelligenceSubpage(onBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { showEditPromptDialog = false },
             sheetState = promptSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
             dragHandle = { BottomSheetDefaults.DragHandle() },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = sheetShape,
             modifier = Modifier.fillMaxHeight().statusBarsPadding()
+                .swiffleLiquidGlass(sheetShape, sheetIsDark, readableBackdrop = true)
         ) {
             var tempPrompt by remember { mutableStateOf(aiCustomPrompt) }
             Column(

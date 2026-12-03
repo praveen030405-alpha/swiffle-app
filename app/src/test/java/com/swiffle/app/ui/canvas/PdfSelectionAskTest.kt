@@ -1,0 +1,101 @@
+package com.swiffle.app.ui.canvas
+
+import com.swiffle.app.ai.SwiffleAiException
+import com.swiffle.app.ai.SwiffleAiStreamEvent
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+class PdfSelectionAskTest {
+    @Test
+    fun termProducesQuestionWithoutTouchingSelectedText() {
+        val request = PdfSelectionAsk.from("  working capital  ")!!
+        assertEquals(PdfSelectionIntent.DEFINE, request.intent)
+        assertEquals("What is working capital?", request.displayPrompt)
+        assertEquals("working capital", request.excerpt)
+        assertEquals(PdfSelectionIntent.DEFINE, PdfSelectionAsk.from("GST")!!.intent)
+        assertNull(PdfSelectionAsk.from(" \n "))
+    }
+
+    @Test
+    fun sentenceExplainsAndKeepsParagraphWhitespace() {
+        val excerpt = "The policy applies.\n\nThe new rate starts next year."
+        val request = PdfSelectionAsk.from(excerpt)!!
+        assertEquals(PdfSelectionIntent.EXPLAIN, request.intent)
+        assertEquals(excerpt, request.excerpt)
+        assertTrue(request.displayPrompt.startsWith("Explain The policy applies."))
+        assertEquals(PdfSelectionIntent.EXPLAIN, PdfSelectionAsk.from("Cash is scarce")!!.intent)
+    }
+
+    @Test
+    fun practicalQuestionsRequestCheckedWorkingsAndDoNotAssumeMissingInputs() {
+        val cases = listOf(
+            "5 + 7 × 2",
+            "Q. 5. Calculate the depreciation for the year.",
+            "The opening balance is ₹20,000. Required: Calculate the closing balance.",
+            "Prepare the bank reconciliation statement.",
+            "Pass the journal entries.",
+            "What is the annual interest on ₹20,000 at 8%?",
+            "Advise whether the transaction complies with the Act."
+        )
+        for (text in cases) {
+            val request = PdfSelectionAsk.from(text)!!
+            assertEquals(text, PdfSelectionIntent.SOLVE, request.intent)
+            assertTrue(request.displayPrompt.startsWith("Solve "))
+            assertTrue(request.responseRules.contains("final answer"))
+            assertTrue(request.responseRules.contains("ICAI-style"))
+            assertTrue(request.responseRules.contains("is missing, ask for it"))
+        }
+        assertEquals(PdfSelectionIntent.EXPLAIN,
+            PdfSelectionAsk.from("The company calculated depreciation at 8%.")!!.intent)
+    }
+
+    @Test
+    fun previewDoesNotTruncateTheSelectionSentToTheModel() {
+        val source = "Calculate total: " + "Line item ₹1,001.\n".repeat(80)
+        val request = PdfSelectionAsk.from(source)!!
+        assertEquals(source.trim(), request.excerpt)
+        assertTrue(request.displayPrompt.endsWith("…"))
+        assertTrue(request.displayPrompt.length < 250)
+    }
+
+    @Test
+    fun statusThenTokensThenVerifiedCompletion() = runTest {
+        val states = mutableListOf<PdfSelectionAnswerState>()
+        collectPdfSelectionAnswer(flowOf(
+            SwiffleAiStreamEvent.Thinking("internal"),
+            SwiffleAiStreamEvent.Token("Working "),
+            SwiffleAiStreamEvent.Token("notes"),
+            SwiffleAiStreamEvent.Completed("Final answer: ₹2,000", "mock", 5)
+        )) { states.add(it) }
+        assertTrue(states.first().thinking)
+        assertFalse(states.first().text.contains("internal"))
+        assertEquals("Working notes", states[2].text)
+        assertTrue(states[2].streaming)
+        assertEquals("Final answer: ₹2,000", states.last().text)
+        assertFalse(states.last().streaming)
+        assertNull(states.last().failure)
+    }
+
+    @Test
+    fun missingProviderNeverProducesAPlaceholderAnswer() = runTest {
+        val states = mutableListOf<PdfSelectionAnswerState>()
+        collectPdfSelectionAnswer(flowOf(
+            SwiffleAiStreamEvent.Error(SwiffleAiException.InvalidApiKey("mock"))
+        )) { states.add(it) }
+        val result = states.single()
+        assertEquals("", result.text)
+        assertFalse(result.thinking)
+        assertTrue(result.failure!!.contains("not configured"))
+    }
+
+    @Test
+    fun incompleteStreamFlagsPartialWorkInsteadOfMarkingItFinished() = runTest {
+        val states = mutableListOf<PdfSelectionAnswerState>()
+        collectPdfSelectionAnswer(flowOf(SwiffleAiStreamEvent.Token("Incomplete"))) { states.add(it) }
+        assertEquals("Incomplete", states.last().text)
+        assertNotNull(states.last().failure)
+        assertFalse(states.last().streaming)
+    }
+}

@@ -101,6 +101,8 @@ import com.swiffle.app.ui.components.GoogleSignInButton
 import com.swiffle.app.ui.components.M3ConnectedLoadingToSuccessTick
 import com.swiffle.app.ui.components.M3ExpressiveMorphingShapeLoader
 import com.swiffle.app.ui.components.MaroonAccentRose
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 
 import com.swiffle.app.ui.components.OnboardingHaptics
@@ -525,7 +527,7 @@ private fun AuthSanctuaryGateway(
     var showLanguageMenu by remember { mutableStateOf(false) }
     val availableLanguages = listOf("English (US)", "Español", "Français", "Deutsch", "日本語", "हिन्दी")
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().swifflePopupBackdrop(showLanguageMenu)) {
         // 1. Top Glassmorphic Language Selector Pill + Wide Corner-Clean Overflow Menu
         Box(
             modifier = Modifier
@@ -595,107 +597,77 @@ private fun AuthSanctuaryGateway(
             }
             }
 
-            val menuShape = RoundedCornerShape(20.dp)
-            MaterialTheme(
-                colorScheme = MaterialTheme.colorScheme.copy(
-                    surface = Color(0xFF0E0E12),
-                    surfaceContainer = Color(0xFF0E0E12)
-                ),
-                shapes = MaterialTheme.shapes.copy(
-                    extraSmall = menuShape,
-                    small = menuShape,
-                    medium = menuShape
-                )
+            val menuShape = RoundedCornerShape(24.dp)
+            DropdownMenu(
+                expanded = showLanguageMenu,
+                onDismissRequest = { showLanguageMenu = false },
+                offset = DpOffset(x = 0.dp, y = 8.dp),
+                shape = menuShape,
+                containerColor = Color.Transparent,
+                tonalElevation = 0.dp,
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .width(220.dp)
+                    .swiffleLiquidGlass(menuShape, isDark = true, readableBackdrop = true)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
-                DropdownMenu(
-                    expanded = showLanguageMenu,
-                    onDismissRequest = { showLanguageMenu = false },
-                    offset = DpOffset(x = 0.dp, y = 8.dp),
-                    shape = menuShape,
-                    containerColor = Color(0xFF0E0E12),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 16.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.36f),
-                                Color(0xFFFCE0E8).copy(alpha = 0.18f),
-                                Color.White.copy(alpha = 0.10f)
-                            )
-                        )
-                    ),
-                    modifier = Modifier
-                        .width(220.dp)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF16161C),
-                                    Color(0xFF0A0A0E)
-                                )
-                            ),
-                            shape = menuShape
-                        )
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    availableLanguages.forEach { lang ->
-                        val isSelected = lang == selectedLanguage
-                        val itemShape = RoundedCornerShape(12.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp)
-                                .clip(itemShape)
-                                .background(
-                                    if (isSelected) {
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.20f),
-                                                Color.White.copy(alpha = 0.10f)
-                                            )
-                                        )
-                                    } else {
-                                        Brush.horizontalGradient(
-                                            colors = listOf(Color.Transparent, Color.Transparent)
-                                        )
-                                    }
-                                )
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            width = 0.8.dp,
-                                            color = Color.White.copy(alpha = 0.30f),
-                                            shape = itemShape
-                                        )
-                                    } else Modifier
-                                )
-                                .clickable {
-                                    selectedLanguage = lang
-                                    showLanguageMenu = false
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = lang,
-                                    fontFamily = ClaudeSans,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) Color.White else Color(0xFFC8C8CD)
-                                )
+                availableLanguages.forEach { lang ->
+                    val isSelected = lang == selectedLanguage
+                    val itemShape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(itemShape)
+                            .background(
                                 if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.20f),
+                                            Color.White.copy(alpha = 0.10f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, Color.Transparent)
                                     )
                                 }
+                            )
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(
+                                        width = 0.8.dp,
+                                        color = Color.White.copy(alpha = 0.30f),
+                                        shape = itemShape
+                                    )
+                                } else Modifier
+                            )
+                            .clickable {
+                                selectedLanguage = lang
+                                showLanguageMenu = false
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = lang,
+                                fontFamily = ClaudeSans,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) Color.White else Color(0xFFC8C8CD)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }

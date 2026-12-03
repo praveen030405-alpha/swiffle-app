@@ -40,7 +40,9 @@ class SwiffleAiEngine(
         userPrompt: String,
         documentContext: String? = null,
         task: SwiffleAiTask = SwiffleAiTask.AskQuestion,
-        modelTier: SwiffleModelTier? = null
+        modelTier: SwiffleModelTier? = null,
+        additionalSystemInstructions: String? = null,
+        allowUnconfiguredFallback: Boolean = true
     ): Flow<SwiffleAiStreamEvent> = flow {
         emit(
             SwiffleAiStreamEvent.StatusUpdate(
@@ -70,6 +72,10 @@ class SwiffleAiEngine(
             append("3. NO FORCED CONCLUSIONS: NEVER append an artificial '### Conclusion' or 'Takeaway' section unless explicitly requested.\n")
             append("4. Tables & Data: Generate Markdown tables when comparing multiple items, metrics, or tabular document excerpts.\n")
             append("5. Tone & Personality: Speak with clarity, precision, and intelligence.")
+            if (!additionalSystemInstructions.isNullOrBlank()) {
+                append("\n\n")
+                append(additionalSystemInstructions)
+            }
         }
         messages.add(AiChatMessage(role = "system", content = enhancedSystemPrompt))
 
@@ -184,6 +190,13 @@ class SwiffleAiEngine(
                     customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
                 }
             }
+        }
+
+        if (!customSuccess && !allowUnconfiguredFallback) {
+            emit(SwiffleAiStreamEvent.Error(SwiffleAiException.Unknown(
+                "No configured AI provider could answer. Check Settings → AI Providers & Cloud Integrations, then try again."
+            )))
+            return@flow
         }
 
         if (!customSuccess) {

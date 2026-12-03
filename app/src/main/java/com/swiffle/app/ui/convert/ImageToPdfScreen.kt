@@ -96,6 +96,8 @@ import com.swiffle.app.ui.home.rememberHomeTokens
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 // ── Windows 11 Fluent Motion & Physics Constants ──────────────────────────────
 private const val FluentFasterDuration = 83
@@ -1791,6 +1793,7 @@ private fun FluentReviewAndConvertSubScreen(
     }
 
     // In-Window Fluent Bottom Sheet Overlay (Edge-to-Edge, ZERO grey status bar glitch!)
+    androidx.activity.compose.BackHandler(enabled = showConfigSheet) { showConfigSheet = false }
     AnimatedVisibility(
         visible = showConfigSheet,
         enter = fadeIn(tween(180)) + slideInVertically(
@@ -1806,7 +1809,7 @@ private fun FluentReviewAndConvertSubScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Transparent)
+                .background(Color.Black.copy(alpha = if (isDark) 0.30f else 0.16f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     showConfigSheet = false
                 },
@@ -1818,7 +1821,6 @@ private fun FluentReviewAndConvertSubScreen(
                     showConfigSheet = false
                     vm.convertImagesToPdf(context, name, isLossless, password, isAiOcr)
                 },
-                cardLayerFill = cardLayerFill,
                 cardNestedFill = cardNestedFill,
                 specularStroke = specularStroke,
                 textPrimary = textPrimary,
@@ -1869,6 +1871,7 @@ private fun FluentReviewAndConvertSubScreen(
     }
 
     Scaffold(
+        modifier = Modifier.swifflePopupBackdrop(showConfigSheet),
         containerColor = micaBackdrop,
         topBar = {
             TopAppBar(
@@ -2467,7 +2470,6 @@ private fun PageInspectorDialog(
 private fun PreFlightConfigSheetContent(
     onDismiss: () -> Unit,
     onConfirm: (name: String, isLossless: Boolean, isAiOcr: Boolean, password: String?) -> Unit,
-    cardLayerFill: Color,
     cardNestedFill: Color,
     specularStroke: Color,
     textPrimary: Color,
@@ -2484,13 +2486,13 @@ private fun PreFlightConfigSheetContent(
     var hasPassword by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
 
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     Surface(
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = cardLayerFill,
-        border = BorderStroke(1.dp, specularStroke),
-        shadowElevation = 24.dp,
+        shape = sheetShape,
+        color = Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
+            .swiffleLiquidGlass(sheetShape, isDark, readableBackdrop = true)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* consume clicks */ }
     ) {
         Column(

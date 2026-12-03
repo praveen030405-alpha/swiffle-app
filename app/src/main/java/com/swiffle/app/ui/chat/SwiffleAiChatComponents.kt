@@ -144,6 +144,8 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 
 /**
  * Transparent Floating Glassmorphic Top Header for Swiffle AI Chat.
@@ -378,80 +380,10 @@ internal fun ObsidianModelSelectorDropdown(
             )
     ) {
         val panelShape = RoundedCornerShape(24.dp)
-        // Liquid Glass translucent refractive surface layered over the blurred chat backdrop
-        val liquidGlassFill = remember(tokens.isDark) {
-            if (tokens.isDark) {
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.20f),
-                    0.28f to Color.White.copy(alpha = 0.09f),
-                    0.72f to Color.White.copy(alpha = 0.045f),
-                    1.0f to Color.White.copy(alpha = 0.11f)
-                )
-            } else {
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.84f),
-                    0.40f to Color(0xFFFDF8FA).copy(alpha = 0.72f),
-                    1.0f to Color(0xFFF3E9ED).copy(alpha = 0.78f)
-                )
-            }
-        }
-        val liquidDepthVeil = if (tokens.isDark) {
-            Color(0xFF0A070C).copy(alpha = 0.34f)
-        } else {
-            Color.White.copy(alpha = 0.14f)
-        }
-        val liquidRimBorder = remember(tokens.isDark) {
-            Brush.linearGradient(
-                listOf(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.44f) else Color.White.copy(alpha = 0.92f),
-                    tokens.accentRose.copy(alpha = if (tokens.isDark) 0.32f else 0.20f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.72f)
-                )
-            )
-        }
-
         Column(
             modifier = Modifier
                 .widthIn(min = 264.dp, max = 312.dp)
-                .shadow(
-                    elevation = if (tokens.isDark) 18.dp else 10.dp,
-                    shape = panelShape,
-                    ambientColor = Color.Black.copy(alpha = 0.38f),
-                    spotColor = Color.Black.copy(alpha = 0.38f)
-                )
-                .clip(panelShape)
-                .background(liquidDepthVeil)
-                .background(liquidGlassFill)
-                .drawBehind {
-                    // Top-left liquid glass caustic refraction sheen
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (tokens.isDark) 0.18f else 0.55f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.18f, 0f),
-                            radius = size.width * 0.78f
-                        ),
-                        center = Offset(size.width * 0.18f, 0f),
-                        radius = size.width * 0.78f
-                    )
-                    // Bottom-right subtle rose chromatic bounce
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                tokens.accentRose.copy(alpha = if (tokens.isDark) 0.14f else 0.08f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.88f, size.height * 0.96f),
-                            radius = size.width * 0.65f
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.96f),
-                        radius = size.width * 0.65f
-                    )
-                }
-                .border(1.dp, liquidRimBorder, panelShape)
+                .swiffleLiquidGlass(panelShape, tokens.isDark, accentRose = tokens.accentRose)
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -574,60 +506,10 @@ internal fun ObsidianOverflowMenuDropdown(
             )
     ) {
         val panelShape = RoundedCornerShape(22.dp)
-        val liquidGlassFill = remember(tokens.isDark) {
-            if (tokens.isDark) {
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.18f),
-                    0.32f to Color.White.copy(alpha = 0.08f),
-                    0.75f to Color.White.copy(alpha = 0.04f),
-                    1.0f to Color.White.copy(alpha = 0.10f)
-                )
-            } else {
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.86f),
-                    0.50f to Color(0xFFFAF4F6).copy(alpha = 0.74f),
-                    1.0f to Color(0xFFF3E9ED).copy(alpha = 0.80f)
-                )
-            }
-        }
-        val liquidDepthVeil = if (tokens.isDark) Color(0xFF0A070C).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.14f)
-        val panelBorder = remember(tokens.isDark) {
-            Brush.linearGradient(
-                listOf(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.90f),
-                    tokens.accentRose.copy(alpha = if (tokens.isDark) 0.32f else 0.20f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-                )
-            )
-        }
-
         Column(
             modifier = Modifier
                 .widthIn(min = 212.dp, max = 252.dp)
-                .shadow(
-                    elevation = if (tokens.isDark) 18.dp else 10.dp,
-                    shape = panelShape,
-                    ambientColor = Color.Black.copy(alpha = 0.40f),
-                    spotColor = Color.Black.copy(alpha = 0.40f)
-                )
-                .clip(panelShape)
-                .background(liquidDepthVeil)
-                .background(liquidGlassFill)
-                .drawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (tokens.isDark) 0.16f else 0.50f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.80f, 0f),
-                            radius = size.width * 0.75f
-                        ),
-                        center = Offset(size.width * 0.80f, 0f),
-                        radius = size.width * 0.75f
-                    )
-                }
-                .border(1.dp, panelBorder, panelShape)
+                .swiffleLiquidGlass(panelShape, tokens.isDark, accentRose = tokens.accentRose)
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -1094,21 +976,24 @@ internal fun ObsidianAssistantMessageBubble(
                     Modifier.fillMaxWidth()
                 }
             ) {
-                RichMarkdownBody(
-                    text = message.text,
-                    isDark = tokens.isDark,
-                    textPrimary = tokens.textPrimary
-                )
+                Box(modifier = Modifier.swifflePopupBackdrop(showLongPressMenu && canLongPressUtility)) {
+                    RichMarkdownBody(
+                        text = message.text,
+                        isDark = tokens.isDark,
+                        textPrimary = tokens.textPrimary
+                    )
+                }
 
                 if (canLongPressUtility) {
-                    val menuShape = RoundedCornerShape(14.dp)
-                    val menuBg = if (tokens.isDark) Color(0xFF151115) else tokens.surfaceElevatedTop
+                    val menuShape = RoundedCornerShape(22.dp)
                     DropdownMenu(
                         expanded = showLongPressMenu,
                         onDismissRequest = { showLongPressMenu = false },
-                        modifier = Modifier
-                            .background(menuBg, menuShape)
-                            .border(0.8.dp, tokens.borderStrong, menuShape)
+                        modifier = Modifier.swiffleLiquidGlass(menuShape, tokens.isDark, tokens.accentRose, readableBackdrop = true),
+                        shape = menuShape,
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -1914,7 +1799,7 @@ internal fun ObsidianUsageLimitsSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetBg = if (tokens.isDark) Color(0xFF100E11) else tokens.surfaceElevatedTop
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val numberFmt = remember { NumberFormat.getIntegerInstance() }
     val tokenProgress = (snapshot.totalTokensToday.toFloat() / snapshot.dailyTokenQuota.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
@@ -1928,10 +1813,12 @@ internal fun ObsidianUsageLimitsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.swiffleLiquidGlass(sheetShape, tokens.isDark, tokens.accentRose, readableBackdrop = true),
         sheetState = sheetState,
-        containerColor = sheetBg,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.34f else 0.21f),
+        tonalElevation = 0.dp,
+        shape = sheetShape,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -2351,14 +2238,16 @@ internal fun ObsidianChatHistorySheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetBg = if (tokens.isDark) Color(0xFF100E11) else tokens.surfaceElevatedTop
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.swiffleLiquidGlass(sheetShape, tokens.isDark, tokens.accentRose, readableBackdrop = true),
         sheetState = sheetState,
-        containerColor = sheetBg,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.34f else 0.21f),
+        tonalElevation = 0.dp,
+        shape = sheetShape,
         dragHandle = {
             Box(
                 modifier = Modifier
