@@ -55,12 +55,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import java.util.concurrent.atomic.AtomicBoolean
 
+
+private data class PendingScan(val uri: Uri, val file: File)
 
 enum class ScannerMode {
     DOCS,
@@ -271,6 +274,8 @@ fun FluentCameraScannerSheet(
     var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
     var isCapturingNow by remember { mutableStateOf(false) }
     var launchingAutoCrop by remember { mutableStateOf(false) }
+    var pendingScan by remember { mutableStateOf<PendingScan?>(null) }
+    val scanUnderReview = remember { AtomicBoolean(false) }
     BackHandler(enabled = isCapturingNow) {}
 
     // Dynamic Document Detection & Tracking
@@ -279,7 +284,7 @@ fun FluentCameraScannerSheet(
     var isDocStable by remember { mutableStateOf(false) }
     var stableStartTime by remember { mutableLongStateOf(0L) }
     var lastAutoCaptureTime by remember { mutableLongStateOf(0L) }
-    var prevCenter by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    var previousQuad by remember { mutableStateOf<DetectedQuad?>(null) }
 
     // Subtle White Camera Shutter Flash Animation
     val flashAnim = remember { Animatable(0f) }
@@ -342,6 +347,7 @@ fun FluentCameraScannerSheet(
     DisposableEffect(Unit) {
         onDispose {
             active.set(false)
+            pendingScan?.file?.delete()
             unbindCamera[0]?.invoke()
             analysisExecutor.shutdown()
         }
@@ -349,7 +355,7 @@ fun FluentCameraScannerSheet(
 
     fun triggerPhotoCapture() {
         val ic = imageCapture ?: return
-        if (isCapturingNow || launchingAutoCrop || !active.get()) return
+        if (isCapturingNow || pendingScan != null || launchingAutoCrop || !active.get()) return
         lastCaptureQuad = detectedQuad.takeIf { it.isDetected }
         waitingForDifferentPage = lastCaptureQuad != null
         isCapturingNow = true
@@ -380,19 +386,10 @@ fun FluentCameraScannerSheet(
                     Toast.makeText(context, "Could not open the captured image. Try again.", Toast.LENGTH_SHORT).show()
                     return
                 }
-                capturedCount++
-                lastCapturedUri = uri
+                // A shutter event is provisional. Only the user's review action adds it to the PDF.
+                scanUnderReview.set(true)
+                pendingScan = PendingScan(uri, photoFile)
                 isCapturingNow = false
-                onCapture(uri)
-
-                if (scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.FRONT) {
-                    currentIdSide = IdCardSide.BACK
-                    // Require a new frame before auto capture can fire on the back.
-                    waitingForDifferentPage = lastCaptureQuad != null
-                } else if (scannerMode == ScannerMode.ID_CARD) {
-                    isAutoCapture = false
-                    onClose()
-                }
             }
             override fun onError(exc: ImageCaptureException) {
                 photoFile.delete()
@@ -405,8 +402,8 @@ fun FluentCameraScannerSheet(
     }
 
     // Auto-capture watcher
-    LaunchedEffect(detectedQuad, isAutoCapture, isCapturingNow, launchingAutoCrop) {
-        if (!isAutoCapture || isCapturingNow || launchingAutoCrop) {
+    LaunchedEffect(detectedQuad, isAutoCapture, isCapturingNow, launchingAutoCrop, pendingScan) {
+        if (!isAutoCapture || isCapturingNow || launchingAutoCrop || pendingScan != null) {
             isDocStable = false
             stableStartTime = 0L
             return@LaunchedEffect
@@ -429,11 +426,18 @@ fun FluentCameraScannerSheet(
         }
 
         if (detectedQuad.isDetected) {
-            val center = (detectedQuad.pTL + detectedQuad.pBR) / 2f
-            val delta = (center - prevCenter).getDistance()
-            prevCenter = center
+            val prior = previousQuad
+            previousQuad = detectedQuad
+            val change = prior?.let {
+                maxOf(
+                    (detectedQuad.pTL - it.pTL).getDistance(),
+                    (detectedQuad.pTR - it.pTR).getDistance(),
+                    (detectedQuad.pBR - it.pBR).getDistance(),
+                    (detectedQuad.pBL - it.pBL).getDistance()
+                )
+            } ?: Float.POSITIVE_INFINITY
 
-            if (delta < 0.035f) {
+            if (change < 0.025f) {
                 if (stableStartTime == 0L) {
                     stableStartTime = now
                 } else if (now - stableStartTime >= 700L) {
@@ -449,6 +453,7 @@ fun FluentCameraScannerSheet(
                 isDocStable = false
             }
         } else {
+            previousQuad = null
             isDocStable = false
             stableStartTime = 0L
         }
@@ -478,7 +483,10 @@ fun FluentCameraScannerSheet(
         else -> "Fit the page inside the guides"
     }
 
-    Column(Modifier.fillMaxSize().background(chrome).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    Box(Modifier.fillMaxSize().background(chrome)) {
+    Column(Modifier.fillMaxSize()
+        .then(if (pendingScan != null) Modifier.clearAndSetSemantics {} else Modifier)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 54.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -561,6 +569,7 @@ fun FluentCameraScannerSheet(
 
                         analysis.setAnalyzer(analysisExecutor) { imageProxy ->
                             try {
+                                if (scanUnderReview.get()) return@setAnalyzer
                                 val img = imageProxy.image
                                 if (img != null && img.planes.isNotEmpty()) {
                                     val plane = img.planes[0]
@@ -713,7 +722,7 @@ fun FluentCameraScannerSheet(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(ScanFrame, null, tint = brandAccent, modifier = Modifier.size(21.dp))
-                            Text("Auto crop", color = muted, style = MaterialTheme.typography.labelSmall,
+                            Text("Google scan", color = muted, style = MaterialTheme.typography.labelSmall,
                                 textAlign = TextAlign.Center)
                         }
                     }
@@ -755,6 +764,40 @@ fun FluentCameraScannerSheet(
                 }
             }
         }
+    }
+    pendingScan?.let { candidate ->
+        fun retake() {
+            if (pendingScan !== candidate) return
+            pendingScan = null
+            scanUnderReview.set(false)
+            candidate.file.delete()
+            waitingForDifferentPage = false
+            previousQuad = null
+            stableStartTime = 0L
+            lastAutoCaptureTime = android.os.SystemClock.elapsedRealtime()
+        }
+        ScanPageReview(
+            uri = candidate.uri,
+            onRetake = ::retake,
+            onAddPage = { pageUri ->
+                if (pendingScan === candidate && active.get()) {
+                    pendingScan = null
+                    scanUnderReview.set(false)
+                    if (pageUri != candidate.uri) candidate.file.delete()
+                    onCapture(pageUri)
+                    lastCapturedUri = pageUri
+                    capturedCount++
+                    if (scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.FRONT) {
+                        currentIdSide = IdCardSide.BACK
+                        waitingForDifferentPage = lastCaptureQuad != null
+                    } else if (scannerMode == ScannerMode.ID_CARD) {
+                        isAutoCapture = false
+                        onClose()
+                    }
+                }
+            }
+        )
+    }
     }
 }
 

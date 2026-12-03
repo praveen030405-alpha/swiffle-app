@@ -242,9 +242,18 @@ def inspect_image_and_camera():
         tap("While using the app", retries=1)
     except RuntimeError:
         pass
-    capture("08-camera", "Capture page", "Take photo", "Capture")
-    tap("Capture page", "Take photo", "Capture")
-    time.sleep(2)
+    find(("Edges detected", "Fit the page inside the guides"), retries=12)
+    capture("08-camera", "Capture page")
+    tap("Capture page")
+    find(("Captured page",), retries=10)
+    capture("09a-check-scan", "Check your scan")
+    tap("Retake")
+    if not any("Review · 0" in n.get("text", "") or "Review 0 captured" in n.get("content-desc", "") for n in nodes(screen())):
+        raise RuntimeError("A retaken page must not enter the batch.")
+    capture("09b-retake-cleared", "Capture page")
+    tap("Capture page")
+    find(("Captured page",), retries=10)
+    tap("Add page")
     capture("09-camera-captured", "Review · 1", "~Review 1 captured")
     tap("~Review")
     capture("10-image-review", "Review pages", "Save as PDF")
