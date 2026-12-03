@@ -1952,8 +1952,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
         SettingsSectionLabel("On-device model")
         val offlineManager = remember { com.swiffle.app.ai.offline.SwiffleOfflineModels(context) }
         val offlineState by offlineManager.modelState.collectAsState()
-        val coroutineScope = rememberCoroutineScope()
-        var downloadErrorMsg by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(offlineManager) { offlineManager.checkExistingModel() }
 
         SettingsGroupCard {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -1978,7 +1977,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Google Gemma 2 & On-Device Engine",
+                            text = "EmbeddingGemma 2",
                             fontFamily = GoogleSans,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
@@ -1986,10 +1985,11 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                         )
                         Text(
                             text = when (offlineState) {
-                                is com.swiffle.app.ai.offline.OfflineModelState.Ready -> "Google Gemma installed & active (171 MB)"
-                                is com.swiffle.app.ai.offline.OfflineModelState.Downloading -> "Downloading Google Gemma weights..."
-                                is com.swiffle.app.ai.offline.OfflineModelState.Error -> "Download interrupted"
-                                com.swiffle.app.ai.offline.OfflineModelState.NotDownloaded -> "Hugging Face · google/embeddinggemma-2 (171 MB)"
+                                is com.swiffle.app.ai.offline.OfflineModelState.Ready -> "Verified on-device PDF retrieval"
+                                is com.swiffle.app.ai.offline.OfflineModelState.Downloading -> "Downloading the official text model"
+                                com.swiffle.app.ai.offline.OfflineModelState.Checking -> "Checking local model and encoder…"
+                                is com.swiffle.app.ai.offline.OfflineModelState.Error -> "Keyword retrieval is available"
+                                com.swiffle.app.ai.offline.OfflineModelState.NotDownloaded -> "Official Google text model · 157 MiB"
                             },
                             fontFamily = GoogleSans,
                             fontSize = 12.5.sp,
@@ -2008,9 +2008,19 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    "Ranks passages on this device for full PDF Ask Swiffle. It does not generate answers offline.",
+                    fontFamily = GoogleSans,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.height(14.dp))
 
                 when (val state = offlineState) {
+                    com.swiffle.app.ai.offline.OfflineModelState.Checking -> {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     is com.swiffle.app.ai.offline.OfflineModelState.Downloading -> {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -2018,13 +2028,13 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Downloading from Hugging Face...",
+                                    text = "Downloading… ",
                                     fontFamily = GoogleSans,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "${(state.progressPercent * 100).toInt()}% (${state.bytesDownloaded / (1024 * 1024)} MB / ${if (state.totalBytes > 0) state.totalBytes / (1024 * 1024) else 171} MB)",
+                                    text = "${(state.progressPercent * 100).toInt()}% (${state.bytesDownloaded / (1024 * 1024)} / ${state.totalBytes / (1024 * 1024)} MiB)",
                                     fontFamily = GoogleSans,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
@@ -2064,7 +2074,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Google Gemma Ready On-Device",
+                                        text = "Local encoder ready",
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
@@ -2087,10 +2097,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                     }
                     else -> {
                         Button(
-                            onClick = {
-                                downloadErrorMsg = null
-                                offlineManager.startBackgroundDownload()
-                            },
+                            onClick = offlineManager::startBackgroundDownload,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
@@ -2104,16 +2111,16 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Download Google Gemma Model (171 MB)",
+                                text = "Download model (157 MiB)",
                                 fontFamily = GoogleSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp
                             )
                         }
-                        if (downloadErrorMsg != null) {
+                        if (state is com.swiffle.app.ai.offline.OfflineModelState.Error) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = downloadErrorMsg ?: "",
+                                text = state.message,
                                 fontFamily = GoogleSans,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.error

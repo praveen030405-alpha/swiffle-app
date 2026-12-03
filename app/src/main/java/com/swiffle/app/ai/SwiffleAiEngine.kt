@@ -8,6 +8,9 @@ import com.swiffle.app.ai.client.PollinationsApiClient
 import com.swiffle.app.ai.offline.GemmaEmbeddingEngine
 import com.swiffle.app.ai.offline.SwiffleOfflineModels
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -23,7 +26,7 @@ import kotlinx.coroutines.flow.onEach
  * 1. Google Gemini Free-Tier Models (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`)
  * 2. Custom Groq Cloud LPUs (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `llama-4-scout-17b`)
  * 3. Custom OpenRouter API (`meta-llama/llama-3.3-70b-instruct:free`, `qwen/qwen-2.5-72b-instruct:free`)
- * 4. Pollinations Streaming Fallback & On-Device Gemma 2 TFLite Embedding RAG Search
+ * 4. Pollinations Streaming Fallback & On-Device EmbeddingGemma 2 LiteRT-LM Retrieval
  */
 class SwiffleAiEngine(
     private val context: Context,
@@ -247,7 +250,8 @@ class SwiffleAiEngine(
     }
 
     /**
-     * Queries Swiffle AI using on-device Gemma 2 semantic chunk retrieval combined with current page context.
+     * Ranks text already shared with the full PDF Ask surface on this device.
+     * This does not read or transmit pages beyond that surface's explicit context.
      */
     fun queryWithRag(
         docId: String,
@@ -255,31 +259,39 @@ class SwiffleAiEngine(
         currentPageContext: String? = null,
         task: SwiffleAiTask = SwiffleAiTask.AskQuestion,
         modelTier: SwiffleModelTier? = null
-    ): Flow<SwiffleAiStreamEvent> {
-        val retrievedChunks = gemmaEmbeddingEngine.searchSimilarChunks(
-            docId = docId,
-            query = userPrompt,
-            topK = 3
-        )
+    ): Flow<SwiffleAiStreamEvent> = flow {
+        val search = withContext(Dispatchers.Default) {
+            gemmaEmbeddingEngine.searchSimilarChunks(docId, userPrompt, topK = 3) {
+                ensureActive()
+            }
+        }
+        when (search.mode) {
+            com.swiffle.app.ai.offline.RetrievalMode.EMBEDDING_GEMMA ->
+                emit(SwiffleAiStreamEvent.StatusUpdate("Ranked PDF passages on this device."))
+            com.swiffle.app.ai.offline.RetrievalMode.KEYWORD ->
+                emit(SwiffleAiStreamEvent.StatusUpdate("Using keyword search for this PDF."))
+            else -> Unit
+        }
         val combinedContext = buildString {
-            if (!currentPageContext.isNullOrBlank()) {
-                append(currentPageContext.trim())
-                append("\n\n")
-            }
-            if (retrievedChunks.isNotEmpty()) {
-                append("Retrieved Document Context (Semantic Match):\n")
-                retrievedChunks.forEach { (chunk, _) ->
-                    append("- [Page ${chunk.pageNum}] ${chunk.text}\n")
+            if (search.matches.isNotEmpty()) {
+                val normalizedContext = currentPageContext.orEmpty().replace(Regex("\\s+"), " ")
+                append("Prioritize these relevant passage anchors in the supplied PDF context:\n")
+                search.matches.forEach { (chunk, _) ->
+                    val anchor = if (normalizedContext.contains(chunk.text)) {
+                        chunk.text.take(100).let { if (it.length < chunk.text.length) "$it…" else it }
+                    } else chunk.text
+                    append("- $anchor\n")
                 }
+                append("\n")
             }
+            if (!currentPageContext.isNullOrBlank()) append(currentPageContext.trim())
         }.ifBlank { null }
-
-        return query(
+        emitAll(query(
             userPrompt = userPrompt,
             documentContext = combinedContext,
             task = task,
             modelTier = modelTier
-        )
+        ))
     }
 
     /**

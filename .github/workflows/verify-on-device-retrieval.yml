@@ -1,0 +1,52 @@
+name: Verify Android on-device PDF retrieval
+
+on:
+  push:
+    branches: [swiffle-pdf-reader-review]
+    paths:
+      - 'app/src/main/java/com/swiffle/app/ai/offline/**'
+      - 'app/src/androidTest/java/com/swiffle/app/ai/offline/**'
+      - '.github/workflows/verify-on-device-retrieval.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-on-device-retrieval
+  cancel-in-progress: true
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start Android emulator and verify official EmbeddingGemma download and native ranking
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name embedding-gemma --path "$ANDROID_AVD_HOME/embedding-gemma.avd" --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          test -f "$ANDROID_AVD_HOME/embedding-gemma.ini"
+          "$ANDROID_HOME/emulator/emulator" @embedding-gemma -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/embedding-gemma-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; tail -40 /tmp/embedding-gemma-emulator.log' EXIT
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/platform-tools/adb" version
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ai.offline.EmbeddingGemmaNativeTest

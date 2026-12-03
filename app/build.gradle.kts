@@ -112,11 +112,11 @@ dependencies {
     // DataStore — persist recent files, user settings
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // ML Kit — Document Scanner & OCR + TensorFlow Lite for Gemma 2 Embeddings
+    // ML Kit document/OCR tasks + official LiteRT-LM for EmbeddingGemma 2
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
     implementation("com.google.mlkit:text-recognition:16.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
 
     // Android Credential Manager & Google Identity Services (GIS)
     implementation("androidx.credentials:credentials:1.3.0")
