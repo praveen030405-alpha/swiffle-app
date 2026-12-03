@@ -275,13 +275,18 @@ def inspect_image_and_camera():
     capture("12-image-pdf-created", "PDF created")
     tap("Rename PDF")
     tap("File name")
-    # On some emulator IMEs Ctrl+A does not select Compose's existing field contents.
-    # Move to the end and erase up to the app's input limit before entering the name.
-    adb("shell", "input", "keyevent", "123", *(["67"] * 124))
+    # Keep the existing stem; Android emulators use different cursor and Select All
+    # behavior. Assert the exact new filename from the editor rather than guessing it.
     adb("shell", "input", "text", "Swiffle_Recovery_Test")
-    find(("Swiffle_Recovery_Test",))
+    _, _, editor = find(("~Swiffle_Recovery_Test",))
+    names = [n.get("text", "") for n in nodes(editor)
+             if n.get("class") == "android.widget.EditText"
+             and "Swiffle_Recovery_Test" in n.get("text", "")]
+    if len(names) != 1:
+        raise RuntimeError("Could not verify the new name in the Android filename editor.")
+    expected_filename = names[0] + ".pdf"
     tap("Rename")
-    capture("13-image-pdf-renamed", "Swiffle_Recovery_Test.pdf")
+    capture("13-image-pdf-renamed", expected_filename)
     tap("Ask about PDF")
     capture("14-ask-completed-pdf", "New Session")
     return_toolkit()
