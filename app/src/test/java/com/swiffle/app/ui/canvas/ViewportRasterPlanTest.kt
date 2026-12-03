@@ -35,4 +35,21 @@ class ViewportRasterPlanTest {
         assertEquals(60_000, tiles.maxOf { it.y + it.height })
         assertTrue(ViewportRasterPlan.cells(600f, 900f, Float.NaN, view).isEmpty())
     }
+    @Test fun failedTileDoesNotStarveHealthyVisibleTiles() {
+        val retry = ViewportTileRetry<String>(cooldownMs = 750L)
+        val order = listOf("broken visible", "healthy visible", "lookahead")
+        assertEquals("broken visible", retry.next(order, 100, emptySet<String>()::contains))
+        retry.failed("broken visible", 100)
+        assertEquals("healthy visible", retry.next(order, 101, emptySet<String>()::contains))
+        assertEquals("lookahead", retry.next(order, 849, setOf("healthy visible")::contains))
+        assertEquals("broken visible", retry.next(order, 850, setOf("healthy visible")::contains))
+    }
+
+    @Test fun aDifferentViewportDropsOldFailureState() {
+        val retry = ViewportTileRetry<Int>()
+        retry.failed(1, 200)
+        assertEquals(2, retry.next(listOf(2), 201) { false })
+        assertEquals(1, retry.next(listOf(1, 2), 202) { false })
+    }
+
 }

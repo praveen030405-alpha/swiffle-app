@@ -3352,6 +3352,7 @@ fun PdfCanvasScreen(
         if (screenWidth <= 0f || screenHeight <= 0f) return@LaunchedEffect
         focalTiles.clear()
         focalLru.clear()
+        val retryTiles = ViewportTileRetry<FocalTileKey>()
         val tileBudget = (screenWidth.toLong() * screenHeight.toLong() * 7)
             .coerceIn(6L * 1024 * 1024, 30L * 1024 * 1024)
         while (pdfRenderer === renderer) {
@@ -3405,7 +3406,7 @@ fun PdfCanvasScreen(
             }
             val prioritized = visibleWanted + (wanted - visibleWanted.toSet())
             // Never evict visible tiles only to render lookahead. Reserve memory before allocating.
-            val target = prioritized.firstOrNull { it !in focalTiles }
+            val target = retryTiles.next(prioritized, android.os.SystemClock.elapsedRealtime()) { it in focalTiles }
             if (target == null) {
                 delay(24)
                 continue
@@ -3459,13 +3460,16 @@ fun PdfCanvasScreen(
                 }
             }
             if (bitmap != null && pdfRenderer === renderer) {
+                retryTiles.clear(target)
                 focalTiles[target] = bitmap
                 focalLru.remove(target)
                 focalLru.add(target)
                 // Let the draw pipeline publish newly sharpened pixels and gestures run.
                 kotlinx.coroutines.yield()
             } else {
-                delay(100)
+                if (bitmap == null) retryTiles.failed(target, android.os.SystemClock.elapsedRealtime())
+                else bitmap.recycle() // Renderer changed; this bitmap was never published.
+                delay(16)
             }
         }
     }
