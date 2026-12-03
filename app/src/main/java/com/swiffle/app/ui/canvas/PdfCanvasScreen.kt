@@ -1160,7 +1160,8 @@ fun PdfCanvasScreen(
     var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
     var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
     var closeAskSwiffleRequested by remember(pdfUri) { mutableStateOf(false) }
-    val askSwiffleBackdrop = rememberPdfPillBackdrop(askSwiffleCloudRequest != null)
+    var headerOverflowVisible by remember { mutableStateOf(false) }
+    val askSwiffleBackdrop = rememberPdfPillBackdrop(askSwiffleCloudRequest != null || headerOverflowVisible)
 
     fun dismissAskSwiffleCloud() {
         askSwiffleCloudRequest = null
@@ -1664,9 +1665,8 @@ fun PdfCanvasScreen(
 
     
 
-    var showThumbnails by remember { mutableStateOf(false) }
-
-    var showBookmarks by remember { mutableStateOf(false) }
+    var pageNavigator by remember(pdfUri) { mutableStateOf<PdfNavigatorTab?>(null) }
+    val navigatorOpen = pageNavigator != null
 
     // Persist bookmarks per-PDF using SharedPreferences
 
@@ -1674,7 +1674,7 @@ fun PdfCanvasScreen(
 
     val bookmarkPref = context.getSharedPreferences("OrigamiBookmarks", android.content.Context.MODE_PRIVATE)
 
-    val bookmarkedPages = remember {
+    val bookmarkedPages = remember(pdfUri) {
 
         val saved = bookmarkPref.getStringSet(bookmarkPrefKey, emptySet()) ?: emptySet()
 
@@ -1767,10 +1767,9 @@ fun PdfCanvasScreen(
 
             browserTabManager.minimizeActiveTab()
 
-        } else if (showThumbnails || showBookmarks) {
+        } else if (navigatorOpen) {
 
-            showThumbnails = false
-            showBookmarks = false
+            pageNavigator = null
 
         } else if (showDetailsDialog) {
 
@@ -2999,7 +2998,7 @@ fun PdfCanvasScreen(
 
                 // If Thumbnail or Bookmark sheet is open, surrender lock immediately!
 
-                if (showThumbnails || showBookmarks) {
+                if (pageNavigator != null) {
 
                     delay(50)
 
@@ -3357,7 +3356,7 @@ fun PdfCanvasScreen(
             .coerceIn(6L * 1024 * 1024, 30L * 1024 * 1024)
         while (pdfRenderer === renderer) {
             val zoom = scale
-            if (zoom < 0.95f || showThumbnails || showBookmarks) {
+            if (zoom < 0.95f || pageNavigator != null) {
                 delay(36)
                 continue
             }
@@ -3639,7 +3638,7 @@ fun PdfCanvasScreen(
                 .fillMaxSize()
                 .then(
                     if (supportsBlur && (isClosing || pageCount == 0)) Modifier.blur(20.dp)
-                    else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || showThumbnails || showBookmarks)) {
+                    else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || navigatorOpen)) {
                         // Blur the background document layer only while a utility sheet is open.
                         Modifier.blur(10.dp)
                     } else Modifier.swifflePopupBackdrop(showAskSwiffleSheet || godVoiceState == 2)
@@ -5907,7 +5906,11 @@ fun PdfCanvasScreen(
                 if (!isTtsPlaying) toggleTts()
             },
 
-            onOpenBookmarks = { showThumbnails = false; showBookmarks = true },
+            onOpenBookmarks = { pageNavigator = PdfNavigatorTab.BOOKMARKS },
+
+            overflowBackdrop = askSwiffleBackdrop,
+
+            onOverflowVisibilityChanged = { headerOverflowVisible = it },
 
             onOpenToolkit = { showRadialToolkit = true },
 
@@ -6114,7 +6117,7 @@ fun PdfCanvasScreen(
         PdfBottomDock(
             visible = (showUiBars || askSwiffleCloudRequest != null) &&
                 showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null &&
-                !showGoToPageDialog && !showDetailsDialog && !showThumbnails && !showBookmarks,
+                !showGoToPageDialog && !showDetailsDialog && !navigatorOpen,
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
             isDark = isDark,
@@ -6128,7 +6131,7 @@ fun PdfCanvasScreen(
             },
             onToggleTts = toggleTts,
             onOpenTtsSheet = { godVoiceState = 2 },
-            onOpenThumbnails = { showBookmarks = false; showThumbnails = true },
+            onOpenThumbnails = { pageNavigator = PdfNavigatorTab.PAGES },
             onOpenJumpSheet = { showGoToPageDialog = true },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
         )
@@ -6522,8 +6525,8 @@ fun PdfCanvasScreen(
 
         PdfOutlineSheet(
 
-            visible = showThumbnails || showBookmarks,
-            initialBookmarks = showBookmarks,
+            visible = navigatorOpen,
+            initialBookmarks = pageNavigator == PdfNavigatorTab.BOOKMARKS,
 
             pageCount = pageCount,
 
@@ -6561,9 +6564,7 @@ fun PdfCanvasScreen(
 
             onDismiss = {
 
-                showThumbnails = false
-
-                showBookmarks = false
+                pageNavigator = null
 
             }
 

@@ -1,11 +1,13 @@
 package com.swiffle.app
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,19 +26,30 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.ui.splash.SplashScreen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.setBackgroundDrawableResource(R.drawable.bg_window_maroon)
 
+    val isDirectViewIntent = intent?.action == android.content.Intent.ACTION_VIEW
+    val playLaunchMotion = savedInstanceState == null && !isDirectViewIntent &&
+        ValueAnimator.areAnimatorsEnabled()
+    val nativeSplashExited = CompletableDeferred<Unit>()
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
         try {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 splashScreenView.remove()
+                nativeSplashExited.complete(Unit)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            nativeSplashExited.complete(Unit)
+        }
+    } else {
+        nativeSplashExited.complete(Unit)
     }
 
     enableEdgeToEdge()
@@ -98,12 +111,10 @@ class MainActivity : ComponentActivity() {
     val sharedPref = getSharedPreferences("OrigamiPrefs", Context.MODE_PRIVATE)
     val hasCompletedOnboarding = sharedPref.getBoolean("hasCompletedOnboarding_v9_statemachine", false)
     val isUserPermanentlyLoggedIn = hasCompletedOnboarding
-    val isDirectViewIntent = intent?.action == android.content.Intent.ACTION_VIEW
-    val playLaunchMotion = savedInstanceState == null && !isDirectViewIntent
-
     setContent {
       var showLaunch by remember { mutableStateOf(playLaunchMotion) }
       val launchProgress = remember { Animatable(if (playLaunchMotion) 0f else 1f) }
+      val launchDrawn = remember { CompletableDeferred<Unit>() }
       var showOnboarding by remember {
           mutableStateOf(!isUserPermanentlyLoggedIn && !isDirectViewIntent)
       }
@@ -112,10 +123,12 @@ class MainActivity : ComponentActivity() {
 
       LaunchedEffect(playLaunchMotion) {
           if (playLaunchMotion) {
-              // Let the first Compose frame match the native cerise starting window while
-              // the real destination is already composed underneath. No timed holds.
+              // Don't spend any of the color fade behind Android's launch overlay. The
+              // deadline is only a fallback for hosts that did not show a starting window.
+              launchDrawn.await()
+              withTimeoutOrNull(120) { nativeSplashExited.await() }
               withFrameNanos { }
-              launchProgress.animateTo(1f, tween(360, easing = SwiffleMotion.Standard))
+              launchProgress.animateTo(1f, tween(620, easing = LinearEasing))
               showLaunch = false
           }
       }
@@ -273,7 +286,10 @@ class MainActivity : ComponentActivity() {
                       }
                   }
                   if (showLaunch) {
-                      SplashScreen(progress = { launchProgress.value })
+                      SplashScreen(
+                          progress = { launchProgress.value },
+                          onFirstDraw = { launchDrawn.complete(Unit) }
+                      )
                   }
               }
           }

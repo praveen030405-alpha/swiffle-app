@@ -61,6 +61,33 @@ class ReaderUtilitySheetTest {
     }
 
     @Test
+    fun bookmarksTabStaysOpenWhenChangingFromManyPagesToOneSavedPage() {
+        var selected = -1
+        var dismissed = false
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = true) {
+                PdfOutlineSheet(true, 180, 87, 0.71f, true, emptyMap(),
+                    listOf(0, 2, 2, -1, 181), onSelectPage = { selected = it },
+                    onDismiss = { dismissed = true })
+            }
+        }
+        repeat(3) {
+            compose.onNodeWithTag("pdf_outline_bookmarks").performClick()
+            compose.onNodeWithContentDescription("Page 3").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Page 87, current page").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(false, dismissed) }
+            compose.onNodeWithTag("pdf_outline_pages").performClick()
+            compose.onNodeWithContentDescription("Page 87, current page").assertIsDisplayed()
+        }
+        compose.onNodeWithTag("pdf_outline_bookmarks").performClick()
+        compose.onNodeWithContentDescription("Page 3").performClick()
+        compose.runOnIdle {
+            assertEquals(2, selected)
+            assertEquals(true, dismissed)
+        }
+    }
+
+    @Test
     fun detailsAndBookmarksAreReachableAndDismissBackToTheHost() {
         val open = mutableStateOf(1)
         compose.setContent {

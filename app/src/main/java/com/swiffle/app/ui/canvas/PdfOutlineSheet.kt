@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.GoogleSans
+
+internal enum class PdfNavigatorTab { PAGES, BOOKMARKS }
 
 @Composable
 fun PdfOutlineSheet(
@@ -106,44 +110,62 @@ fun PdfOutlineSheet(
                 )
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(88.dp),
-                state = if (bookmarks) bookmarksState else pagesState,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().testTag("pdf_outline_grid"),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(count = count, key = { index -> if (bookmarks) validBookmarks[index] else index }) { index ->
-                    val pageIndex = if (bookmarks) validBookmarks[index] else index
-                    LaunchedEffect(pageIndex) { onRequestThumbnail?.invoke(pageIndex) }
-                    val dimensions = pageDimensions.getOrNull(pageIndex)
-                    val crop = if (isSmartCropEnabled) pageCrops[pageIndex] ?: pageCrops[0] else null
-                    val nativeRatio = dimensions?.let { (width, height) ->
-                        if (width > 0f && height > 0f) {
-                            val cropFactor = if (crop != null && crop.width > 0f && crop.height > 0f) {
-                                crop.width / crop.height
-                            } else 1f
-                            width / height * cropFactor
-                        } else null
+            val thumbnail: @Composable (Int) -> Unit = { pageIndex ->
+                LaunchedEffect(pageIndex) { onRequestThumbnail?.invoke(pageIndex) }
+                val dimensions = pageDimensions.getOrNull(pageIndex)
+                val crop = if (isSmartCropEnabled) pageCrops[pageIndex] ?: pageCrops[0] else null
+                val nativeRatio = dimensions?.let { (width, height) ->
+                    if (width > 0f && height > 0f) {
+                        val cropFactor = if (crop != null && crop.width > 0f && crop.height > 0f) {
+                            crop.width / crop.height
+                        } else 1f
+                        width / height * cropFactor
+                    } else null
+                }
+                val ratio = (nativeRatio ?: pageAspectRatio).takeIf { it.isFinite() && it > 0f } ?: 0.707f
+                NavigatorThumbnail(
+                    label = pageIndex + 1,
+                    active = pageIndex == currentIndex,
+                    ratio = ratio,
+                    thumbnail = thumbBitmaps[pageIndex],
+                    accent = accent,
+                    isDark = isDark,
+                    onClick = {
+                        onSelectPage(pageIndex)
+                        close()
                     }
-                    val ratio = (nativeRatio ?: pageAspectRatio).takeIf { it.isFinite() && it > 0f } ?: 0.707f
-                    NavigatorThumbnail(
-                        label = pageIndex + 1,
-                        active = pageIndex == currentIndex,
-                        ratio = ratio,
-                        thumbnail = thumbBitmaps[pageIndex],
-                        accent = accent,
-                        isDark = isDark,
-                        onClick = {
-                            onSelectPage(pageIndex)
-                            close()
-                        }
-                    )
+                )
+            }
+            // Don't swap datasets and scroll state within a single lazy layout.
+            // A prefetched page from Pages must never index into a smaller Bookmarks list.
+            if (bookmarks) {
+                NavigatorGrid(bookmarksState, Modifier.weight(1f, fill = false)) {
+                    items(validBookmarks, key = { it }) { pageIndex -> thumbnail(pageIndex) }
+                }
+            } else {
+                NavigatorGrid(pagesState, Modifier.weight(1f, fill = false)) {
+                    items(count = count, key = { it }) { pageIndex -> thumbnail(pageIndex) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun NavigatorGrid(
+    state: LazyGridState,
+    modifier: Modifier,
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(88.dp),
+        state = state,
+        modifier = modifier.fillMaxWidth().testTag("pdf_outline_grid"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
 }
 
 @Composable

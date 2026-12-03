@@ -58,7 +58,7 @@ import com.swiffle.app.theme.GoogleSans
  * - Seamless physical slide-in / slide-out choreography
  */
 @Composable
-fun PdfHeaderToolbar(
+internal fun PdfHeaderToolbar(
     pdfTitle: String,
     pdfUri: Uri,
     visible: Boolean,
@@ -77,10 +77,17 @@ fun PdfHeaderToolbar(
     hasUnsavedEdits: Boolean = false,
     onToggleEditMode: () -> Unit = {},
     onSaveEditedPdf: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overflowBackdrop: PdfPillBackdrop? = null,
+    onOverflowVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showOverflow by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showOverflow, visible) {
+        if (!showOverflow || !visible) kotlinx.coroutines.delay(125)
+        onOverflowVisibilityChanged(showOverflow && visible)
+    }
 
     LaunchedEffect(visible) {
         if (!visible) showOverflow = false
@@ -246,7 +253,8 @@ fun PdfHeaderToolbar(
                             expanded = showOverflow && visible,
                             onDismissRequest = { showOverflow = false },
                             isDark = isDark,
-                            minWidth = 220.dp
+                            minWidth = 220.dp,
+                            backdrop = overflowBackdrop
                         ) {
                             // Swiffle AI Assistant
                             DropdownMenuItem(

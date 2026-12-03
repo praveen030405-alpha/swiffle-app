@@ -164,6 +164,42 @@ def open_fixture():
     find(("~Go to page, current page",))
 
 
+def capture_cold_launch():
+    adb("shell", "am", "force-stop", PACKAGE)
+    recording = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "4000000",
+                                  "--time-limit", "5", "/sdcard/swiffle-cold.mp4"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.7)
+        open_app()
+        if recording.wait(timeout=10) != 0:
+            raise RuntimeError("Android screen recording failed")
+    finally:
+        if recording.poll() is None:
+            recording.kill()
+    adb("pull", "/sdcard/swiffle-cold.mp4", str(OUT / "swiffle-cold.mp4"))
+
+
+def verify_bookmarks(prefix):
+    tap("More Options")
+    capture(prefix + "-overflow", "Bookmarks & Outline")
+    tap("Bookmarks & Outline")
+    capture(prefix + "-empty-bookmarks", "No bookmarks yet")
+    tap("Pages")
+    find(("~Page 1, current page",))
+    tap("Bookmarks")
+    find(("No bookmarks yet",))
+    tap("Close Page navigator")
+    # First visible bookmark cap in the fixed fixture/device geometry.
+    adb("shell", "input", "tap", "674", "239")
+    time.sleep(0.35)
+    tap("Pages, show thumbnails")
+    tap("Bookmarks")
+    capture(prefix + "-saved-bookmark", "~Page 1, current page")
+    tap("~Page 1, current page")
+    find(("~Go to page, current page",))
+
+
 def review(prefix):
     capture(prefix + "-dock", "~Go to page, current page")
     tap("Pages, show thumbnails")
@@ -189,7 +225,9 @@ adb("push", str(OUT / FIXTURE), DEVICE_PDF)
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{DEVICE_PDF}")
 open_fixture()
 review("dark")
+verify_bookmarks("dark")
 back()
+capture_cold_launch()
 tap("Settings")
 tap("Appearance")
 tap("Light", "~Always use light theme")
@@ -199,3 +237,6 @@ adb("shell", "cmd", "uimode", "night", "no")
 open_app()
 open_fixture()
 review("light")
+tap("More Options")
+capture("light-overflow", "Bookmarks & Outline")
+back()

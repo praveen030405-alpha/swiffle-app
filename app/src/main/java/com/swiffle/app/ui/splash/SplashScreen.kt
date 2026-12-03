@@ -22,22 +22,32 @@ import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.ui.components.MaroonIvoryText
 import com.swiffle.app.ui.components.SplashCerise
 
+private const val BLACK_AT = 0.66f
+
+internal fun launchSplashBackground(progress: Float): Color = when {
+    progress <= 0f -> SplashCerise
+    progress >= BLACK_AT -> Color.Black
+    else -> lerp(SplashCerise, Color.Black, progress / BLACK_AT)
+}
+
+internal fun launchSplashOpacity(progress: Float): Float =
+    1f - ((progress - BLACK_AT) / (1f - BLACK_AT)).coerceIn(0f, 1f)
+
 /**
  * One launch clock: match the Android starting window, transition the cover to black,
  * then dissolve it over the already laid-out first screen. Reading progress in draw
  * and layer scopes avoids recomposing the destination every frame.
  */
 @Composable
-internal fun SplashScreen(progress: () -> Float) {
+internal fun SplashScreen(progress: () -> Float, onFirstDraw: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clearAndSetSemantics {}
             .drawBehind {
                 val p = progress()
-                val toBlack = (p / 0.57f).coerceIn(0f, 1f)
-                val coverAlpha = 1f - ((p - 0.57f) / 0.43f).coerceIn(0f, 1f)
-                drawRect(lerp(SplashCerise, Color.Black, toBlack), alpha = coverAlpha)
+                drawRect(launchSplashBackground(p), alpha = launchSplashOpacity(p))
+                if (p == 0f) onFirstDraw()
             }
             .pointerInput(Unit) {
                 // Don't let an unseen destination accept a tap through the launch cover.
@@ -56,7 +66,7 @@ internal fun SplashScreen(progress: () -> Float) {
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .graphicsLayer {
-                    val reveal = ((progress() - 0.30f) / 0.56f).coerceIn(0f, 1f)
+                    val reveal = ((progress() - 0.46f) / 0.48f).coerceIn(0f, 1f)
                     alpha = 1f - reveal
                     translationY = -8.dp.toPx() * reveal
                 }

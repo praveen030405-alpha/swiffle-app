@@ -31,24 +31,30 @@ import kotlin.math.ceil
  */
 internal class PdfPillBackdrop(private val source: GraphicsLayer) {
     private var sourceOrigin by mutableStateOf(Offset.Unspecified)
+    private var sourceScreenOrigin by mutableStateOf(Offset.Unspecified)
 
     fun recordSource(): Modifier = Modifier
-        .onGloballyPositioned { sourceOrigin = it.positionInRoot() }
+        .onGloballyPositioned {
+            sourceOrigin = it.positionInRoot()
+            sourceScreenOrigin = it.localToScreen(Offset.Zero)
+        }
         .drawWithContent {
             source.record { this@drawWithContent.drawContent() }
             drawLayer(source)
         }
 
     @Composable
-    fun cropBehind(): Modifier {
+    fun cropBehind(onScreen: Boolean = false): Modifier {
         val filteredCrop = rememberGraphicsLayer()
         val radius = with(LocalDensity.current) { 14.dp.toPx() }
         val renderEffect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
         var cropOrigin by remember { mutableStateOf(Offset.Unspecified) }
         return Modifier
-            .onGloballyPositioned { cropOrigin = it.positionInRoot() }
+            .onGloballyPositioned {
+                cropOrigin = if (onScreen) it.localToScreen(Offset.Zero) else it.positionInRoot()
+            }
             .drawWithContent {
-                val src = sourceOrigin
+                val src = if (onScreen) sourceScreenOrigin else sourceOrigin
                 val dst = cropOrigin
                 if (src.isSpecified && dst.isSpecified && source.size != IntSize.Zero &&
                     size.width > 0f && size.height > 0f
