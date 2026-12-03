@@ -105,9 +105,6 @@ object SwiffleAiConfig {
     const val OPENROUTER_MODEL_AUTO_FREE = "openrouter/free"
     const val OPENROUTER_MODEL_GEMINI = "google/gemini-2.5-flash"
 
-    // --- On-Device Gemma 2 Embedding Model Identifier ---
-    const val OFFLINE_EMBEDDING_MODEL_GEMMA_2 = "google_embeddinggemma_2.tflite"
-
     private const val DEFAULT_PLACEHOLDER_GEMINI_KEY = "GEMINI_API_KEY_DEFAULT_VALUE"
     private const val DEFAULT_PLACEHOLDER_GROQ_KEY = "GROQ_API_KEY_DEFAULT_VALUE"
     private const val DEFAULT_PLACEHOLDER_OPENROUTER_KEY = "OPENROUTER_API_KEY_DEFAULT_VALUE"

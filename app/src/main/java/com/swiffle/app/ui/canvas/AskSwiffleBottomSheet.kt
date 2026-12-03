@@ -288,8 +288,9 @@ internal fun AskSwiffleBottomSheet(
             val thinkingStartMs = System.currentTimeMillis()
             isAnalyzingPage = true
 
-            // Index context into 512d Gemma 2 Embeddings
+            // Rank only the excerpt supplied for this request, never a preceding document's text.
             val docId = "active_pdf_context"
+            aiEngine.gemmaEmbeddingEngine.clearDocumentIndex(docId)
             if (contextExcerpt.isNotBlank()) {
                 aiEngine.gemmaEmbeddingEngine.indexPageText(
                     docId = docId,
@@ -407,6 +408,14 @@ internal fun AskSwiffleBottomSheet(
                             streamTokens(assistantMsgId, result.responseText)
                         }
                     }
+                    is SwiffleAiStreamEvent.StatusUpdate -> {
+                        if (event.message == "Ranked PDF passages on this device." ||
+                            event.message == "Using keyword search for this PDF."
+                        ) {
+                            val idx = messages.indexOfFirst { it.id == assistantMsgId }
+                            if (idx != -1) messages[idx] = messages[idx].copy(activePhaseText = event.message)
+                        }
+                    }
                     is SwiffleAiStreamEvent.OfflineModelRequired -> {
                         isAnalyzingPage = false
                         val idx = messages.indexOfFirst { it.id == assistantMsgId }
@@ -414,7 +423,7 @@ internal fun AskSwiffleBottomSheet(
                             messages[idx] = messages[idx].copy(
                                 isThinking = false,
                                 isStreaming = false,
-                                text = "⚠️ **Offline Mode Active**\n\nYou are currently offline with zero internet connection.\n\nTo run AI reasoning 100% locally on your smartphone, download the **On-Device Neural Model (171 MB)** in **Settings > AI Settings**."
+                                text = "You’re offline. Reconnect to generate an answer. EmbeddingGemma 2 can rank PDF passages on this device, but it cannot generate replies."
                             )
                         }
                     }
@@ -1025,6 +1034,9 @@ internal fun AssistantMessageBubble(
     onCopy: () -> Unit,
     onReadAloud: () -> Unit
 ) {
+    val answerBlocks = remember(message.text, message.isStreaming) {
+        pdfAnswerBlocks(message.text.trimStart(), finished = !message.isStreaming)
+    }
     val textPrimary = if (isDark) Color(0xFFF4EFF4) else Color(0xFF1D1B20)
     var isCopied by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -1051,21 +1063,14 @@ internal fun AssistantMessageBubble(
             )
 
             AnimatedVisibility(
-                visible = !message.isThinking && message.text.isNotEmpty(),
-                enter = fadeIn(animationSpec = tween(durationMillis = 450, easing = LinearOutSlowInEasing)) +
-                        expandVertically(animationSpec = tween(durationMillis = 280, easing = EaseOutQuad)),
-                exit = fadeOut(animationSpec = tween(durationMillis = 150))
+                visible = !message.isThinking && answerBlocks.isNotEmpty(),
+                enter = fadeIn(tween(130, easing = LinearOutSlowInEasing)),
+                exit = fadeOut(tween(110))
             ) {
-                val textFadeAlpha by animateFloatAsState(
-                    targetValue = if (message.text.isNotEmpty()) 1f else 0f,
-                    animationSpec = tween(durationMillis = 400, easing = LinearOutSlowInEasing),
-                    label = "AssistantTextFadeIn"
-                )
-                Column(modifier = Modifier.graphicsLayer { alpha = textFadeAlpha }) {
-                    RichMarkdownBody(
-                        text = message.text,
-                        isDark = isDark,
-                        textPrimary = textPrimary
+                Column {
+                    PdfAnswerBlockContent(
+                        answerBlocks, isDark, textPrimary,
+                        accent = if (isDark) Color(0xFFFFAEC7) else Color(0xFF971939)
                     )
 
                     val isSubstantialMessage = message.text.length > 80 || message.text.contains("\n") || message.text.contains("|")
