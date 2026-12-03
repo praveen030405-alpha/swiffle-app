@@ -67,6 +67,7 @@ import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.ui.components.swiffleLiquidGlass
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.theme.GoogleSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -194,6 +195,7 @@ internal fun AskSwiffleBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var inputQuery by remember { mutableStateOf("") }
+    var attachmentMenuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     // Absorb remaining scroll deltas so the bottom sheet never jerks, jitters, or moves while scrolling chat
@@ -577,7 +579,7 @@ internal fun AskSwiffleBottomSheet(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().swifflePopupBackdrop(attachmentMenuOpen)) {
                 // Enterprise Header Bar - Pure Single Line layout
                 Row(
                     modifier = Modifier
@@ -811,6 +813,9 @@ internal fun AskSwiffleBottomSheet(
                     query = inputQuery,
                     isDark = isDark,
                     isGenerating = isAiGenerating,
+                    allowAttachments = selectionRequest == null,
+                    showAttachmentMenu = attachmentMenuOpen,
+                    onAttachmentMenuChange = { attachmentMenuOpen = it },
                     onQueryChange = { inputQuery = it },
                     onSend = { handleSend(inputQuery) },
                     onStop = {
@@ -2116,6 +2121,9 @@ internal fun SlimChatInputBar(
     query: String,
     isDark: Boolean,
     isGenerating: Boolean = false,
+    allowAttachments: Boolean = true,
+    showAttachmentMenu: Boolean = false,
+    onAttachmentMenuChange: (Boolean) -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit = {},
@@ -2125,7 +2133,6 @@ internal fun SlimChatInputBar(
     onCamera: () -> Unit = {}
 ) {
     val isReadyToSend = query.trim().isNotEmpty()
-    var showAttachmentMenu by remember { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -2142,10 +2149,10 @@ internal fun SlimChatInputBar(
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. LEFT: + Button with Material 3 Expressive Overflow Menu
-            Box {
+            // Attachment actions belong to ordinary chat, not to a quoted PDF selection.
+            if (allowAttachments) Box {
                 IconButton(
-                    onClick = { showAttachmentMenu = true },
+                    onClick = { onAttachmentMenuChange(true) },
                     modifier = Modifier.size(36.dp)
                 ) {
                     Surface(
@@ -2164,13 +2171,14 @@ internal fun SlimChatInputBar(
                     }
                 }
 
-                // Material 3 Expressive Dropdown Menu
+                val menuShape = RoundedCornerShape(24.dp)
                 DropdownMenu(
                     expanded = showAttachmentMenu,
-                    onDismissRequest = { showAttachmentMenu = false },
-                    modifier = Modifier
-                        .background(if (isDark) Color(0xFF22202E) else Color(0xFFFFFFFF))
-                        .clip(RoundedCornerShape(16.dp))
+                    onDismissRequest = { onAttachmentMenuChange(false) },
+                    modifier = Modifier.swiffleLiquidGlass(menuShape, isDark, readableBackdrop = true),
+                    shape = menuShape,
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -2191,7 +2199,7 @@ internal fun SlimChatInputBar(
                             )
                         },
                         onClick = {
-                            showAttachmentMenu = false
+                            onAttachmentMenuChange(false)
                             onUploadFiles()
                         }
                     )
@@ -2215,7 +2223,7 @@ internal fun SlimChatInputBar(
                             )
                         },
                         onClick = {
-                            showAttachmentMenu = false
+                            onAttachmentMenuChange(false)
                             onPhotos()
                         }
                     )
@@ -2239,7 +2247,7 @@ internal fun SlimChatInputBar(
                             )
                         },
                         onClick = {
-                            showAttachmentMenu = false
+                            onAttachmentMenuChange(false)
                             onCamera()
                         }
                     )
