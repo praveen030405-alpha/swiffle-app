@@ -55,19 +55,21 @@ fun PdfOutlineSheet(
     val currentIndex = (currentPage - 1).coerceAtLeast(0)
     val pagesState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex.coerceAtMost((pageCount - 1).coerceAtLeast(0)))
     val bookmarksState = rememberLazyGridState()
-    val accent = ReaderChromeColors.foreground(isDark)
+    val colors = ReaderPanelColors(isDark)
+    val accent = colors.accent
 
     ReaderUtilitySheet(
         title = "Page navigator",
         isDark = isDark,
         onDismiss = onDismiss,
         modifier = modifier,
-        fillsAvailableHeight = true
-    ) {
-        val subtle = LocalContentColor.current.copy(alpha = 0.70f)
+        subtitle = if (pageCount == 1) "1 page" else "$pageCount pages",
+        navigator = true
+    ) { close ->
+        val subtle = colors.muted
         Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             NavigatorTab(
                 label = "Pages", selected = !bookmarks, alert = accent, inactive = subtle,
@@ -80,11 +82,11 @@ fun PdfOutlineSheet(
                 onSelect = { bookmarks = true }
             )
         }
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = subtle.copy(alpha = 0.18f))
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = colors.line)
 
         if (count == 0) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().padding(20.dp),
+                Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)
             ) {
@@ -105,10 +107,10 @@ fun PdfOutlineSheet(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(106.dp),
+                columns = GridCells.Adaptive(88.dp),
                 state = if (bookmarks) bookmarksState else pagesState,
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("pdf_outline_grid"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().testTag("pdf_outline_grid"),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -135,7 +137,7 @@ fun PdfOutlineSheet(
                         isDark = isDark,
                         onClick = {
                             onSelectPage(pageIndex)
-                            onDismiss()
+                            close()
                         }
                     )
                 }
@@ -153,22 +155,22 @@ private fun NavigatorTab(
     modifier: Modifier,
     onSelect: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier.heightIn(min = 48.dp)
             .selectable(selected = selected, onClick = onSelect, role = Role.Tab),
         contentAlignment = Alignment.Center
     ) {
-        Surface(shape = shape, color = if (selected) alert.copy(alpha = 0.12f) else Color.Transparent) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 label,
                 color = if (selected) alert else inactive,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.padding(vertical = 11.dp),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = GoogleSans,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
+            HorizontalDivider(Modifier.width(26.dp), thickness = 2.dp, color = if (selected) alert else Color.Transparent)
         }
     }
 }
@@ -183,38 +185,39 @@ private fun NavigatorThumbnail(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val frame = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.68f)
-    val stroke = if (active) accent else LocalContentColor.current.copy(alpha = 0.16f)
+    val colors = ReaderPanelColors(isDark)
+    val pageShape = RoundedCornerShape(6.dp)
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(13.dp),
-        color = frame,
-        border = androidx.compose.foundation.BorderStroke(if (active) 2.dp else 1.dp, stroke),
+        onClick = onClick, shape = RoundedCornerShape(9.dp), color = Color.Transparent,
         modifier = Modifier.fillMaxWidth().semantics {
             contentDescription = if (active) "Page $label, current page" else "Page $label"
         }
     ) {
-        Column(Modifier.padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.6f, 1.65f)),
-                contentAlignment = Alignment.Center
+        Column(Modifier.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.76f),
+                shape = pageShape, color = colors.control,
+                border = androidx.compose.foundation.BorderStroke(if (active) 2.dp else 1.dp, if (active) accent else colors.line)
             ) {
-                if (thumbnail != null && !thumbnail.isRecycled) {
-                    Image(
-                        bitmap = thumbnail.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                Box(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
+                    if (thumbnail != null && !thumbnail.isRecycled) {
+                        Image(
+                            bitmap = thumbnail.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.6f, 1.65f))
+                            .heightIn(max = 68.dp), contentAlignment = Alignment.Center) {
+                            Text("PDF", color = colors.muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
-            Text(
-                text = label.toString(),
-                fontFamily = GoogleSans,
-                color = if (active) accent else LocalContentColor.current,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
+            Text(label.toString(), color = if (active) accent else colors.muted,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.padding(vertical = 2.dp))
         }
     }
 }

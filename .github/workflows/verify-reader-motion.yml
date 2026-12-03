@@ -4,6 +4,7 @@ on:
   push:
     branches: [swiffle-pdf-reader-review]
     paths:
+      - 'tools/reader/**'
       - 'app/src/main/java/com/swiffle/app/ui/canvas/LiveMarkdownText.kt'
       - 'app/src/main/java/com/swiffle/app/ui/canvas/PdfAnswerBlockContent.kt'
       - 'app/src/main/java/com/swiffle/app/ui/home/**'
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   motion:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 21
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,3 +55,19 @@ jobs:
           timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
           adb shell input keyevent 82
           bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.home.QuietHomeWorkspaceTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest
+          adb shell pm clear com.swiffle.app
+          adb shell wm size 720x1440
+          adb shell wm density 280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell settings put global window_animation_scale 0.25
+          adb shell settings put global transition_animation_scale 0.25
+          mkdir -p reader-screens
+          AUDIT_REVISION="$GITHUB_SHA" timeout 420 python3 tools/reader/capture_reader.py reader-screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swiffle-reader-screens
+          path: reader-screens/
+          if-no-files-found: warn
+          retention-days: 14

@@ -6113,7 +6113,8 @@ fun PdfCanvasScreen(
 
         PdfBottomDock(
             visible = (showUiBars || askSwiffleCloudRequest != null) &&
-                showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null,
+                showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null &&
+                !showGoToPageDialog && !showDetailsDialog && !showThumbnails && !showBookmarks,
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
             isDark = isDark,
@@ -6555,10 +6556,6 @@ fun PdfCanvasScreen(
             onSelectPage = { targetPage ->
 
                 scrollToPage(targetPage)
-
-                showThumbnails = false
-
-                showBookmarks = false
 
             },
 

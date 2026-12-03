@@ -10,6 +10,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,100 +30,100 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
-import com.swiffle.app.ui.components.swiffleLiquidGlass
 import kotlinx.coroutines.flow.first
 
-/**
- * A bounded real dialog instead of a dynamically measured anchored sheet. A small
- * panel can never get stuck at a hidden anchor with only its scrim on screen.
- */
+internal class ReaderPanelColors(dark: Boolean) {
+    val surface = if (dark) Color(0xFF1C1C1F) else Color(0xFFFAF9F8)
+    val control = if (dark) Color(0xFF2C2C30) else Color(0xFFF0EDEB)
+    val ink = if (dark) Color(0xFFF3F1F2) else Color(0xFF222124)
+    val muted = if (dark) Color(0xFFC2BDC3) else Color(0xFF655E65)
+    val line = if (dark) Color(0xFF3D3A40) else Color(0xFFE4DFDF)
+    val accent = ReaderChromeColors.foreground(dark)
+}
+
+/** Bottom-anchored dialog. Height is driven by content, with a viewport cap for scrolling. */
 @Composable
 internal fun ReaderUtilitySheet(
     title: String,
     isDark: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    fillsAvailableHeight: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit
+    subtitle: String? = null,
+    navigator: Boolean = false,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit
 ) {
-    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss by rememberUpdatedState(onDismiss)
-    fun close() {
-        visible.targetState = false
-    }
-    LaunchedEffect(visible) {
-        snapshotFlow { visible.isIdle && !visible.currentState && !visible.targetState }
-            .first { it }
+    val close: () -> Unit = { shown.targetState = false }
+    val colors = ReaderPanelColors(isDark)
+    LaunchedEffect(shown) {
+        snapshotFlow { shown.isIdle && !shown.currentState && !shown.targetState }.first { it }
         dismiss()
     }
-    val shape = RoundedCornerShape(24.dp)
     Dialog(
-        onDismissRequest = ::close,
+        onDismissRequest = close,
         properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
         )
     ) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
         Box(Modifier.fillMaxSize()) {
-            val scrimAlpha by animateFloatAsState(
-                if (!visible.targetState) 0f else if (isDark) 0.36f else 0.23f,
-                tween(150), label = "reader_sheet_scrim"
+            val dim by animateFloatAsState(
+                if (shown.targetState) (if (isDark) 0.46f else 0.32f) else 0f,
+                tween(180), label = "reader sheet dim"
             )
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha))
-                    .semantics { contentDescription = "Dismiss $title" }
-                    .clickable(onClick = ::close)
+                Modifier.matchParentSize().background(Color.Black.copy(alpha = dim))
+                    .semantics { contentDescription = "Dismiss $title" }.clickable(onClick = close)
             )
             BoxWithConstraints(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .imePadding().padding(top = 8.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
-                val height = if (fillsAvailableHeight) {
-                    (maxHeight * 0.84f).coerceAtMost(650.dp)
-                } else {
-                    // Keep enough space for a numeric field/metadata rows, without obscuring
-                    // the document. In landscape or with the keyboard, the content can scroll.
-                    (maxHeight * 0.82f).coerceAtMost(355.dp)
-                }
+                val limit = (maxHeight * (if (navigator) 0.80f else 0.96f))
+                    .coerceAtMost(if (navigator) 620.dp else 460.dp)
+                val expanded = maxWidth >= 600.dp
+                val shape = if (expanded) RoundedCornerShape(24.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 AnimatedVisibility(
-                    visibleState = visible,
-                    enter = fadeIn(tween(140)) + slideInVertically(tween(214, easing = SwiffleMotion.Standard)) { it / 3 },
-                    exit = fadeOut(tween(140)) + slideOutVertically(tween(185, easing = SwiffleMotion.Standard)) { it / 3 }
+                    visibleState = shown,
+                    enter = fadeIn(tween(160)) + slideInVertically(tween(260, easing = SwiffleMotion.Standard)) { it },
+                    exit = fadeOut(tween(170)) + slideOutVertically(tween(205, easing = SwiffleMotion.Standard)) { it }
                 ) {
                     Surface(
-                        modifier = modifier.widthIn(max = 620.dp).fillMaxWidth().height(height)
-                            .swiffleLiquidGlass(shape, isDark, ReaderChromeColors.Accent, readableBackdrop = true),
-                        shape = shape,
-                        color = Color.Transparent,
-                        contentColor = if (isDark) Color(0xFFFFF5F8) else Color(0xFF24171D),
-                        tonalElevation = 0.dp
+                        modifier = modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = limit),
+                        shape = shape, color = colors.surface.copy(alpha = 0.96f), contentColor = colors.ink
                     ) {
-                        Column {
+                        Column(Modifier.navigationBarsPadding()) {
+                            Box(
+                                Modifier.fillMaxWidth().height(22.dp).pointerInput(shown) {
+                                    var traveled = 0f
+                                    detectVerticalDragGestures(onDragStart = { traveled = 0f }, onDragEnd = {
+                                        if (traveled >= 42.dp.toPx()) shown.targetState = false
+                                    }) { change, delta ->
+                                        change.consume()
+                                        traveled = (traveled + delta).coerceAtLeast(0f)
+                                    }
+                                }, contentAlignment = Alignment.Center
+                            ) {
+                                Box(Modifier.size(32.dp, 3.dp).background(colors.muted.copy(alpha = 0.42f), RoundedCornerShape(2.dp)))
+                            }
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp),
+                                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    title,
-                                    Modifier.weight(1f).semantics { heading() },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = GoogleSans,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                IconButton(onClick = ::close) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Close $title")
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.muted) }
+                                }
+                                IconButton(onClick = close) {
+                                    Icon(Icons.Filled.Close, "Close $title", modifier = Modifier.size(20.dp), tint = colors.muted)
                                 }
                             }
-                            content()
+                            content(close)
                         }
                     }
                 }

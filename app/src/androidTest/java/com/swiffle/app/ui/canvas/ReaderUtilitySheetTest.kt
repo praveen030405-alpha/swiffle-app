@@ -41,6 +41,26 @@ class ReaderUtilitySheetTest {
     }
 
     @Test
+    fun dockKeepsAllThreeControlsReachableAndRoutesActions() {
+        var action = ""
+        val editing = mutableStateOf(false)
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = true) {
+                PdfBottomDock(true, 12, 250, true, isEditMode = editing.value,
+                    onOpenThumbnails = { action = "pages" },
+                    onOpenJumpSheet = { action = "jump" },
+                    onToggleEditMode = { editing.value = !editing.value })
+            }
+        }
+        compose.onNodeWithTag("pdf_reader_pages").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("pages", action) }
+        compose.onNodeWithTag("pdf_reader_goto").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("jump", action) }
+        compose.onNodeWithTag("pdf_reader_edit").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Exit PDF editing").assertIsDisplayed()
+    }
+
+    @Test
     fun detailsAndBookmarksAreReachableAndDismissBackToTheHost() {
         val open = mutableStateOf(1)
         compose.setContent {
