@@ -8,6 +8,7 @@ import com.swiffle.app.ai.client.PollinationsApiClient
 import com.swiffle.app.ai.offline.GemmaEmbeddingEngine
 import com.swiffle.app.ai.offline.SwiffleOfflineModels
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
@@ -44,7 +45,8 @@ class SwiffleAiEngine(
         task: SwiffleAiTask = SwiffleAiTask.AskQuestion,
         modelTier: SwiffleModelTier? = null,
         additionalSystemInstructions: String? = null,
-        allowUnconfiguredFallback: Boolean = true
+        allowUnconfiguredFallback: Boolean = true,
+        geminiDiscoveryBudgetMs: Long? = null
     ): Flow<SwiffleAiStreamEvent> = flow {
         emit(
             SwiffleAiStreamEvent.StatusUpdate(
@@ -139,7 +141,7 @@ class SwiffleAiEngine(
                     customSuccess = executeOpenRouterFreePool(openRouterApiKey, messages, task, modelTier)
                 }
                 if (!customSuccess && geminiApiKey.isNotBlank()) {
-                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
+                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier, geminiDiscoveryBudgetMs)
                 }
             }
 
@@ -148,13 +150,13 @@ class SwiffleAiEngine(
                     customSuccess = executeOpenRouterFreePool(openRouterApiKey, messages, task, modelTier)
                 }
                 if (!customSuccess && geminiApiKey.isNotBlank()) {
-                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
+                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier, geminiDiscoveryBudgetMs)
                 }
             }
 
             SwiffleAiConfig.PROVIDER_GEMINI, SwiffleAiConfig.PROVIDER_FIREBASE_GEMINI -> {
                 if (geminiApiKey.isNotBlank()) {
-                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
+                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier, geminiDiscoveryBudgetMs)
                     if (!customSuccess) {
                         emit(
                             SwiffleAiStreamEvent.Error(
@@ -181,7 +183,7 @@ class SwiffleAiEngine(
                 // Automatic mode prefers the configured Gemini pool, and falls
                 // back only to other providers for which the user supplied a key.
                 if (geminiApiKey.isNotBlank()) {
-                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier)
+                    customSuccess = executeGeminiFreePool(geminiApiKey, messages, task, modelTier, geminiDiscoveryBudgetMs)
                 }
                 if (!customSuccess && groqApiKey.isNotBlank()) {
                     customSuccess = executeGroqFreePool(groqApiKey, messages, task, modelTier)
@@ -482,13 +484,16 @@ class SwiffleAiEngine(
         geminiApiKey: String,
         messages: List<AiChatMessage>,
         task: SwiffleAiTask,
-        modelTier: SwiffleModelTier?
+        modelTier: SwiffleModelTier?,
+        discoveryBudgetMs: Long?
     ): Boolean {
         if (geminiApiKey.isBlank()) return false
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val isVertexExpress = geminiApiKey.trim().startsWith("AQ.")
         val catalog = try {
-            geminiClient.discoverTextModels(geminiApiKey)
+            // The reader can start with the vetted text list if cold model discovery stalls.
+            if (discoveryBudgetMs == null) geminiClient.discoverTextModels(geminiApiKey)
+            else withTimeoutOrNull(discoveryBudgetMs) { geminiClient.discoverTextModels(geminiApiKey) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: SwiffleAiException.InvalidApiKey) {

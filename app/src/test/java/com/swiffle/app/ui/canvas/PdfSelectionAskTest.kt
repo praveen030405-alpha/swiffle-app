@@ -2,6 +2,8 @@ package com.swiffle.app.ui.canvas
 
 import com.swiffle.app.ai.SwiffleAiException
 import com.swiffle.app.ai.SwiffleAiStreamEvent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -76,6 +78,22 @@ class PdfSelectionAskTest {
         assertEquals("Final answer: ₹2,000", states.last().text)
         assertFalse(states.last().streaming)
         assertNull(states.last().failure)
+    }
+
+    @Test
+    fun firstVisibleTokenIsShownBeforeCompletionWithoutDisplayingBlankFrames() = runTest {
+        val states = mutableListOf<PdfSelectionAnswerState>()
+        collectPdfSelectionAnswer(flow {
+            emit(SwiffleAiStreamEvent.Token("\n "))
+            assertTrue(states.isEmpty())
+            emit(SwiffleAiStreamEvent.Token("First line"))
+            assertEquals("First line", states.single().text.trimStart())
+            assertTrue(states.single().streaming)
+            delay(1_000)
+            emit(SwiffleAiStreamEvent.Completed("First line", "mock", 1_000))
+        }) { states.add(it) }
+        assertEquals("First line", states.last().text)
+        assertFalse(states.last().streaming)
     }
 
     @Test

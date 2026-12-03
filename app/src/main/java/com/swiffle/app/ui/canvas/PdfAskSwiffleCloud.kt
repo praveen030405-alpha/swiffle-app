@@ -57,10 +57,10 @@ import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
+import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.ui.components.swiffleLiquidGlass
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -84,14 +84,9 @@ internal fun PdfAskSwiffleCloud(
     val history = remember(request) { mutableStateListOf<PdfSelectionExchange>() }
     var turn by remember(request) { mutableStateOf(SelectionTurn()) }
     var response by remember(request, turn.id) { mutableStateOf(PdfSelectionAnswerState()) }
-    var mayExpand by remember(request) { mutableStateOf(false) }
     var expanded by remember(request) { mutableStateOf(false) }
     var draft by remember(request) { mutableStateOf("") }
     val tooLong = request.excerpt.length > PdfSelectionAsk.MAX_EXCERPT_LENGTH
-    LaunchedEffect(request) {
-        delay(220)
-        mayExpand = true
-    }
     LaunchedEffect(request, turn, engine) {
         if (tooLong) {
             response = PdfSelectionAnswerState(
@@ -110,9 +105,12 @@ internal fun PdfAskSwiffleCloud(
             userPrompt = instruction,
             documentContext = pdfSelectionConversationContext(request.excerpt, history.toList()),
             task = SwiffleAiTask.AskQuestion,
-            modelTier = if (request.intent == PdfSelectionIntent.SOLVE) SwiffleModelTier.ULTRA else SwiffleModelTier.OMNI,
+            modelTier = if (request.intent == PdfSelectionIntent.SOLVE ||
+                active.followUp?.let { PdfSelectionAsk.from(it)?.intent == PdfSelectionIntent.SOLVE } == true
+            ) SwiffleModelTier.ULTRA else SwiffleModelTier.FLASH,
             additionalSystemInstructions = rules,
-            allowUnconfiguredFallback = false
+            allowUnconfiguredFallback = false,
+            geminiDiscoveryBudgetMs = 1_500L
         )) { state ->
             if (!state.thinking && !state.streaming && state.failure == null && state.text.isNotBlank()) {
                 history.add(PdfSelectionExchange(active.followUp ?: request.displayPrompt, state.text))
@@ -121,8 +119,8 @@ internal fun PdfAskSwiffleCloud(
             response = state
         }
     }
-    LaunchedEffect(mayExpand, response.thinking) {
-        if (mayExpand && !response.thinking) expanded = true
+    LaunchedEffect(response.thinking) {
+        if (!response.thinking) expanded = true
     }
     val updateDock by rememberUpdatedState(onDockVisibilityChange)
     LaunchedEffect(expanded) { updateDock(expanded) }
@@ -133,9 +131,9 @@ internal fun PdfAskSwiffleCloud(
         animationSpec = tween(260, easing = SwiffleMotion.Standard),
         label = "pdf_reply_anchor"
     )
-    val textPrimary = if (isDark) Color(0xFFF8F4F9) else Color(0xFF211924)
-    val textMuted = if (isDark) Color(0xFFCFC4D2) else Color(0xFF625565)
-    val accent = if (isDark) Color(0xFFF6AAC7) else Color(0xFF9F174A)
+    val textPrimary = if (isDark) Color(0xFFF3F7FF) else Color(0xFF10223F)
+    val textMuted = if (isDark) Color(0xFFB4C7E1) else Color(0xFF455E7D)
+    val accent = if (isDark) Color(0xFFA6CBFF) else Color(0xFF214B84)
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp *
         if (keyboardVisible) 0.17f else 0.29f).dp.coerceIn(54.dp, 245.dp)
     val shape = RoundedCornerShape(26.dp)
@@ -163,7 +161,9 @@ internal fun PdfAskSwiffleCloud(
             Column(
                 modifier = Modifier.widthIn(max = 410.dp)
                     // Draw the rounded glass around the *animated* bounds, not the final child.
-                    .swiffleLiquidGlass(shape, isDark, readableBackdrop = true)
+                    .swiffleLiquidGlass(
+                        shape, isDark, accentRose = accent, readableBackdrop = true, coolNavy = true
+                    )
                     .animateContentSize(
                         animationSpec = tween(300, easing = SwiffleMotion.Standard),
                         alignment = Alignment.BottomCenter
@@ -173,23 +173,24 @@ internal fun PdfAskSwiffleCloud(
                     .padding(start = if (expanded) 14.dp else 17.dp, end = if (expanded) 8.dp else 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (expanded) {
+                        Text(
+                            "Swiffle AI", color = textPrimary, fontFamily = ClaudeSerif, fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).testTag("ask_swiffle_title")
+                        )
+                    }
                     if (!expanded || response.thinking) {
                         SwiffleThinkingWave(isDark)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Thinking…", color = textPrimary, fontFamily = GoogleSans,
-                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            "Thinking…", color = if (expanded) textMuted else textPrimary, fontFamily = GoogleSans,
+                            fontSize = if (expanded) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     } else if (response.streaming) {
-                        Text("Answering…", color = textMuted, fontFamily = GoogleSans, fontSize = 13.sp)
-                    }
-                    if (expanded) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "Swiffle AI", color = textPrimary, fontFamily = GoogleSans, fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+                        Text("Answering…", color = textMuted, fontFamily = GoogleSans, fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = "Close Swiffle AI",
@@ -206,7 +207,11 @@ internal fun PdfAskSwiffleCloud(
                         if (response.text.isNotBlank() || response.failure != null) {
                             key(turn.id) {
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
-                                    if (response.text.isNotBlank()) RichMarkdownBody(response.text, isDark, textPrimary)
+                                    if (response.text.isNotBlank()) {
+                                        RichMarkdownBody(
+                                            response.text, isDark, textPrimary, revealBlocks = true, accent = accent
+                                        )
+                                    }
                                     response.failure?.let { notice ->
                                         Text(notice, color = textPrimary, fontFamily = GoogleSans,
                                             fontSize = 14.sp, lineHeight = 20.sp,
@@ -257,7 +262,7 @@ private fun ReplySwifflePill(
     textMuted: Color,
     accent: Color
 ) {
-    val tint = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF44213A).copy(alpha = 0.055f)
+    val tint = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF274B79).copy(alpha = 0.055f)
     Row(
         modifier = Modifier.fillMaxWidth().clip(CircleShape).background(tint)
             .border(1.dp, textMuted.copy(alpha = 0.24f), CircleShape),
@@ -294,7 +299,7 @@ private fun ReplySwifflePill(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send reply",
                     tint = if (!sendEnabled) textMuted.copy(alpha = 0.66f)
-                        else if (isDark) Color(0xFF341324) else Color.White,
+                        else if (isDark) Color(0xFF102747) else Color.White,
                     modifier = Modifier.size(17.dp)
                 )
             }
@@ -306,8 +311,8 @@ private fun ReplySwifflePill(
 @Composable
 private fun SwiffleThinkingWave(isDark: Boolean) {
     val colors = remember(isDark) {
-        if (isDark) listOf(Color(0xFFFFA1BE), Color(0xFFC7ADFF), Color(0xFF90C4FF))
-        else listOf(Color(0xFFB51D51), Color(0xFF763EB5), Color(0xFF285CC0))
+        if (isDark) listOf(Color(0xFFA9D3FF), Color(0xFF76AEF2), Color(0xFF5F8DD2))
+        else listOf(Color(0xFF1D3D70), Color(0xFF2E65A9), Color(0xFF4D83C4))
     }
     val phase = rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
         initialValue = 0f,

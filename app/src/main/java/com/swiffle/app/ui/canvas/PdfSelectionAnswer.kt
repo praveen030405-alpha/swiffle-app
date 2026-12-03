@@ -22,6 +22,7 @@ internal suspend fun collectPdfSelectionAnswer(
 ) {
     val tokens = StringBuilder()
     var finished = false
+    var hasVisibleAnswer = false
     fun fail(message: String) {
         if (!finished) {
             finished = true
@@ -38,10 +39,14 @@ internal suspend fun collectPdfSelectionAnswer(
                     }
                     is SwiffleAiStreamEvent.Token -> if (event.text.isNotEmpty()) {
                         tokens.append(event.text)
-                        onState(PdfSelectionAnswerState(text = tokens.toString(), thinking = false, streaming = true))
+                        hasVisibleAnswer = hasVisibleAnswer || event.text.isNotBlank()
+                        if (hasVisibleAnswer) {
+                            onState(PdfSelectionAnswerState(text = tokens.toString(), thinking = false, streaming = true))
+                        }
                     }
                     is SwiffleAiStreamEvent.EngineSwitched -> {
                         tokens.clear()
+                        hasVisibleAnswer = false
                         onState(PdfSelectionAnswerState())
                     }
                     is SwiffleAiStreamEvent.Completed -> {

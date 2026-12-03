@@ -1360,7 +1360,9 @@ internal fun MiniExpressiveSparkle(
 internal fun RichMarkdownBody(
     text: String,
     isDark: Boolean,
-    textPrimary: Color
+    textPrimary: Color,
+    revealBlocks: Boolean = false,
+    accent: Color = Color(0xFF9B72CB)
 ) {
     // 1. Sanitize raw HTML tags like <br>, <br/>, <p>, <div>
     val sanitizedText = text
@@ -1371,16 +1373,18 @@ internal fun RichMarkdownBody(
     val lines = sanitizedText.lines()
     val tableLines = mutableListOf<String>()
     var inTable = false
+    var tableStart = 0
 
     val codeLines = mutableListOf<String>()
     var inCodeBlock = false
     var codeLanguage = ""
+    var codeStart = 0
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        for (line in lines) {
+        for ((index, line) in lines.withIndex()) {
             val trimmed = line.trim()
 
             // Fenced code block detection (```language)
@@ -1388,21 +1392,22 @@ internal fun RichMarkdownBody(
                 if (!inCodeBlock) {
                     // Start of code block: Flush table if active
                     if (inTable && tableLines.isNotEmpty()) {
-                        MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                        MarkdownRevealBlock(tableStart, revealBlocks) {
+                            MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                        }
                         tableLines.clear()
                         inTable = false
                     }
                     inCodeBlock = true
+                    codeStart = index
                     codeLanguage = trimmed.removePrefix("```").trim()
                     codeLines.clear()
                 } else {
                     // End of code block
                     inCodeBlock = false
-                    MarkdownCodeBlockCard(
-                        language = codeLanguage,
-                        code = codeLines.joinToString("\n"),
-                        isDark = isDark
-                    )
+                    MarkdownRevealBlock(codeStart, revealBlocks) {
+                        MarkdownCodeBlockCard(codeLanguage, codeLines.joinToString("\n"), isDark)
+                    }
                     codeLines.clear()
                 }
                 continue
@@ -1416,13 +1421,16 @@ internal fun RichMarkdownBody(
             // Robust Table Line detection: starts with pipe and has at least two pipes
             val isTableCandidate = trimmed.startsWith("|") && (trimmed.endsWith("|") || trimmed.count { it == '|' } >= 2)
             if (isTableCandidate) {
+                if (!inTable) tableStart = index
                 inTable = true
                 tableLines.add(trimmed)
                 continue
             } else if (inTable) {
                 // Render accumulated table
                 if (tableLines.isNotEmpty()) {
-                    MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                    MarkdownRevealBlock(tableStart, revealBlocks) {
+                        MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                    }
                     tableLines.clear()
                 }
                 inTable = false
@@ -1443,120 +1451,138 @@ internal fun RichMarkdownBody(
                 continue
             }
 
-            // Blockquote detection (> Quote text)
-            if (trimmed.startsWith("> ") || trimmed == ">") {
-                val quoteBody = trimmed.removePrefix(">").trim()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .height(20.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(Color(0xFF9B72CB).copy(alpha = 0.6f))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = parseMarkdownAnnotatedString(quoteBody, isDark),
-                        fontFamily = GoogleSans,
-                        fontSize = 13.sp,
-                        fontStyle = FontStyle.Italic,
-                        color = if (isDark) Color(0xFFC7C2D1) else Color(0xFF555260),
-                        textAlign = TextAlign.Start
-                    )
-                }
-                continue
-            }
-
-            // Heading 1 / 2 / 3 (#, ##, ###)
-            val isH3 = trimmed.startsWith("### ")
-            val isH2 = trimmed.startsWith("## ")
-            val isH1 = trimmed.startsWith("# ")
-
-            if (isH3 || isH2 || isH1) {
-                val headerClean = trimmed
-                    .replace(Regex("^#+\\s*"), "")
-                    .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
-                    .trim()
-
-                Text(
-                    text = cleanMarkdownAsterisks(headerClean),
-                    fontFamily = GoogleSans,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
-                    lineHeight = if (isH1) 26.sp else if (isH2) 23.sp else 21.sp,
-                    color = textPrimary,
-                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                )
-            } else {
-                val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
-                val isNumbered = trimmed.matches(Regex("^\\d+\\..*"))
-
-                if (isBullet) {
-                    val bulletBody = trimmed
-                        .removePrefix("•")
-                        .removePrefix("- ")
-                        .removePrefix("* ")
-                        .trim()
-                    val annotatedLine = parseMarkdownAnnotatedString(bulletBody, isDark)
-
+            MarkdownRevealBlock(index, revealBlocks) {
+                // Blockquote detection (> Quote text)
+                if (trimmed.startsWith("> ") || trimmed == ">") {
+                    val quoteBody = trimmed.removePrefix(">").trim()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.Top
+                            .padding(vertical = 3.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 8.dp)
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF9B72CB))
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = annotatedLine,
-                            fontFamily = GoogleSans,
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            textAlign = TextAlign.Start,
-                            style = TextStyle(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineBreak = LineBreak.Paragraph,
-                                hyphens = Hyphens.Auto
-                            ),
-                            color = textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else if (isNumbered) {
-                    val numberPrefix = Regex("^(\\d+\\.)\\s*").find(trimmed)?.groupValues?.get(1) ?: "1."
-                    val numberedBody = trimmed.removePrefix(numberPrefix).trim()
-                    val annotatedLine = parseMarkdownAnnotatedString(numberedBody, isDark)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = numberPrefix,
-                            fontFamily = GoogleSans,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            lineHeight = 21.sp,
-                            color = Color(0xFF9B72CB)
+                                .width(2.5.dp)
+                                .height(20.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(accent.copy(alpha = 0.6f))
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
+                            text = remember(quoteBody, isDark, accent) { parseMarkdownAnnotatedString(quoteBody, isDark, accent) },
+                            fontFamily = GoogleSans,
+                            fontSize = 13.sp,
+                            fontStyle = FontStyle.Italic,
+                            color = if (isDark) Color(0xFFC7C2D1) else Color(0xFF555260),
+                            textAlign = TextAlign.Start
+                        )
+                    }
+                    return@MarkdownRevealBlock
+                }
+
+                // Heading 1 / 2 / 3 (#, ##, ###)
+                val isH3 = trimmed.startsWith("### ")
+                val isH2 = trimmed.startsWith("## ")
+                val isH1 = trimmed.startsWith("# ")
+
+                if (isH3 || isH2 || isH1) {
+                    val headerClean = trimmed
+                        .replace(Regex("^#+\\s*"), "")
+                        .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
+                        .trim()
+
+                    Text(
+                        text = cleanMarkdownAsterisks(headerClean),
+                        fontFamily = GoogleSans,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
+                        lineHeight = if (isH1) 26.sp else if (isH2) 23.sp else 21.sp,
+                        color = textPrimary,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                    )
+                } else {
+                    val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
+                    val isNumbered = trimmed.matches(Regex("^\\d+\\..*"))
+
+                    if (isBullet) {
+                        val bulletBody = trimmed
+                            .removePrefix("•")
+                            .removePrefix("- ")
+                            .removePrefix("* ")
+                            .trim()
+                        val annotatedLine = remember(bulletBody, isDark, accent) { parseMarkdownAnnotatedString(bulletBody, isDark, accent) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = annotatedLine,
+                                fontFamily = GoogleSans,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                textAlign = TextAlign.Start,
+                                style = TextStyle(
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineBreak = LineBreak.Paragraph,
+                                    hyphens = Hyphens.Auto
+                                ),
+                                color = textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else if (isNumbered) {
+                        val numberPrefix = Regex("^(\\d+\\.)\\s*").find(trimmed)?.groupValues?.get(1) ?: "1."
+                        val numberedBody = trimmed.removePrefix(numberPrefix).trim()
+                        val annotatedLine = remember(numberedBody, isDark, accent) { parseMarkdownAnnotatedString(numberedBody, isDark, accent) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = numberPrefix,
+                                fontFamily = GoogleSans,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                lineHeight = 21.sp,
+                                color = accent
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = annotatedLine,
+                                fontFamily = GoogleSans,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                textAlign = TextAlign.Start,
+                                style = TextStyle(
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineBreak = LineBreak.Paragraph,
+                                    hyphens = Hyphens.Auto
+                                ),
+                                color = textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        val annotatedLine = remember(trimmed, isDark, accent) { parseMarkdownAnnotatedString(trimmed, isDark, accent) }
+                        Text(
                             text = annotatedLine,
                             fontFamily = GoogleSans,
                             fontSize = 14.sp,
-                            lineHeight = 21.sp,
+                            lineHeight = 21.5.sp,
                             textAlign = TextAlign.Start,
                             style = TextStyle(
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1564,44 +1590,41 @@ internal fun RichMarkdownBody(
                                 hyphens = Hyphens.Auto
                             ),
                             color = textPrimary,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
                         )
                     }
-                } else {
-                    val annotatedLine = parseMarkdownAnnotatedString(trimmed, isDark)
-                    Text(
-                        text = annotatedLine,
-                        fontFamily = GoogleSans,
-                        fontSize = 14.sp,
-                        lineHeight = 21.5.sp,
-                        textAlign = TextAlign.Start,
-                        style = TextStyle(
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            lineBreak = LineBreak.Paragraph,
-                            hyphens = Hyphens.Auto
-                        ),
-                        color = textPrimary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                    )
                 }
             }
         }
 
-        // Render trailing code block if stream cut off
+        // Show a partial Markdown table or code block while the stream is still open.
         if (inCodeBlock && codeLines.isNotEmpty()) {
-            MarkdownCodeBlockCard(
-                language = codeLanguage,
-                code = codeLines.joinToString("\n"),
-                isDark = isDark
-            )
+            MarkdownRevealBlock(codeStart, revealBlocks) {
+                MarkdownCodeBlockCard(codeLanguage, codeLines.joinToString("\n"), isDark)
+            }
         }
 
-        // Render trailing table if any
         if (inTable && tableLines.isNotEmpty()) {
-            MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+            MarkdownRevealBlock(tableStart, revealBlocks) {
+                MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+            }
         }
+    }
+}
+
+/** Fade in a new block without delaying tokens or flashing the text already on screen. */
+@Composable
+private fun MarkdownRevealBlock(index: Int, enabled: Boolean, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    key(index) {
+        val opacity = remember { Animatable(0.38f) }
+        LaunchedEffect(Unit) { opacity.animateTo(1f, tween(155, easing = LinearOutSlowInEasing)) }
+        Box(Modifier.graphicsLayer { alpha = opacity.value }) { content() }
     }
 }
 
@@ -1697,7 +1720,11 @@ internal fun MarkdownCodeBlockCard(
  * Parses markdown inline markers (`inline code`, ***bold italic***, **bold**, *italic*) into styled AnnotatedString
  * while stripping unformatted garbage like ***, ###, or raw HTML tags.
  */
-internal fun parseMarkdownAnnotatedString(raw: String, isDark: Boolean = true): AnnotatedString {
+internal fun parseMarkdownAnnotatedString(
+    raw: String,
+    isDark: Boolean = true,
+    accent: Color = Color(0xFF9B72CB)
+): AnnotatedString {
     // 1. Clean HTML tags and leading header markers in paragraph context
     var clean = raw
         .replace(Regex("(?i)<br\\s*/?>"), " ")
@@ -1734,7 +1761,7 @@ internal fun parseMarkdownAnnotatedString(raw: String, isDark: Boolean = true): 
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             background = if (isDark) Color(0xFF2B2838) else Color(0xFFE8E4F3),
-                            color = Color(0xFF9B72CB)
+                            color = accent
                         )
                     ) {
                         append(" $inlineCode ")
