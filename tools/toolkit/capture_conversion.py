@@ -242,8 +242,9 @@ def inspect_image_and_camera():
         tap("While using the app", retries=1)
     except RuntimeError:
         pass
-    capture("08-camera", "Capture page", "Take photo", "Capture")
-    tap("Capture page", "Take photo", "Capture")
+    find(("Edges detected", "Fit the page inside the guides"), retries=12)
+    capture("08-camera", "Capture page")
+    tap("Capture page")
     time.sleep(2)
     capture("09-camera-captured", "Review · 1", "~Review 1 captured")
     tap("~Review")
@@ -266,11 +267,14 @@ fixture_pdf(OUT / FIXTURE)
 sample_workbook(OUT / WORKBOOK)
 install_fixture(FIXTURE)
 install_fixture(WORKBOOK)
-for name, flow in [('pdf-flow', inspect_pdf), ('excel-flow', inspect_excel), ('image-camera-flow', inspect_image_and_camera)]:
+flows = [('image-camera-flow', inspect_image_and_camera)] if os.environ.get("TOOLKIT_CAMERA_ONLY") == "1" else [
+    ('pdf-flow', inspect_pdf), ('excel-flow', inspect_excel), ('image-camera-flow', inspect_image_and_camera)
+]
+for name, flow in flows:
     if not try_capture(name, flow):
         return_toolkit()
     else:
         MANIFEST['screens'][name] = {"status": "passed"}
         save_manifest()
-if any(MANIFEST['screens'].get(name,{}).get('status') != 'passed' for name in ('pdf-flow', 'excel-flow', 'image-camera-flow')):
+if any(MANIFEST['screens'].get(name,{}).get('status') != 'passed' for name, _ in flows):
     sys.exit("One or more native converter checks did not pass.")
