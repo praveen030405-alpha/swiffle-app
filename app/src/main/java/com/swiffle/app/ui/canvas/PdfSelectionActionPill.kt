@@ -1,10 +1,14 @@
 package com.swiffle.app.ui.canvas
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -37,24 +40,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.swiffle.app.R
 import com.swiffle.app.theme.GoogleSans
-import com.swiffle.app.ui.components.swiffleLiquidGlass
 
-/** The PDF selection toolbar keeps three primary controls visible without horizontal scrolling. */
+/** A single native-like row, with secondary actions in overflow as space permits. */
 @Composable
 internal fun PdfSelectionActionPill(
     modifier: Modifier,
     isDark: Boolean,
+    growsAboveText: Boolean,
     maxWidth: Dp,
     overflowExpanded: Boolean,
     onOverflowChange: (Boolean) -> Unit,
@@ -69,36 +76,46 @@ internal fun PdfSelectionActionPill(
     onReadAloud: () -> Unit,
     onShare: () -> Unit
 ) {
-    val textColor = if (isDark) Color(0xFFF7EFF3) else Color(0xFF2B1924)
-    val askColor = if (isDark) Color(0xFFFFB3C9) else Color(0xFFA91850)
-    val askFill = if (isDark) Color(0x32FF8BB5) else Color(0x17B71A51)
+    val textColor = if (isDark) Color(0xFFF7F3F4) else Color(0xFF282127)
+    val surfaceColor = if (isDark) Color(0xFF242226) else Color(0xFFFFFAFC)
+    val outlineColor = if (isDark) Color(0x24FFFFFF) else Color(0x180F0308)
     val fontScale = LocalDensity.current.fontScale
-    val labelsFit = maxWidth >= 344.dp && fontScale <= 1.2f
-    val askLabelFits = maxWidth >= 275.dp && fontScale <= 1.45f
-    val inlineHighlight = canHighlight && maxWidth >= 212.dp
+    val labelsFit = maxWidth >= (205 + 52 * (fontScale - 1f).coerceAtLeast(0f)).dp
+    val readAloudFits = labelsFit && maxWidth >=
+        (315 + 170 * (fontScale - 1f).coerceAtLeast(0f)).dp
     val appear = remember { MutableTransitionState(false).apply { targetState = true } }
     val highlightLabel = if (removeHighlight) "Remove highlight" else "Highlight"
     AnimatedVisibility(
         visibleState = appear,
         modifier = modifier,
-        enter = scaleIn(initialScale = 0.93f, animationSpec = tween(165)) + fadeIn(tween(125))
+        enter = scaleIn(
+            initialScale = 0.95f,
+            transformOrigin = TransformOrigin(0.5f, if (growsAboveText) 1f else 0f),
+            animationSpec = tween(120, easing = FastOutSlowInEasing)
+        ) + fadeIn(tween(82))
     ) {
         Row(
             modifier = Modifier
                 .shadow(elevation = 8.dp, shape = CircleShape)
-                .swiffleLiquidGlass(CircleShape, isDark, readableBackdrop = true)
+                .clip(CircleShape)
+                .background(surfaceColor)
+                .border(1.dp, outlineColor, CircleShape)
                 .padding(horizontal = 4.dp, vertical = 2.dp)
                 .testTag("pdf_selection_actions"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            SelectionPillAction("Copy", Icons.Filled.ContentCopy, onCopy, textColor, labelsFit)
-            SelectionPillAction("Ask Swiffle", Icons.Filled.ChatBubbleOutline, onAsk, askColor, askLabelFits, askFill)
-            if (inlineHighlight) {
-                SelectionPillAction(
-                    highlightLabel, Icons.Filled.Highlight, onHighlight, textColor, labelsFit && !removeHighlight
+            SelectionPillAction("Copy", onCopy, textColor, labelsFit, showIconWithLabel = false) { description ->
+                Icon(Icons.Filled.ContentCopy, description, modifier = Modifier.size(17.dp))
+            }
+            SelectionPillAction("Ask Swiffle", onAsk, textColor, labelsFit) { description ->
+                Image(
+                    painterResource(R.drawable.ic_swiffle_logo),
+                    contentDescription = description,
+                    modifier = Modifier.size(17.dp)
                 )
             }
+            if (readAloudFits) SelectionPillAction("Read aloud", onReadAloud, textColor, showLabel = true)
             Box {
                 IconButton(onClick = { onOverflowChange(true) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, "More selection actions", tint = textColor, modifier = Modifier.size(20.dp))
@@ -112,7 +129,7 @@ internal fun PdfSelectionActionPill(
                         onOverflowChange(false)
                         action()
                     }
-                    if (canHighlight && !inlineHighlight) {
+                    if (canHighlight) {
                         SelectionMenuAction(highlightLabel, Icons.Filled.Highlight, textColor) { invoke(onHighlight) }
                     }
                     SelectionMenuAction("Select all", Icons.Filled.SelectAll, textColor) { invoke(onSelectAll) }
@@ -122,7 +139,9 @@ internal fun PdfSelectionActionPill(
                         }
                     }
                     SelectionMenuAction("Edit text", Icons.Filled.Edit, textColor) { invoke(onEdit) }
-                    SelectionMenuAction("Read aloud", Icons.Filled.GraphicEq, textColor) { invoke(onReadAloud) }
+                    if (!readAloudFits) {
+                        SelectionMenuAction("Read aloud", Icons.Filled.GraphicEq, textColor) { invoke(onReadAloud) }
+                    }
                     SelectionMenuAction("Share text", Icons.Filled.Share, textColor) { invoke(onShare) }
                 }
             }
@@ -133,19 +152,19 @@ internal fun PdfSelectionActionPill(
 @Composable
 private fun SelectionPillAction(
     label: String,
-    icon: ImageVector,
     onClick: () -> Unit,
     tint: Color,
     showLabel: Boolean,
-    fill: Color = Color.Transparent
+    showIconWithLabel: Boolean = true,
+    contentIcon: (@Composable (String?) -> Unit)? = null
 ) {
     if (!showLabel) {
         IconButton(
             onClick = onClick,
             modifier = Modifier.size(48.dp),
-            colors = IconButtonDefaults.iconButtonColors(containerColor = fill, contentColor = tint)
+            colors = IconButtonDefaults.iconButtonColors(contentColor = tint)
         ) {
-            Icon(icon, label, modifier = Modifier.size(17.dp))
+            contentIcon?.invoke(label)
         }
         return
     }
@@ -153,11 +172,13 @@ private fun SelectionPillAction(
         onClick = onClick,
         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
         shape = CircleShape,
-        colors = ButtonDefaults.textButtonColors(containerColor = fill, contentColor = tint),
+        colors = ButtonDefaults.textButtonColors(contentColor = tint),
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
-        Icon(icon, null, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(5.dp))
+        if (showIconWithLabel && contentIcon != null) {
+            contentIcon(null)
+            Spacer(Modifier.width(4.dp))
+        }
         Text(
             label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontFamily = GoogleSans, fontSize = 13.sp, fontWeight = FontWeight.SemiBold

@@ -1138,7 +1138,7 @@ fun PdfCanvasScreen(
 
     val selectionController = remember(pdfUri) { SelectionController() }
     var selectionReadJob by remember(pdfUri) { mutableStateOf<Job?>(null) }
-    val selectionReadMutex = remember { Mutex() }
+    val selectionReadMutex = remember(pdfUri) { Mutex() }
     val selectionPageCache = remember(pdfUri) { LinkedHashMap<Int, PageTextModel>(4, 0.75f, true) }
     val currentSelection = selectionController.currentSelection
     val draggingHandle = selectionController.draggingHandle
@@ -2810,6 +2810,34 @@ fun PdfCanvasScreen(
 
     val latestReaderVisibility by rememberUpdatedState(visibilityStateState.value)
 
+    // Warm the active page ahead of a press. Cache access and publication stay on
+    // Main; extraction stays on I/O. A press joining this work cannot index twice.
+    suspend fun loadSelectionPage(page: Int, nativeSession: Long, password: String?): PageTextModel {
+        return selectionReadMutex.withLock {
+            selectionPageCache[page] ?: withContext(Dispatchers.IO) {
+                readSelectionGeometry(context, pdfUri, page, password)
+                    ?: PageTextModelCache.getOrBuild(page, nativeSession)
+            }.also { model ->
+                if (model.words.isNotEmpty() && model.glyphCount <= 25_000) {
+                    selectionPageCache[page] = model
+                    while (selectionPageCache.size > 3) {
+                        selectionPageCache.remove(selectionPageCache.keys.first())
+                    }
+                }
+            }
+        }
+    }
+
+    val selectionWarmPage = visibilityStateState.value.currentPage
+    LaunchedEffect(pdfUri, pdfReloadGeneration, pageCount, selectionWarmPage, pdfNativePtr, submittedPassword) {
+        if (selectionWarmPage !in 1..pageCount || selectionPageCache.containsKey(selectionWarmPage)) {
+            return@LaunchedEffect
+        }
+        // Skip quickly paged-over documents and let opening renders start first.
+        delay(120)
+        loadSelectionPage(selectionWarmPage, pdfNativePtr, submittedPassword)
+    }
+
     // Synchronize currentPage state cleanly without mutating state inside derivedStateOf
     LaunchedEffect(visibilityStateState.value.currentPage) {
         val newPage = visibilityStateState.value.currentPage
@@ -3778,6 +3806,7 @@ fun PdfCanvasScreen(
                                     } else false
 
                                     if (!wasZooming && !selectionController.isHandleDragging && draggingHandle == null && !isTouchNearHandle && (abs(zoom - 1f) > 0.01f || pan.getDistance() > 3f)) {
+                                        selectionReadJob?.cancel()
                                         wasZooming = true
                                     }
 
@@ -4385,25 +4414,29 @@ fun PdfCanvasScreen(
                                         val pdfY = ((longPressOffset.y - screenTop) / scale) / pdfScaleY
 
                                         val page = pageIdx + 1
-                                        val nativeSession = pdfNativePtr
-                                        val password = submittedPassword
-                                        selectionReadJob = scope.launch {
-                                            val pageModel = selectionPageCache[page] ?: withContext(Dispatchers.IO) {
-                                                selectionReadMutex.withLock {
-                                                    readSelectionGeometry(context, pdfUri, page, password)
-                                                        ?: PageTextModelCache.getOrBuild(page, nativeSession)
-                                                }
-                                            }.also { model ->
-                                                if (model.words.isNotEmpty() && model.glyphCount <= 25_000) {
-                                                    selectionPageCache[page] = model
-                                                    while (selectionPageCache.size > 3) {
-                                                        selectionPageCache.remove(selectionPageCache.keys.first())
-                                                    }
-                                                }
-                                            }
-                                            if (!isEditModeActive &&
-                                                selectionController.selectWord(page, pageModel, pdfX, pdfY)) {
+                                        val pressedScale = scale
+                                        val pressedOffset = Offset(offsetX, offsetY)
+                                        val pressedWidth = screenWidth
+                                        val pressedHeight = screenHeight
+                                        fun selectAtPress(model: PageTextModel) {
+                                            // A cold-page read can finish after another pan, pinch or jump.
+                                            // Never open the action pill over an unrelated viewport.
+                                            if (!isEditModeActive && !selectionController.isHandleDragging &&
+                                                scale == pressedScale && Offset(offsetX, offsetY) == pressedOffset &&
+                                                screenWidth == pressedWidth && screenHeight == pressedHeight &&
+                                                selectionController.selectWord(page, model, pdfX, pdfY)) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        }
+                                        val ready = selectionPageCache[page]
+                                        if (ready != null) {
+                                            // Already warmed: select in the long-press callback itself.
+                                            selectAtPress(ready)
+                                        } else {
+                                            val nativeSession = pdfNativePtr
+                                            val password = submittedPassword
+                                            selectionReadJob = scope.launch {
+                                                selectAtPress(loadSelectionPage(page, nativeSession, password))
                                             }
                                         }
                                         break
@@ -6162,8 +6195,13 @@ fun PdfCanvasScreen(
         // Keep a compact selection toolbar close to the selected text, even
         // near the page edges. All secondary actions live in native overflow.
         val activeSelection = currentSelection
+        // A stationary long press also counts as interaction, so only actual
+        // transform movement (or handle drag) hides the native-style action pill.
+        val isSelectionViewportMoving = isUserInteracting &&
+            (abs(scale - settledScale) > 0.001f || abs(offsetX - settledOffsetX) > 1f ||
+                abs(offsetY - settledOffsetY) > 1f)
         val showSelectionToolbar = activeSelection != null && activeSelection.rects.isNotEmpty() &&
-            draggingHandle == null && screenWidth > 0f && screenHeight > 0f &&
+            !isSelectionViewportMoving && draggingHandle == null && screenWidth > 0f && screenHeight > 0f &&
             activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages
         LaunchedEffect(showSelectionToolbar) {
             if (!showSelectionToolbar) showSelectionOverflow = false
@@ -6222,6 +6260,7 @@ fun PdfCanvasScreen(
                         toolbarHeight = it.height.toFloat()
                     },
                 isDark = isDark,
+                growsAboveText = y < selectionTop,
                 maxWidth = with(density) { actualWidth.toDp() },
                 overflowExpanded = showSelectionOverflow,
                 onOverflowChange = { showSelectionOverflow = it },
