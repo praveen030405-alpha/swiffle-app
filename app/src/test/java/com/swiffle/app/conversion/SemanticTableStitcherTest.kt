@@ -106,5 +106,22 @@ class SemanticTableStitcherTest {
         assertEquals("1.1", masterTable.rows[0][0].text)
         assertEquals("1.2", masterTable.rows[1][0].text)
     }
+
+    @Test
+    fun numberedHeaderlessTablePreservesFirstRow() {
+        val columns = listOf(
+            LatticeColumn(0, 0f, 100f, 100f),
+            LatticeColumn(1, 100f, 300f, 200f)
+        )
+        val row = LatticeRow(0, listOf(
+            LatticeCell(0, 0, "2.1", CellDataType.TEXT, bounds = LatticeRect(0f, 0f, 50f, 20f)),
+            LatticeCell(0, 1, "Materials", CellDataType.TEXT, bounds = LatticeRect(100f, 0f, 250f, 20f))
+        ), 10f, 0f, 20f, false)
+        val grid = ReconstructedTableGrid(listOf(row), columns, 0, 500f, 800f)
+        val table = SemanticTableStitcher.stitchTables(listOf(grid)).single()
+        assertEquals(listOf("Column 1", "Column 2"), table.columnHeaders)
+        assertEquals(listOf("2.1", "Materials"), table.rows.single().map { it.text })
+    }
+
 }
 

@@ -174,7 +174,7 @@ object SemanticTableStitcher {
             }
         }
 
-        if (headerRows.isEmpty() && dataRows.isNotEmpty()) {
+        if (headerRows.isEmpty() && dataRows.isNotEmpty() && !isNumberedDataRow(dataRows.first())) {
             headerRows.add(dataRows.removeAt(0))
         }
 
@@ -209,18 +209,16 @@ object SemanticTableStitcher {
         }
     }
 
-    private fun isHeaderLikeRow(row: LatticeRow, isFirstCandidate: Boolean): Boolean {
-        val firstCellText = row.cells.firstOrNull()?.rawText?.trim().orEmpty()
-        if (ITEM_SEQUENCE_PATTERN.matcher(firstCellText).matches() && row.cells.size >= 2) {
-            // Check if the rest of the row has numbers (which makes it a numbered data row like "1 | Widget | $10.00")
-            val hasNumbers = row.cells.drop(1).any {
-                it.dataType == CellDataType.NUMERIC ||
-                it.dataType == CellDataType.CURRENCY ||
-                it.dataType == CellDataType.PERCENTAGE
-            }
-            if (hasNumbers) return false
-        }
+    // Item codes such as 1.2 can be extracted as TEXT even in real data rows.
+    // Never consume one as a guessed header, including on a continuation page.
+    private fun isNumberedDataRow(row: LatticeRow): Boolean {
+        if (row.cells.size < 2 || row.cells.count { it.isHeader } * 2 > row.cells.size) return false
+        val lead = row.cells.minBy { it.columnIndex }.rawText.trim()
+        return ITEM_SEQUENCE_PATTERN.matcher(lead).matches()
+    }
 
+    private fun isHeaderLikeRow(row: LatticeRow, isFirstCandidate: Boolean): Boolean {
+        if (isNumberedDataRow(row)) return false
         val textCount = row.cells.count { it.dataType == CellDataType.TEXT }
         val numCount = row.cells.count {
             it.dataType == CellDataType.NUMERIC ||
