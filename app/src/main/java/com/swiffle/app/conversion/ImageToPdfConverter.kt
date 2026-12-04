@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
 import kotlin.math.roundToInt
 
 /**
@@ -80,6 +82,7 @@ object ImageToPdfConverter {
     ): kotlin.Result<Result> = withContext(Dispatchers.IO) {
         runCatching {
             PDFBoxResourceLoader.init(context)
+            require(pages.isNotEmpty()) { "Add at least one photo or scan to convert." }
             val doc = PDDocument()
 
             val jpegQuality = when (quality) {
@@ -93,7 +96,7 @@ object ImageToPdfConverter {
                     onProgress?.invoke(index + 1, pages.size, "Preparing image ${index + 1} of ${pages.size}...")
 
                     val sourceBitmap = loadAndCorrectBitmap(context, pageInput.uri, pageInput.rotationDegrees)
-                        ?: return@forEachIndexed
+                        ?: throw IOException("Page ${index + 1} could not be read. Replace or remove it, then try again.")
 
                     val bmpW = sourceBitmap.width.toFloat()
                     val bmpH = sourceBitmap.height.toFloat()
@@ -176,7 +179,7 @@ object ImageToPdfConverter {
                     sourceBitmap.recycle()
                 }
 
-                // Apply genuine 128-bit AES PDF password protection if specified
+                // Never emit an unprotected PDF if the user asked for protection.
                 if (!password.isNullOrBlank()) {
                     try {
                         val ap = AccessPermission()
@@ -184,14 +187,21 @@ object ImageToPdfConverter {
                         spp.encryptionKeyLength = 128
                         spp.permissions = ap
                         doc.protect(spp)
-                    } catch (e: Throwable) {
-                        android.util.Log.e("ImageToPdfConverter", "Failed to encrypt PDF with password", e)
+                    } catch (e: Exception) {
+                        throw IOException("Password protection failed. No PDF was saved.", e)
                     }
                 }
 
-                outputFile.parentFile?.mkdirs()
-                FileOutputStream(outputFile).use { outStream ->
-                    doc.save(outStream)
+                val directory = outputFile.absoluteFile.parentFile ?: throw IOException("Output folder unavailable.")
+                directory.mkdirs()
+                val pending = File.createTempFile(".swiffle-scan-", ".tmp", directory)
+                try {
+                    FileOutputStream(pending).use { outStream -> doc.save(outStream) }
+                    Files.move(pending.toPath(), outputFile.toPath())
+                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    throw IOException("A PDF with this name already exists. Choose a different file name.")
+                } finally {
+                    pending.delete()
                 }
             } finally {
                 doc.close()
@@ -227,29 +237,33 @@ object ImageToPdfConverter {
                 BitmapFactory.decodeStream(stream, null, options)
             } ?: return null
 
-            // Detect EXIF orientation
-            val exifRotation = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val exif = ExifInterface(stream)
-                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                    ExifInterface.ORIENTATION_ROTATE_90  -> 90f
-                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                    else -> 0f
+            // Some perfectly valid photos have no EXIF metadata; decoding them is still valid.
+            val orientation = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    ExifInterface(stream).let { it.rotationDegrees.toFloat() to it.isFlipped }
                 }
-            } ?: 0f
+            }.getOrNull()
+            val (exifRotation, flipped) = orientation ?: (0f to false)
 
             val totalRotation = ((exifRotation + manualRotation) % 360f + 360f) % 360f
 
-            if (totalRotation == 0f) {
+            if (totalRotation == 0f && !flipped) {
                 rawBitmap
             } else {
-                val matrix = Matrix().apply { postRotate(totalRotation) }
-                val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-                rawBitmap.recycle()
-                rotated
+                val matrix = Matrix().apply {
+                    if (flipped) postScale(-1f, 1f)
+                    postRotate(totalRotation)
+                }
+                try {
+                    Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+                        .also { if (it !== rawBitmap) rawBitmap.recycle() }
+                } catch (e: Exception) {
+                    rawBitmap.recycle()
+                    throw e
+                }
             }
         } catch (t: Throwable) {
-            android.util.Log.e("ImageToPdf", "Failed to decode $uri", t)
+            android.util.Log.e("ImageToPdf", "Failed to decode an input photo", t)
             null
         }
     }

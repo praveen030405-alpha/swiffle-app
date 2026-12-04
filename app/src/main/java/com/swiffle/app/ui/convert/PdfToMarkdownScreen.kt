@@ -110,6 +110,7 @@ import com.swiffle.app.conversion.PdfToMarkdownConfig
 import com.swiffle.app.conversion.PdfToMarkdownEngine
 import com.swiffle.app.conversion.PdfToMarkdownProgress
 import com.swiffle.app.conversion.PdfToMarkdownResult
+import com.swiffle.app.conversion.pdfMarkdownReviewNotices
 import com.swiffle.app.theme.ClaudeSans
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.RichMarkdownBody
@@ -928,6 +929,29 @@ private fun ConversionResultCard(
             }
             if (result.headersFootersStripped > 0) {
                 MetricPill("${result.headersFootersStripped} chrome lines stripped", tokens)
+            }
+        }
+
+        val reviewNotices = remember(result) {
+            pdfMarkdownReviewNotices(
+                result.ocrReviewPages,
+                result.pagesWithoutExtractedText,
+                result.xfaValuesNotExported
+            )
+        }
+        if (reviewNotices.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.accentRose.copy(alpha = if (tokens.isDark) 0.13f else 0.07f))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("Review recommended", fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                for (notice in reviewNotices) {
+                    Text(notice, color = tokens.textSecondary, fontSize = 13.sp)
+                }
             }
         }
 

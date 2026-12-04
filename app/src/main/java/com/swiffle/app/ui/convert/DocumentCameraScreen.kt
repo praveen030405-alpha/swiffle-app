@@ -1,5 +1,7 @@
 package com.swiffle.app.ui.convert
 
+import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
+
 import android.net.Uri
 import android.app.Activity
 import android.widget.Toast
@@ -233,7 +235,9 @@ private fun analyzeFrameForDocument(
 @Composable
 fun FluentCameraScannerSheet(
     initialMode: ScannerMode = ScannerMode.DOCS,
+    replaceSinglePage: Boolean = false,
     onCapture: (Uri) -> Unit,
+    onChoosePhotos: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     val context        = LocalContext.current
@@ -267,6 +271,7 @@ fun FluentCameraScannerSheet(
     var isTorchOn by remember { mutableStateOf(false) }
     var hasTorch by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf(false) }
+    var cameraGeneration by remember { mutableIntStateOf(0) }
     var waitingForDifferentPage by remember { mutableStateOf(false) }
     var lastCaptureQuad by remember { mutableStateOf<DetectedQuad?>(null) }
     var isAutoCapture by remember { mutableStateOf(false) }
@@ -401,6 +406,18 @@ fun FluentCameraScannerSheet(
         })
     }
 
+    fun retryCamera() {
+        unbindCamera[0]?.invoke()
+        unbindCamera[0] = null
+        cameraControl = null
+        imageCapture = null
+        cameraError = false
+        hasTorch = false
+        isTorchOn = false
+        detectedQuad = DetectedQuad()
+        cameraGeneration++
+    }
+
     // Auto-capture watcher
     LaunchedEffect(detectedQuad, isAutoCapture, isCapturingNow, launchingAutoCrop, pendingScan) {
         if (!isAutoCapture || isCapturingNow || launchingAutoCrop || pendingScan != null) {
@@ -494,11 +511,15 @@ fun FluentCameraScannerSheet(
             IconButton(onClose, enabled = !isCapturingNow) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Close camera", tint = Color.White)
             }
-            Text(if (scannerMode == ScannerMode.DOCS) "Scan document" else "Scan ID",
+            Text(when {
+                replaceSinglePage -> "Retake page"
+                scannerMode == ScannerMode.DOCS -> "Scan document"
+                else -> "Scan ID"
+            },
                 Modifier.weight(1f).padding(start = 4.dp), color = Color.White,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (compact) TextButton(
+            if (compact && !replaceSinglePage) TextButton(
                 onClick = {
                     scannerMode = if (scannerMode == ScannerMode.DOCS) ScannerMode.ID_CARD else ScannerMode.DOCS
                     currentIdSide = IdCardSide.FRONT
@@ -542,7 +563,8 @@ fun FluentCameraScannerSheet(
         ) {
 
             // CameraX Viewfinder with Real-Time Frame Analysis
-            AndroidView(
+            val generation = cameraGeneration
+            key(generation) { AndroidView(
                 factory = { ctx ->
                     val previewView = PreviewView(ctx).apply {
                         // TextureView lets the smooth Compose route transition keep the preview
@@ -551,7 +573,7 @@ fun FluentCameraScannerSheet(
                     }
                     val camFuture = ProcessCameraProvider.getInstance(ctx)
                     camFuture.addListener({
-                        if (!active.get()) return@addListener
+                        if (!active.get() || generation != cameraGeneration) return@addListener
                         val provider = runCatching { camFuture.get() }.getOrElse {
                             cameraError = true
                             return@addListener
@@ -615,7 +637,7 @@ fun FluentCameraScannerSheet(
                     previewView
                 },
                 modifier = Modifier.fillMaxSize()
-            )
+            ) }
 
             // Live Dynamic Document Contour Overlay
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -685,7 +707,28 @@ fun FluentCameraScannerSheet(
             if (flashAnim.value > 0.01f) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAnim.value * 0.42f)))
             }
-            Surface(
+            if (imageCapture == null && !cameraError) {
+                SwiffleBrandedLoadingIndicator(Modifier.align(Alignment.Center), size = 42.dp,
+                    label = null, tint = brandAccent)
+            }
+            if (cameraError) {
+                Surface(
+                    modifier = Modifier.align(Alignment.Center).padding(14.dp).widthIn(max = 310.dp),
+                    color = chrome, shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Camera unavailable", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (!compact) Text(
+                            if (onChoosePhotos != null) "Try again or use photos already on this device." else "Close any other app using the camera and try again.",
+                            color = muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = ::retryCamera, modifier = Modifier.heightIn(min = 48.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = brandAccent)) { Text("Try again") }
+                    }
+                }
+            } else Surface(
                 modifier = Modifier.align(if (compact) Alignment.TopCenter else Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 color = Color(0xDA161619), shape = RoundedCornerShape(20.dp)
@@ -696,7 +739,7 @@ fun FluentCameraScannerSheet(
         }
 
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp)) {
-            if (!compact) {
+            if (!compact && !replaceSinglePage) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 2.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
@@ -709,6 +752,10 @@ fun FluentCameraScannerSheet(
                         onClick = { scannerMode = ScannerMode.ID_CARD; currentIdSide = IdCardSide.FRONT },
                         enabled = capturedCount == 0 && !isCapturingNow, modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("ID card", color = if (scannerMode == ScannerMode.ID_CARD) brandAccent else muted) }
+                    if (onChoosePhotos != null) TextButton(
+                        onClick = { launchGmsAiScanner() }, enabled = !isCapturingNow && !launchingAutoCrop,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Google scan", color = muted) }
                 }
             }
             Row(
@@ -716,13 +763,14 @@ fun FluentCameraScannerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { launchGmsAiScanner() }, enabled = !isCapturingNow && !launchingAutoCrop,
+                    if (!replaceSinglePage) TextButton(
+                        onClick = { if (onChoosePhotos != null) onChoosePhotos() else launchGmsAiScanner() },
+                        enabled = !isCapturingNow && !launchingAutoCrop,
                         modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 4.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(ScanFrame, null, tint = brandAccent, modifier = Modifier.size(21.dp))
-                            Text("Google scan", color = muted, style = MaterialTheme.typography.labelSmall,
+                            Icon(if (onChoosePhotos == null) ScanFrame else ScanPhotos, null, tint = brandAccent, modifier = Modifier.size(21.dp))
+                            Text(if (onChoosePhotos == null) "Google scan" else "Choose images", color = muted, style = MaterialTheme.typography.labelSmall,
                                 textAlign = TextAlign.Center)
                         }
                     }
@@ -743,7 +791,7 @@ fun FluentCameraScannerSheet(
                     }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
+                    if (!replaceSinglePage) TextButton(
                         onClick = { onClose() },
                         enabled = capturedCount > 0 && !isCapturingNow,
                         modifier = Modifier.heightIn(min = 48.dp).semantics {
@@ -778,6 +826,7 @@ fun FluentCameraScannerSheet(
         }
         ScanPageReview(
             uri = candidate.uri,
+            replacing = replaceSinglePage,
             onRetake = ::retake,
             onAddPage = { pageUri ->
                 if (pendingScan === candidate && active.get()) {
@@ -787,7 +836,10 @@ fun FluentCameraScannerSheet(
                     onCapture(pageUri)
                     lastCapturedUri = pageUri
                     capturedCount++
-                    if (scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.FRONT) {
+                    if (replaceSinglePage) {
+                        isAutoCapture = false
+                        onClose()
+                    } else if (scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.FRONT) {
                         currentIdSide = IdCardSide.BACK
                         waitingForDifferentPage = lastCaptureQuad != null
                     } else if (scannerMode == ScannerMode.ID_CARD) {
@@ -815,3 +867,5 @@ private val ScanFrame = scanVector("Auto crop",
     "M4 9V6a2 2 0 0 1 2-2h3 M15 4h3a2 2 0 0 1 2 2v3 M20 15v3a2 2 0 0 1-2 2h-3 M9 20H6a2 2 0 0 1-2-2v-3 M12 8l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3z")
 private val ScanStack = scanVector("Pages",
     "M8 3h11a1 1 0 0 1 1 1v12 M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M7 12h6 M7 16h6")
+private val ScanPhotos = scanVector("Photos",
+    "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M3 16l6-6 4 4 3-3 5 5 M8 8h.01")

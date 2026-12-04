@@ -31,7 +31,7 @@ val TextPrimaryLight          = Color(0xFF1C1B1B)
 val TextSecondaryLight        = Color(0xFF5F5757)
 val TextDisabledLight         = Color(0xFFA39B9B)
 val BorderDefaultLight        = Color(0xFFD8CECE)
-val BorderFocusLight          = Color(0xFFDE3163)
+val BorderFocusLight          = Maroon700
 
 // 3. Semantic Dark Mode Tokens (Section 2.1 — True Black Base)
 val BgPageDark                = Color(0xFF000000)
@@ -45,6 +45,8 @@ val TextSecondaryDark         = Color(0xFFB8B8B8)
 val TextDisabledDark          = Color(0xFF6B6B6B)
 val BorderDefaultDark         = Color(0xFF2E2E2E)
 val BorderFocusDark           = Color(0xFFF27A9C)
+val ControlOutlineLight       = Color(0xFF7D7076)
+val ControlOutlineDark        = Color(0xFF9B848F)
 
 // 4. Semantic Status Tokens (Light / Dark)
 val StatusSuccessLight        = Color(0xFF2E7D32)
@@ -88,11 +90,11 @@ val LightSwiffleTokens = SwiffleSemanticColors(
     surfaceContainerLow  = SurfaceContainerLowLight,
     surfaceContainer     = SurfaceContainerLight,
     surfaceContainerHigh = SurfaceContainerHighLight,
-    primary              = Maroon600,
+    primary              = Maroon500,
     onPrimary            = Color(0xFFFFFFFF),
     primaryContainer     = Maroon100,
     onPrimaryContainer   = Maroon900,
-    primaryAccent        = Maroon600,
+    primaryAccent        = Maroon700,
     secondaryContainer   = SecondaryContainerLight,
     onSecondaryContainer = TextPrimaryLight,
     textPrimary          = TextPrimaryLight,
@@ -113,7 +115,7 @@ val DarkSwiffleTokens = SwiffleSemanticColors(
     surfaceContainerLow  = SurfaceContainerLowDark,
     surfaceContainer     = SurfaceContainerDark,
     surfaceContainerHigh = SurfaceContainerHighDark,
-    primary              = Maroon600,
+    primary              = Maroon500,
     onPrimary            = Color(0xFFFFFFFF),
     primaryContainer     = Maroon800,
     onPrimaryContainer   = Maroon100,

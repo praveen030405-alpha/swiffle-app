@@ -54,6 +54,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -84,6 +85,8 @@ import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiStreamEvent
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
+import com.swiffle.app.auth.AuthState
+import com.swiffle.app.auth.OrigamiAuth
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.ui.canvas.SwiffleChatMessage
 import com.swiffle.app.ui.canvas.PDF_SOURCE_RULES
@@ -104,6 +107,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
 
@@ -124,6 +128,16 @@ fun SwiffleAiChatScreen(
     val aiEngine = remember { SwiffleAiEngine(context) }
 
     var currentSessionId by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    val authState by OrigamiAuth.authState.collectAsState()
+    val account = authState as? AuthState.Authenticated
+    val displayName = remember(context, authState) {
+        account?.displayName ?: OrigamiAuth.getCurrentUserName(context)
+    }
+    val accountEmail = remember(context, authState) {
+        account?.email ?: OrigamiAuth.getCurrentUserEmail(context)
+    }
+    val welcomeHour = remember(currentSessionId) { LocalTime.now().hour }
+    val welcomeGreeting = swiffleChatGreeting(displayName, welcomeHour, accountEmail)
     var inputQuery by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val messages = remember { mutableStateListOf<SwiffleChatMessage>() }
@@ -239,11 +253,6 @@ fun SwiffleAiChatScreen(
             val pdfEvidence = excerpts?.evidenceByPage().orEmpty()
 
             val sessionMemoryContext = buildString {
-                if (!grounding.isNullOrBlank()) {
-                    append("Attached Document / Image Content:\n\"\"\"\n")
-                    append(grounding.trim())
-                    append("\n\"\"\"\n\n")
-                }
                 val replyIndex = messages.indexOfFirst { it.id == assistantMsgId }
                 val earlierTurns = messages.take((replyIndex - 1).coerceAtLeast(0))
                 val history = ArrayDeque<String>()
@@ -256,7 +265,7 @@ fun SwiffleAiChatScreen(
                     remaining -= turn.length + 1
                     if (remaining <= 0) break
                 }
-                if (history.isNotEmpty()) append(history.joinToString("\n", "Prior conversation:\n"))
+                if (history.isNotEmpty()) append(history.joinToString("\n"))
             }
 
             var accumulatedText = ""
@@ -281,10 +290,11 @@ fun SwiffleAiChatScreen(
 
             aiEngine.query(
                 userPrompt = userPrompt,
-                documentContext = sessionMemoryContext.ifBlank { null },
+                documentContext = grounding?.takeIf { it.isNotBlank() },
                 task = SwiffleAiTask.AskQuestion,
                 modelTier = selectedModelTier,
-                additionalSystemInstructions = if (source != null) PDF_SOURCE_RULES else null
+                additionalSystemInstructions = if (source != null) PDF_SOURCE_RULES else null,
+                conversationHistory = sessionMemoryContext.ifBlank { null }
             ).catch { e ->
                 val idx = messages.indexOfFirst { it.id == assistantMsgId }
                 if (idx != -1) {
@@ -747,12 +757,12 @@ fun SwiffleAiChatScreen(
         ) {
             if (messages.isEmpty()) {
                 ObsidianChatHeroView(
+                    greeting = welcomeGreeting,
                     tokens = tokens,
                     contentPadding = PaddingValues(
                         top = topContentPaddingDp,
                         bottom = bottomContentPaddingDp
-                    ),
-                    onPromptClick = { prompt -> handleSend(prompt) }
+                    )
                 )
             } else {
                 LazyColumn(

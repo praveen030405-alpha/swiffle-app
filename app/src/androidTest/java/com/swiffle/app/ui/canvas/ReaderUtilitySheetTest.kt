@@ -41,23 +41,61 @@ class ReaderUtilitySheetTest {
     }
 
     @Test
-    fun dockKeepsAllThreeControlsReachableAndRoutesActions() {
+    fun dockKeepsPageAndZoomControlsReachableAndRoutesActions() {
         var action = ""
-        val editing = mutableStateOf(false)
         compose.setContent {
             OrigamiPDFTheme(darkTheme = true) {
-                PdfBottomDock(true, 12, 250, true, isEditMode = editing.value,
+                PdfBottomDock(true, 12, 250, true,
                     onOpenThumbnails = { action = "pages" },
                     onOpenJumpSheet = { action = "jump" },
-                    onToggleEditMode = { editing.value = !editing.value })
+                    onZoomIn = { action = "in" },
+                    onZoomOut = { action = "out" })
             }
         }
         compose.onNodeWithTag("pdf_reader_pages").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("pages", action) }
         compose.onNodeWithTag("pdf_reader_goto").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("jump", action) }
-        compose.onNodeWithTag("pdf_reader_edit").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Exit PDF editing").assertIsDisplayed()
+        compose.onNodeWithTag("pdf_reader_zoom_in").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("in", action) }
+        compose.onNodeWithTag("pdf_reader_zoom_out").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("out", action) }
+    }
+
+    @Test
+    fun overflowHandsOffOnceToThePageScopedAskSheet() {
+        val opened = mutableStateOf(false)
+        val loading = mutableStateOf(true)
+        var count = 0
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                PdfHeaderToolbar(
+                    "Reader test.pdf", Uri.EMPTY, visible = true, isDark = false,
+                    onBack = {}, onOpenSearch = {}, onOpenGodVoice = {},
+                    onOpenBookmarks = {}, onOpenToolkit = {}, onOpenDetails = {},
+                    onOpenAskSwiffle = { count++; opened.value = true },
+                )
+                AskSwiffleBottomSheet(
+                    visible = opened.value, selectedText = if (loading.value) "" else "Known page text",
+                    isDark = false, activeSourcePage = 2, pageTextLoading = loading.value,
+                    onDismiss = { opened.value = false }, onReadAloud = {},
+                )
+            }
+        }
+        repeat(2) {
+            compose.runOnIdle { loading.value = true }
+            compose.onNodeWithTag("pdf_reader_overflow").performClick()
+            compose.onNodeWithTag("pdf_reader_ask").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("pdf_reader_ask").assertDoesNotExist()
+            compose.onNodeWithTag("pdf_ask_sheet").assertIsDisplayed()
+            compose.onNodeWithText("Preparing the active page…").assertIsDisplayed()
+            compose.runOnIdle { loading.value = false }
+            compose.onNodeWithText("Ask about the text on page 2.").assertIsDisplayed()
+            compose.onNodeWithText("Summarize this document").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Close Ask Swiffle").performClick()
+            compose.onNodeWithTag("pdf_ask_sheet").assertDoesNotExist()
+        }
+        compose.runOnIdle { assertEquals(2, count) }
     }
 
     @Test

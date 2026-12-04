@@ -28,7 +28,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -73,9 +71,6 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,6 +110,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -126,6 +123,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.swiffle.app.R
+import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.ai.UsageRateSnapshot
 import com.swiffle.app.theme.ClaudeSans
@@ -591,226 +589,34 @@ private fun ObsidianOverflowMenuItem(
     }
 }
 
-@Immutable
-private data class ChatPromptSuggestion(
-    val id: String,
-    val title: String,
-    val icon: ImageVector,
-    val accentTint: Color
-)
-
-/**
- * Obsidian Editorial Empty / Welcome Hero View with quick document prompt cards.
- */
+/** An uncluttered new-chat opening. The greeting is text, never a suggested action. */
 @Composable
 internal fun ObsidianChatHeroView(
+    greeting: String,
     tokens: HomeThemeTokens,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-    onPromptClick: (String) -> Unit
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 24.dp)
 ) {
-    val roseTint = tokens.accentRose
-    val roseLightTint = if (tokens.isDark) Color(0xFFFFAEC7) else Color(0xFF981B3F)
-    val ceriseTint = if (tokens.isDark) Color(0xFFFF82A6) else Color(0xFFB62450)
-    val roseWarmTint = if (tokens.isDark) Color(0xFFFF9AAB) else Color(0xFFA92440)
-
-    val suggestions = remember(tokens.isDark) {
-        listOf(
-            ChatPromptSuggestion(
-                id = "summarize",
-                title = "Summarize active document with structured takeaways",
-                icon = Icons.Rounded.AutoAwesome,
-                accentTint = roseTint
-            ),
-            ChatPromptSuggestion(
-                id = "tables",
-                title = "Extract and format document tables into clean data",
-                icon = Icons.Rounded.TableChart,
-                accentTint = roseLightTint
-            ),
-            ChatPromptSuggestion(
-                id = "deep_dive",
-                title = "Deep dive into technical concepts or complex clauses",
-                icon = Icons.Rounded.Search,
-                accentTint = ceriseTint
-            ),
-            ChatPromptSuggestion(
-                id = "notes",
-                title = "Draft structured study notes and key action items",
-                icon = Icons.Rounded.EditNote,
-                accentTint = roseWarmTint
-            )
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Obsidian Emblem Pedestal
-            val emblemShape = RoundedCornerShape(22.dp)
-            Box(
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(emblemShape)
-                    .background(Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom)))
-                    .drawBehind {
-                        if (tokens.isDark) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        tokens.accentRose.copy(alpha = 0.22f),
-                                        Color.Transparent
-                                    )
-                                ),
-                                radius = size.minDimension * 0.68f
-                            )
-                        }
-                    }
-                    .border(
-                        width = 0.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                tokens.borderStrong,
-                                tokens.accentRose.copy(alpha = 0.36f),
-                                tokens.borderSubtle
-                            )
-                        ),
-                        shape = emblemShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_swiffle_logo),
-                    contentDescription = "Swiffle AI",
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "How can I help with your files?",
-                fontFamily = ClaudeSerif,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textPrimary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Attach a PDF, Word file, or photo for grounded summaries, table extraction, and Q&A.",
-                fontFamily = ClaudeSans,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
-                color = tokens.textSecondary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(26.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                suggestions.forEach { item ->
-                    ObsidianPromptSuggestionCard(
-                        item = item,
-                        tokens = tokens,
-                        onClick = { onPromptClick(item.title) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ObsidianPromptSuggestionCard(
-    item: ChatPromptSuggestion,
-    tokens: HomeThemeTokens,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = SwiffleMotion.SpringSpatialFast,
-        label = "prompt_suggestion_scale"
-    )
-    val cardShape = RoundedCornerShape(18.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(cardShape)
-            .background(Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom)))
-            .border(
-                width = 0.8.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        tokens.borderStrong,
-                        item.accentTint.copy(alpha = if (tokens.isDark) 0.24f else 0.18f),
-                        tokens.borderSubtle
-                    )
-                ),
-                shape = cardShape
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = tokens.textPrimary.copy(alpha = 0.14f)),
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("chat_suggestion_${item.id}"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(item.accentTint.copy(alpha = if (tokens.isDark) 0.15f else 0.11f))
-                .border(
-                    width = 0.7.dp,
-                    color = item.accentTint.copy(alpha = if (tokens.isDark) 0.30f else 0.22f),
-                    shape = RoundedCornerShape(10.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = null,
-                tint = item.accentTint,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
         Text(
-            text = item.title,
-            fontFamily = ClaudeSans,
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
+            text = greeting,
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .semantics { heading() }
+                .testTag("chat_welcome_greeting"),
+            fontFamily = ClaudeSerif,
+            fontSize = 30.sp,
+            lineHeight = 37.sp,
             fontWeight = FontWeight.Medium,
             color = tokens.textPrimary,
-            modifier = Modifier.weight(1f)
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -1470,14 +1276,14 @@ internal fun ObsidianChatInputDock(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = tokens.textPrimary
+                SwiffleBrandedLoadingIndicator(
+                    size = 26.dp,
+                    label = null,
+                    tint = tokens.accentRose
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Reading attachment content...",
+                    text = "Reading attachment…",
                     fontFamily = ClaudeSans,
                     fontSize = 12.sp,
                     color = tokens.textSecondary

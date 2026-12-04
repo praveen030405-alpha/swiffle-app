@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,7 +55,7 @@ import com.swiffle.app.theme.GoogleSans
  * - High-surface container (surfaceContainer) with subtle translucent glassmorphic backdrop
  * - Subtitle status metadata row with micro-pill badge
  * - Standard 48dp touch targets with native Material ripple feedback
- * - Direct 1-tap Share, Neural Voice, Search, and anchored M3 Pro Dropdown Menu
+ * - Direct search and secondary actions in the anchored reader menu
  * - Seamless physical slide-in / slide-out choreography
  */
 @Composable
@@ -83,10 +84,28 @@ internal fun PdfHeaderToolbar(
 ) {
     val context = LocalContext.current
     var showOverflow by remember { mutableStateOf(false) }
+    var askHandoffPending by remember { mutableStateOf(false) }
+    val openAsk by rememberUpdatedState(onOpenAskSwiffle)
+    val publishOverflowVisibility by rememberUpdatedState(onOverflowVisibilityChanged)
 
-    LaunchedEffect(showOverflow, visible) {
+    LaunchedEffect(askHandoffPending, visible) {
+        if (!askHandoffPending) return@LaunchedEffect
+        if (visible) {
+            // The popup owns a focusable window. Drop it from composition before the
+            // chat dialog is created, rather than overlapping its exit with sheet entry.
+            withFrameNanos { }
+            openAsk()
+        }
+        askHandoffPending = false
+    }
+
+    LaunchedEffect(showOverflow, askHandoffPending, visible) {
+        if (askHandoffPending) {
+            publishOverflowVisibility(false)
+            return@LaunchedEffect
+        }
         if (!showOverflow || !visible) kotlinx.coroutines.delay(125)
-        onOverflowVisibilityChanged(showOverflow && visible)
+        publishOverflowVisibility(showOverflow && visible)
     }
 
     LaunchedEffect(visible) {
@@ -212,34 +231,12 @@ internal fun PdfHeaderToolbar(
                         )
                     }
 
-                    // Action 2: Direct Share PDF
-                    IconButton(
-                        onClick = {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/pdf"
-                                putExtra(Intent.EXTRA_STREAM, pdfUri)
-                                clipData = ClipData.newRawUri("PDF", pdfUri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share PDF").apply {
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            })
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Share PDF",
-                            tint = textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // Action 3: Anchored 3-Dot More Menu
+                    // Secondary actions stay available without squeezing the title.
                     Box {
                         IconButton(
                             onClick = { showOverflow = true },
-                            modifier = Modifier.size(48.dp)
+                            enabled = !askHandoffPending,
+                            modifier = Modifier.size(48.dp).testTag("pdf_reader_overflow")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -249,7 +246,7 @@ internal fun PdfHeaderToolbar(
                             )
                         }
 
-                        PdfReaderOverflowMenu(
+                        if (!askHandoffPending) PdfReaderOverflowMenu(
                             expanded = showOverflow && visible,
                             onDismissRequest = { showOverflow = false },
                             isDark = isDark,
@@ -268,8 +265,9 @@ internal fun PdfHeaderToolbar(
                                     )
                                 },
                                 onClick = {
+                                    if (!showOverflow || askHandoffPending) return@DropdownMenuItem
                                     showOverflow = false
-                                    onOpenAskSwiffle()
+                                    askHandoffPending = true
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -279,7 +277,7 @@ internal fun PdfHeaderToolbar(
                                         modifier = Modifier.size(24.dp)
                                     )
                                 },
-                                modifier = Modifier.height(48.dp),
+                                modifier = Modifier.height(48.dp).testTag("pdf_reader_ask"),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
                             )
 
@@ -435,6 +433,27 @@ internal fun PdfHeaderToolbar(
                                         tint = brandAccent,
                                         modifier = Modifier.size(24.dp)
                                     )
+                                },
+                                modifier = Modifier.height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            )
+
+                            DropdownMenuItem(
+                                text = { Text("Share PDF", fontFamily = GoogleSans, color = textPrimary) },
+                                onClick = {
+                                    showOverflow = false
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, pdfUri)
+                                        clipData = ClipData.newRawUri("PDF", pdfUri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share PDF").apply {
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, tint = brandAccent)
                                 },
                                 modifier = Modifier.height(48.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp)

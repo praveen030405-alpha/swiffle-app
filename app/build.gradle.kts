@@ -15,6 +15,11 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val previewAbi = providers.gradleProperty("swifflePreviewAbi").orNull
+        if (previewAbi != null) {
+            require(previewAbi in setOf("arm64-v8a", "x86_64")) { "Unsupported preview ABI" }
+            ndk { abiFilters += previewAbi }
+        }
     }
 
     buildTypes {

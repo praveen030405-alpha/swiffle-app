@@ -1,5 +1,7 @@
 package com.swiffle.app.ui.convert
 
+import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
+
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -55,7 +57,8 @@ internal fun ScanPageReview(
     uri: Uri,
     onRetake: () -> Unit,
     onAddPage: (Uri) -> Unit,
-    initialCorners: List<Offset>? = null
+    initialCorners: List<Offset>? = null,
+    replacing: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -136,7 +139,7 @@ internal fun ScanPageReview(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retake photo")
                 }
                 Text(
-                    "Check your scan",
+                    if (replacing) "Check the replacement" else "Check your scan",
                     Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold
                 )
@@ -149,7 +152,8 @@ internal fun ScanPageReview(
             }
             HorizontalDivider(color = ReviewDivider)
             Text(
-                "Drag the corners to frame the page.",
+                if (replacing) "Adjust the corners. Your current page stays until you confirm."
+                else "Drag the corners to frame the page.",
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = ReviewMuted
             )
@@ -161,7 +165,7 @@ internal fun ScanPageReview(
                 bitmap?.let { image ->
                     ScanCornerEditor(image, corners, enabled = !busy, onCornersChanged = { corners = it })
                 } ?: if (error == null) {
-                    CircularProgressIndicator(color = ReviewAccent, modifier = Modifier.size(28.dp))
+                    SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = ReviewAccent)
                 } else Unit
             }
 
@@ -187,7 +191,7 @@ internal fun ScanPageReview(
                     modifier = Modifier.weight(1.14f).heightIn(min = 48.dp).testTag("scan_review_original"),
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = ReviewInk)
-                ) { Text("Use original") }
+                ) { Text(if (replacing) "Use photo" else "Use original") }
                 Button(
                     onClick = ::commitCrop, enabled = bitmap != null && !busy,
                     modifier = Modifier.weight(1.2f).heightIn(min = 48.dp).testTag("scan_review_add"),
@@ -199,7 +203,7 @@ internal fun ScanPageReview(
                     ) else {
                         Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Add page")
+                        Text(if (replacing) "Replace" else "Add page")
                     }
                 }
             }

@@ -14,7 +14,11 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.swiffle.app.ui.canvas.hasXfaPackets
+import com.swiffle.app.ui.canvas.requiresXfaCompatibilityNotice
+import com.swiffle.app.ui.canvas.xfaFirstPageSample
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -181,7 +185,10 @@ data class PdfToMarkdownResult(
     val elapsedMs: Long,
     val previewMarkdown: String,
     val isPreviewTruncated: Boolean,
-    val tocEntries: List<MarkdownTocEntry>
+    val tocEntries: List<MarkdownTocEntry>,
+    val ocrReviewPages: List<Int> = emptyList(),
+    val pagesWithoutExtractedText: List<Int> = emptyList(),
+    val xfaValuesNotExported: Boolean = false
 )
 
 /**
@@ -272,6 +279,7 @@ object PdfToMarkdownEngine {
         var tempBodyFile: File? = null
         var pdfRenderer: PdfRenderer? = null
         var rendererPfd: ParcelFileDescriptor? = null
+        var recognizerToClose: TextRecognizer? = null
 
         try {
             PDFBoxResourceLoader.init(context.applicationContext)
@@ -306,6 +314,23 @@ object PdfToMarkdownEngine {
                 if (totalDocPages <= 0) {
                     return@withContext Result.failure(IllegalStateException("This PDF contains no pages."))
                 }
+                val catalog = doc.documentCatalog.cosObject
+                val hasXfa = hasXfaPackets(catalog)
+                if (hasXfa && requiresXfaCompatibilityNotice(catalog) {
+                        try {
+                            xfaFirstPageSample(doc)
+                        } catch (_: java.io.IOException) {
+                            ""
+                        }
+                    }
+                ) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "This dynamic XFA form cannot be converted to Markdown. " +
+                                "Open the original in the PDF viewer, or convert a flattened copy."
+                        )
+                    )
+                }
 
                 val selectedPages = parsePageRange(config.pageRangeExpr, totalDocPages)
                 val totalSelected = selectedPages.size
@@ -337,6 +362,7 @@ object PdfToMarkdownEngine {
                 val ocrRecognizer = if (config.ocrFallbackForScannedPages) {
                     TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 } else null
+                recognizerToClose = ocrRecognizer
 
                 val tocEntries = mutableListOf<MarkdownTocEntry>()
                 val usedAnchors = mutableMapOf<String, Int>()
@@ -350,6 +376,8 @@ object PdfToMarkdownEngine {
                 var totalTables = 0
                 var totalCodeBlocks = 0
                 var totalOcrPages = 0
+                val ocrReviewPages = mutableListOf<Int>()
+                val pagesWithoutExtractedText = mutableListOf<Int>()
                 var totalHeadersStripped = 0
                 val conversionLoopStartMs = System.currentTimeMillis()
 
@@ -403,6 +431,7 @@ object PdfToMarkdownEngine {
                             if (ocrGlyphs.isNotEmpty()) {
                                 bodyGlyphs = ocrGlyphs
                                 totalOcrPages++
+                                ocrReviewPages.add(pageNum)
                             }
                         }
 
@@ -415,6 +444,7 @@ object PdfToMarkdownEngine {
                             config = config,
                             usedAnchors = usedAnchors
                         )
+                        if (pageConv.markdown.isBlank()) pagesWithoutExtractedText.add(pageNum)
 
                         tocEntries.addAll(pageConv.headings)
                         allDetectedWatermarks.addAll(pageConv.detectedWatermarks)
@@ -519,6 +549,10 @@ object PdfToMarkdownEngine {
                         append("# $docTitle\n\n")
                     }
 
+                    for (notice in pdfMarkdownReviewNotices(ocrReviewPages, pagesWithoutExtractedText, hasXfa)) {
+                        append("> ").append(notice).append("\n\n")
+                    }
+
                     if (shouldEmitToc) {
                         append("## Table of Contents\n\n")
                         val cappedToc = uniqueTocEntries.take(250)
@@ -575,7 +609,10 @@ object PdfToMarkdownEngine {
                         elapsedMs = elapsedMs,
                         previewMarkdown = combinedPreview,
                         isPreviewTruncated = previewTruncated,
-                        tocEntries = if (shouldEmitToc) uniqueTocEntries else emptyList()
+                        tocEntries = if (shouldEmitToc) uniqueTocEntries else emptyList(),
+                        ocrReviewPages = ocrReviewPages,
+                        pagesWithoutExtractedText = pagesWithoutExtractedText,
+                        xfaValuesNotExported = hasXfa
                     )
                 )
             }
@@ -584,6 +621,7 @@ object PdfToMarkdownEngine {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
+            runCatching { recognizerToClose?.close() }
             try { pdfRenderer?.close() } catch (_: Exception) {}
             try { rendererPfd?.close() } catch (_: Exception) {}
             try { tempBodyFile?.delete() } catch (_: Exception) {}
@@ -724,19 +762,20 @@ object PdfToMarkdownEngine {
         if (zeroBasedPageIndex < 0 || zeroBasedPageIndex >= renderer.pageCount) return emptyList()
         var bitmap: Bitmap? = null
         return try {
-            val page = renderer.openPage(zeroBasedPageIndex)
-            val origW = page.width.coerceAtLeast(1)
-            val origH = page.height.coerceAtLeast(1)
-            val scale = min(1.8f, 1500f / max(origW, origH).toFloat()).coerceAtLeast(1f)
-            val renderW = (origW * scale).roundToInt().coerceIn(320, 1600)
-            val renderH = (origH * scale).roundToInt().coerceIn(320, 2200)
+            val scale = renderer.openPage(zeroBasedPageIndex).use { page ->
+                val origW = page.width.coerceAtLeast(1)
+                val origH = page.height.coerceAtLeast(1)
+                val pageScale = min(1.8f, 1500f / max(origW, origH).toFloat()).coerceAtLeast(1f)
+                val renderW = (origW * pageScale).roundToInt().coerceIn(320, 1600)
+                val renderH = (origH * pageScale).roundToInt().coerceIn(320, 2200)
+                val image = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                bitmap = image
+                Canvas(image).drawColor(AndroidColor.WHITE)
+                page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                pageScale
+            }
 
-            bitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
-            Canvas(bitmap).drawColor(AndroidColor.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            page.close()
-
-            val result = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+            val result = recognizer.process(InputImage.fromBitmap(requireNotNull(bitmap), 0)).await()
             val glyphs = mutableListOf<RawGlyph>()
             for (block in result.textBlocks) {
                 for (line in block.lines) {
@@ -771,6 +810,8 @@ object PdfToMarkdownEngine {
                 }
             }
             glyphs
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         } finally {

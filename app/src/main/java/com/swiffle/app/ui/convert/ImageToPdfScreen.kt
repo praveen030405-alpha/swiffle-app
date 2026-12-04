@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -64,6 +65,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +96,7 @@ import com.swiffle.app.ui.components.DarkVoidAmbientLightPulse
 import com.swiffle.app.ui.components.StockMaterialLogoShimmer
 import com.swiffle.app.ui.components.SwiffleAnim
 import com.swiffle.app.ui.components.SwiffleLottieOneShot
+import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
 import com.swiffle.app.ui.home.HomeThemeTokens
 import com.swiffle.app.ui.home.rememberHomeTokens
 import kotlinx.coroutines.launch
@@ -161,7 +166,7 @@ fun ImageToPdfScreen(
     }
 
     // Screen navigation state
-    var currentScreen by remember { mutableStateOf(HubScreen.TOOLS_HUB) }
+    var currentScreen by rememberSaveable { mutableStateOf(HubScreen.TOOLS_HUB) }
 
     // ── Unified Swiffle Obsidian / Light Ivory Surface Tokens ────────────────
     val cardLayerFill  = tokens.cardTop
@@ -254,14 +259,43 @@ fun ImageToPdfScreen(
         }
     }
 
-    var scannerSourceScreen by remember { mutableStateOf(HubScreen.TOOLS_HUB) }
+    var scannerSourceScreen by rememberSaveable { mutableStateOf(HubScreen.TOOLS_HUB) }
+    var retakePageId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cameraPermissionDenied by rememberSaveable { mutableStateOf(false) }
+
+    // Keep the result launcher above animated destinations. A picker result must still be
+    // received after leaving the camera or after the operating system recreates the activity.
+    val chooseScanPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) {
+            vm.addImages(uris)
+            currentScreen = HubScreen.REVIEW_CONVERT
+        }
+    }
+    fun pickScanPhotos() {
+        try {
+            chooseScanPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(context, "No photo picker is available on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     // Camera permission for Smart Scan
     val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             currentScreen = HubScreen.SMART_SCAN_DOCS
         } else {
-            Toast.makeText(context, "Camera permission required for document scanning", Toast.LENGTH_SHORT).show()
+            retakePageId = null
+            cameraPermissionDenied = true
+        }
+    }
+
+    fun startDocumentScan(source: HubScreen, replacePage: Long? = null) {
+        scannerSourceScreen = source
+        retakePageId = replacePage
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            currentScreen = HubScreen.SMART_SCAN_DOCS
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -280,6 +314,7 @@ fun ImageToPdfScreen(
             HubScreen.REVIEW_CONVERT -> currentScreen = HubScreen.IMAGE_TO_PDF
             HubScreen.IMAGE_TO_PDF, HubScreen.EXCEL_STUDIO, HubScreen.PDF_TO_MARKDOWN, HubScreen.EXCEL_TO_MARKDOWN -> currentScreen = HubScreen.TOOLS_HUB
             HubScreen.SMART_SCAN_DOCS, HubScreen.SMART_SCAN_ID_CARD -> {
+                retakePageId = null
                 currentScreen = if (vm.hasScanPagesOrPending) {
                     HubScreen.REVIEW_CONVERT
                 } else scannerSourceScreen
@@ -332,14 +367,7 @@ fun ImageToPdfScreen(
                     onNavigateToExcel = { currentScreen = HubScreen.EXCEL_STUDIO },
                     onNavigateToPdfToMarkdown = { currentScreen = HubScreen.PDF_TO_MARKDOWN },
                     onNavigateToExcelToMarkdown = { currentScreen = HubScreen.EXCEL_TO_MARKDOWN },
-                    onStartSmartScan = {
-                        scannerSourceScreen = HubScreen.TOOLS_HUB
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            currentScreen = HubScreen.SMART_SCAN_DOCS
-                        } else {
-                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
+                    onStartSmartScan = { startDocumentScan(HubScreen.TOOLS_HUB) },
                     onStartIdCardScan = {
                         scannerSourceScreen = HubScreen.TOOLS_HUB
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -364,18 +392,8 @@ fun ImageToPdfScreen(
                 FluentImageToPdfStudioLanding(
                     onBack = { currentScreen = HubScreen.TOOLS_HUB },
                     onOpenPdf = onOpenPdf,
-                    onStartCameraScan = {
-                        scannerSourceScreen = HubScreen.IMAGE_TO_PDF
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            currentScreen = HubScreen.SMART_SCAN_DOCS
-                        } else {
-                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
-                    onImagesPicked = { uris ->
-                        vm.addImages(uris)
-                        currentScreen = HubScreen.REVIEW_CONVERT
-                    },
+                    onStartCameraScan = { startDocumentScan(HubScreen.IMAGE_TO_PDF) },
+                    onChoosePhotos = ::pickScanPhotos,
                     onNavigateToReview = {
                         currentScreen = HubScreen.REVIEW_CONVERT
                     },
@@ -387,14 +405,9 @@ fun ImageToPdfScreen(
                 FluentReviewAndConvertSubScreen(
                     onBack = { currentScreen = HubScreen.IMAGE_TO_PDF },
                     onOpenPdf = onOpenPdf,
-                    onAddMoreFromCamera = {
-                        scannerSourceScreen = HubScreen.REVIEW_CONVERT
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            currentScreen = HubScreen.SMART_SCAN_DOCS
-                        } else {
-                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
+                    onAddMoreFromCamera = { startDocumentScan(HubScreen.REVIEW_CONVERT) },
+                    onChoosePhotos = ::pickScanPhotos,
+                    onRetakePage = { id -> startDocumentScan(HubScreen.REVIEW_CONVERT, id) },
                     onFinishedConversion = {
                         currentScreen = HubScreen.IMAGE_TO_PDF
                     },
@@ -403,12 +416,21 @@ fun ImageToPdfScreen(
             }
 
             HubScreen.SMART_SCAN_DOCS -> {
+                val replacementId = remember { retakePageId }
                 FluentCameraScannerSheet(
                     initialMode = ScannerMode.DOCS,
+                    replaceSinglePage = replacementId != null,
                     onCapture = { uri ->
-                        vm.addImage(uri)
+                        if (replacementId == null) vm.addImage(uri) else vm.replaceImage(replacementId, uri)
+                    },
+                    onChoosePhotos = if (replacementId != null) null else {
+                        {
+                            currentScreen = if (vm.hasScanPagesOrPending) HubScreen.REVIEW_CONVERT else HubScreen.IMAGE_TO_PDF
+                            pickScanPhotos()
+                        }
                     },
                     onClose = {
+                        retakePageId = null
                         currentScreen = if (vm.hasScanPagesOrPending) HubScreen.REVIEW_CONVERT else scannerSourceScreen
                     }
                 )
@@ -442,6 +464,19 @@ fun ImageToPdfScreen(
                 )
             }
         }
+    }
+
+    if (cameraPermissionDenied) {
+        AlertDialog(
+            onDismissRequest = { cameraPermissionDenied = false },
+            title = { Text("Camera access is off") },
+            text = { Text("Enable Camera in Android’s app settings to scan, or choose existing images without camera access.") },
+            confirmButton = {
+                TextButton(onClick = { cameraPermissionDenied = false; pickScanPhotos() }) { Text("Choose images") }
+            },
+            dismissButton = { TextButton(onClick = { cameraPermissionDenied = false }) { Text("Cancel") } },
+            containerColor = tokens.cardTop
+        )
     }
 
     // ── Animated Dialog: Compress PDF Modal Sheet (Obsidian Glass) ────────────
@@ -750,22 +785,15 @@ private fun FluentImageToPdfStudioLanding(
     onBack: () -> Unit,
     onOpenPdf: (Uri, String) -> Unit,
     onStartCameraScan: () -> Unit,
-    onImagesPicked: (List<Uri>) -> Unit,
+    onChoosePhotos: () -> Unit,
     onNavigateToReview: () -> Unit,
     vm: ConversionViewModel
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val images by vm.images.collectAsState()
     val draft by vm.scanDraftStatus.collectAsState()
     val recentConversions by vm.recentConversions.collectAsState()
     val brand = LocalSwiffleColors.current
-    val chooseImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        if (uris.isNotEmpty()) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onImagesPicked(uris)
-        }
-    }
     LaunchedEffect(Unit) { vm.loadRecentConversions(context) }
 
     Scaffold(
@@ -793,25 +821,27 @@ private fun FluentImageToPdfStudioLanding(
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = { chooseImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("image_pdf_choose"),
+                            onClick = onStartCameraScan,
+                            enabled = !draft.isRestoring,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("image_pdf_camera"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White)
-                        ) {
-                            Icon(FluentIcons.PhotoGallery, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Choose images")
-                        }
-                        OutlinedButton(
-                            onClick = onStartCameraScan,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, brand.borderDefault),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
                         ) {
                             Icon(FluentIcons.CameraScan, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Scan with camera")
+                        }
+                        OutlinedButton(
+                            onClick = onChoosePhotos,
+                            enabled = !draft.isRestoring,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("image_pdf_choose"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, brand.borderDefault),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
+                        ) {
+                            Icon(FluentIcons.PhotoGallery, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Choose images")
                         }
                     }
                 }
@@ -896,6 +926,8 @@ private fun FluentReviewAndConvertSubScreen(
     onBack: () -> Unit,
     onOpenPdf: (Uri, String) -> Unit,
     onAddMoreFromCamera: () -> Unit,
+    onChoosePhotos: () -> Unit,
+    onRetakePage: (Long) -> Unit,
     onFinishedConversion: () -> Unit,
     vm: ConversionViewModel
 ) {
@@ -912,15 +944,6 @@ private fun FluentReviewAndConvertSubScreen(
     var showConfigSheet by remember { mutableStateOf(false) }
     var inspectingItem by remember { mutableStateOf<ImageItem?>(null) }
     var cropTargetItem by remember { mutableStateOf<ImageItem?>(null) }
-
-    val moreFromGalleryPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            vm.addImages(uris)
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
-    }
 
     // Fullscreen Page Inspector (Bug 5: Full width & height with Rotate 90°, Crop, Delete)
     if (inspectingItem != null) {
@@ -939,6 +962,10 @@ private fun FluentReviewAndConvertSubScreen(
                 onCrop = {
                     cropTargetItem = currItem
                     inspectingItem = null
+                },
+                onRetake = {
+                    inspectingItem = null
+                    onRetakePage(currItem.id)
                 },
                 onDelete = {
                     vm.removeImage(currItem.id)
@@ -1037,14 +1064,6 @@ private fun FluentReviewAndConvertSubScreen(
         containerColor = brand.bgPage,
         topBar = {
             ImagePdfTopBar("Review pages", onBack) {
-                IconButton(onClick = onAddMoreFromCamera) {
-                    Icon(FluentIcons.CameraScan, "Scan more", tint = brand.textPrimary)
-                }
-                IconButton(onClick = {
-                    moreFromGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Icon(FluentIcons.PhotoGallery, "Add images", tint = brand.textPrimary)
-                }
                 if (images.isNotEmpty()) {
                     IconButton(onClick = { showClearPages = true }) {
                         Icon(FluentIcons.Delete, "Clear pages", tint = brand.textSecondary)
@@ -1081,6 +1100,9 @@ private fun FluentReviewAndConvertSubScreen(
                         if (draft.isRestoring || draft.pendingOperations > 0) "Preparing your scan draft…" else "No pages to review",
                         style = MaterialTheme.typography.titleMedium, color = brand.textPrimary
                     )
+                    if (!draft.isRestoring && draft.pendingOperations == 0) {
+                        ScanReviewSources(onAddMoreFromCamera, onChoosePhotos)
+                    }
                     TextButton(onClick = onBack) { Text("Back to Image to PDF") }
                 }
             }
@@ -1093,13 +1115,12 @@ private fun FluentReviewAndConvertSubScreen(
                             color = brand.textPrimary)
                         Text("Tap a page to inspect it. Touch and hold to reorder.",
                             style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
+                        ScanReviewSources(onAddMoreFromCamera, onChoosePhotos)
                     }
                     FluidReorderableGrid(
                         images = images,
                         onReorder = { from, to -> vm.reorderImages(from, to) },
                         onInspect = { item -> inspectingItem = item },
-                        onRotate = { id -> vm.rotateImage(id) },
-                        onDelete = { id -> vm.removeImage(id) },
                         cardFill = brand.surfaceContainerLow,
                         stroke = brand.borderDefault,
                         textPrimary = brand.textPrimary,
@@ -1128,6 +1149,25 @@ private fun FluentReviewAndConvertSubScreen(
     }
 }
 
+@Composable
+private fun ScanReviewSources(onCamera: () -> Unit, onPhotos: () -> Unit) {
+    val brand = LocalSwiffleColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onCamera, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)) {
+            Icon(FluentIcons.CameraScan, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp)); Text("Scan more", maxLines = 1)
+        }
+        OutlinedButton(onClick = onPhotos, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)) {
+            Icon(FluentIcons.PhotoGallery, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp)); Text("Add images", maxLines = 1)
+        }
+    }
+}
+
 // ── Fluid Reorderable Grid Component (Bug 1 Fixed!) ────────────────────────────
 
 @Composable
@@ -1135,8 +1175,6 @@ private fun FluidReorderableGrid(
     images: List<ImageItem>,
     onReorder: (Int, Int) -> Unit,
     onInspect: (ImageItem) -> Unit,
-    onRotate: (Long) -> Unit,
-    onDelete: (Long) -> Unit,
     cardFill: Color,
     stroke: Color,
     textPrimary: Color,
@@ -1341,6 +1379,16 @@ private fun FluidReorderableGrid(
                                         onInspect(item)
                                     }
                                 }
+                                .semantics {
+                                    customActions = buildList {
+                                        if (liveIndex > 0) add(CustomAccessibilityAction("Move page earlier") {
+                                            onReorder(liveIndex, liveIndex - 1); true
+                                        })
+                                        if (liveIndex < images.lastIndex) add(CustomAccessibilityAction("Move page later") {
+                                            onReorder(liveIndex, liveIndex + 1); true
+                                        })
+                                    }
+                                }
                         )
 
                         // Page Number Badge (P1, P2...) - Dynamically shows prospective slot!
@@ -1360,34 +1408,6 @@ private fun FluidReorderableGrid(
                             )
                         }
 
-                        // Top-right quick actions: Rotate & Delete
-                        Row(
-                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Surface(
-                                onClick = { onRotate(item.id) },
-                                shape = CircleShape,
-                                color = cardFill.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, stroke),
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(FluentIcons.RotateClockwise, "Rotate", tint = textPrimary, modifier = Modifier.size(13.dp))
-                                }
-                            }
-                            Surface(
-                                onClick = { onDelete(item.id) },
-                                shape = CircleShape,
-                                color = cardFill.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, stroke),
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(FluentIcons.Delete, "Delete", tint = Color(0xFFFF6B6B), modifier = Modifier.size(13.dp))
-                                }
-                            }
-                        }
                     }
                     }
                 }
@@ -1406,6 +1426,7 @@ private fun PageInspectorDialog(
     onDismiss: () -> Unit,
     onRotate: () -> Unit,
     onCrop: () -> Unit,
+    onRetake: () -> Unit,
     onDelete: () -> Unit
 ) {
     Dialog(
@@ -1430,7 +1451,7 @@ private fun PageInspectorDialog(
                     onClick = onDismiss,
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.16f),
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1451,7 +1472,7 @@ private fun PageInspectorDialog(
                     )
                 }
 
-                Spacer(Modifier.width(38.dp))
+                Spacer(Modifier.width(48.dp))
             }
 
             // Image Preview in Center
@@ -1461,9 +1482,17 @@ private fun PageInspectorDialog(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 80.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 80.dp, bottom = 144.dp)
                     .graphicsLayer { rotationZ = item.rotationDegrees }
             )
+
+            TextButton(onClick = onRetake,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = 87.dp).heightIn(min = 48.dp).testTag("scan_replace_page"),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFFAEC7))) {
+                Icon(FluentIcons.CameraScan, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp)); Text("Retake this page")
+            }
 
             // Bottom Action Bar: Rotate 90°, Crop, Delete
             Surface(
@@ -1489,6 +1518,7 @@ private fun PageInspectorDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onRotate() }
+                            .heightIn(min = 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(FluentIcons.RotateClockwise, "Rotate 90°", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1504,6 +1534,7 @@ private fun PageInspectorDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onCrop() }
+                            .heightIn(min = 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(FluentIcons.Crop, "Crop", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1519,6 +1550,7 @@ private fun PageInspectorDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onDelete() }
+                            .heightIn(min = 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(FluentIcons.Delete, "Delete", tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
@@ -1550,7 +1582,7 @@ private fun PreFlightConfigSheetContent(
 ) {
     val brand = LocalSwiffleColors.current
     val name = config.fileName.trim()
-    val baseName = name.removeSuffix(".pdf").removeSuffix(".PDF")
+    val baseName = name.replace(Regex("(?i)(?:\\.pdf)+$"), "").trim()
     val validName = baseName.isNotBlank() && baseName !in setOf(".", "..") &&
         baseName.none { it == '/' || it == '\\' || it.isISOControl() }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -1580,7 +1612,7 @@ private fun PreFlightConfigSheetContent(
             Column(Modifier.selectableGroup()) {
                 Text("Image quality", style = MaterialTheme.typography.titleSmall, color = brand.textPrimary)
                 ImagePdfQualityOption(
-                    "Original quality", "Preserve image detail.", config.isLossless, { onChange(config.copy(isLossless = true)) }
+                    "High detail", "Keep the photo's proportions with less compression.", config.isLossless, { onChange(config.copy(isLossless = true)) }
                 )
                 ImagePdfQualityOption(
                     "Compact A4", "Smaller pages for sharing and printing.", !config.isLossless, { onChange(config.copy(isLossless = false)) }
@@ -1659,8 +1691,8 @@ private fun ConversionBackdropLoader(message: String) {
         onDismissRequest = {},
         title = { Text("Creating PDF", fontFamily = ClaudeSerif, color = brand.textPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = brand.primaryAccent)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SwiffleBrandedLoadingIndicator(size = 38.dp, label = "Creating PDF", tint = brand.primaryAccent)
                 Text(message, style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary)
             }
         },

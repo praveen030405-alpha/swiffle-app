@@ -25,16 +25,17 @@ def save_manifest():
     (OUT / "manifest.json").write_text(json.dumps(MANIFEST, indent=2) + "\n")
 
 
-def fixture_pdf(path):
-    """Three pages with known visible strings and ASCII selectable text."""
+def fixture_pdf(path, count=3):
+    """Synthetic pages with known visible strings and ASCII selectable text."""
     header = b"%PDF-1.4\n"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>",
+        f"<< /Type /Pages /Kids [{' '.join(f'{4 + i * 2} 0 R' for i in range(count))}] /Count {count} >>".encode(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
     section = "Document overview", "Test table and definitions", "Source and follow-up"
-    for i, title in enumerate(section, 1):
+    for i in range(1, count + 1):
+        title = section[(i - 1) % len(section)]
         evidence = "The source amount is 247139 units." if i == 3 else "See page three for the source amount."
         objects.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
@@ -44,7 +45,7 @@ def fixture_pdf(path):
             "0.10 0.13 0.18 rg 58 727 479 48 re f "
             "1 1 1 rg BT /F1 23 Tf 75 744 Td (Swiffle audit fixture) Tj ET "
             f"0.11 0.14 0.19 rg BT /F1 16 Tf 58 680 Td ({title}) Tj "
-            f"/F1 11 Tf 0 -29 Td (Page {i} of 3 - Synthetic evidence only) Tj "
+            f"/F1 11 Tf 0 -29 Td (Page {i} of {count} - Synthetic evidence only) Tj "
             f"0 -24 Td ({evidence}) Tj "
             "0 -24 Td (This mock report contains no personal data.) Tj ET "
             "0.80 0.83 0.88 RG 0.5 w 58 545 490 32 re S "
@@ -231,27 +232,28 @@ def review(prefix):
     tap("Close Document details")
 
 
-adb("shell", "cmd", "uimode", "night", "yes")
-open_app()
-tap("Open workspace", "Continue as guest", "Get started")
-fixture_pdf(OUT / FIXTURE)
-adb("shell", "mkdir", "-p", "/sdcard/Download")
-adb("push", str(OUT / FIXTURE), DEVICE_PDF)
-adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{DEVICE_PDF}")
-open_fixture(record=True)
-review("dark")
-verify_bookmarks("dark")
-back()
-capture_cold_launch()
-tap("Settings")
-tap("Appearance")
-tap("Light", "~Always use light theme")
-back()
-back()
-adb("shell", "cmd", "uimode", "night", "no")
-open_app()
-open_fixture()
-review("light")
-tap("More Options")
-capture("light-overflow", "Bookmarks & Outline")
-back()
+if __name__ == "__main__":
+    adb("shell", "cmd", "uimode", "night", "yes")
+    open_app()
+    tap("Open workspace", "Continue as guest", "Get started")
+    fixture_pdf(OUT / FIXTURE)
+    adb("shell", "mkdir", "-p", "/sdcard/Download")
+    adb("push", str(OUT / FIXTURE), DEVICE_PDF)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{DEVICE_PDF}")
+    open_fixture(record=True)
+    review("dark")
+    verify_bookmarks("dark")
+    back()
+    capture_cold_launch()
+    tap("Settings")
+    tap("Appearance")
+    tap("Light", "~Always use light theme")
+    back()
+    back()
+    adb("shell", "cmd", "uimode", "night", "no")
+    open_app()
+    open_fixture()
+    review("light")
+    tap("More Options")
+    capture("light-overflow", "Bookmarks & Outline")
+    back()

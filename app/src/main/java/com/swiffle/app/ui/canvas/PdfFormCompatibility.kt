@@ -5,10 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -36,14 +41,8 @@ internal fun probeXfaCompatibility(context: Context, uri: Uri, password: String?
             ).firstOrNull { it.length() > 0 }
         }
         fun inspect(doc: PDDocument): Boolean {
-            val sink = LimitedTextWriter()
             return requiresXfaCompatibilityNotice(doc.documentCatalog.cosObject) {
-                try {
-                    PDFTextStripper().apply { startPage = 1; endPage = 1 }.writeText(doc, sink)
-                } catch (_: TextLimitReached) {
-                    // The stock Adobe notice appears at the start of the first page.
-                }
-                sink.toString()
+                xfaFirstPageSample(doc)
             }
         }
         if (local != null) {
@@ -75,6 +74,16 @@ internal fun probeXfaCompatibility(context: Context, uri: Uri, password: String?
 
 private class TextLimitReached : IOException()
 
+internal fun xfaFirstPageSample(doc: PDDocument): String {
+    val sink = LimitedTextWriter()
+    try {
+        PDFTextStripper().apply { startPage = 1; endPage = 1 }.writeText(doc, sink)
+    } catch (_: TextLimitReached) {
+        // The stock Adobe notice appears at the start of the first page.
+    }
+    return sink.toString()
+}
+
 private class LimitedTextWriter : Writer() {
     private val sample = StringBuilder()
     private val limit = 2048
@@ -89,21 +98,47 @@ private class LimitedTextWriter : Writer() {
 }
 
 @Composable
-internal fun PdfXfaCompatibilityDialog(context: Context, uri: Uri, onDismiss: () -> Unit) {
+internal fun PdfXfaCompatibilityDialog(
+    context: Context,
+    uri: Uri,
+    allowOfflinePreview: Boolean = true,
+    onDismiss: () -> Unit
+) {
+    var showPreview by rememberSaveable(uri) { mutableStateOf(false) }
+    if (showPreview) {
+        PdfXfaOfflineViewer(
+            context = context,
+            uri = uri,
+            onShareOriginal = { shareOriginalPdf(context, uri) },
+            onDismiss = {
+                showPreview = false
+                onDismiss()
+            }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Adobe form needs a compatible viewer") },
+        title = { Text("Adobe XFA form") },
         text = {
-            Text(
-                "This PDF uses an Adobe XFA form. Swiffle can only show its placeholder page, " +
-                    "not the interactive form. Open the original in Adobe Acrobat Reader for desktop, " +
-                    "or ask the sender for a standard PDF if you only need to read it."
-            )
+            Column {
+                Text(
+                    if (allowOfflinePreview)
+                        "Swiffle can preview compatible XFA forms offline in view-only mode. " +
+                            "Editing, submission, and Adobe-specific scripts are not supported."
+                    else
+                        "The offline XFA preview does not support password-protected forms. " +
+                            "Share the original to open it in a compatible desktop reader."
+                )
+                if (allowOfflinePreview) {
+                    TextButton(onClick = { shareOriginalPdf(context, uri) }) { Text("Share original PDF") }
+                }
+            }
         },
         confirmButton = {
             TextButton(onClick = {
-                shareOriginalPdf(context, uri)
-            }) { Text("Share original") }
+                if (allowOfflinePreview) showPreview = true else shareOriginalPdf(context, uri)
+            }) { Text(if (allowOfflinePreview) "Preview form" else "Share original") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("View placeholder") } }
     )

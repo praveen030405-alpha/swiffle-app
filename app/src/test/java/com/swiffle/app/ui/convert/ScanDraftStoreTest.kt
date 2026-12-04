@@ -58,4 +58,17 @@ class ScanDraftStoreTest {
         assertThrows(IOException::class.java) { ScanDraftStore(dir).read() }
         assertTrue(store.file(page).exists())
     }
+
+    @Test fun failedRetakeLeavesThePreviousPageAndItsPlaceUntouched() {
+        val dir = folder.newFolder()
+        val store = ScanDraftStore(dir, maxPageBytes = 8)
+        val before = store.append(emptyList(), listOf({ byteArrayOf(1).inputStream() }, { byteArrayOf(2).inputStream() }))
+        val second = before[1]
+        assertThrows(ScanDraftLimit::class.java) {
+            store.replace(before, second.id) { ByteArray(9).inputStream() }
+        }
+        val restored = ScanDraftStore(dir).read()
+        assertEquals(before, restored)
+        assertArrayEquals(byteArrayOf(2), store.file(restored[1]).readBytes())
+    }
 }

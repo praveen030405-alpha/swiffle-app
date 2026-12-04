@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import com.swiffle.app.theme.Maroon600
+import com.swiffle.app.theme.Maroon500
 import com.swiffle.app.theme.OrigamiPDFTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -17,7 +17,7 @@ class MainScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun sharedThemeUsesCeriseAndRendersContent() {
+    fun sharedThemeUsesReadableCeriseAndRendersContent() {
         var primary = androidx.compose.ui.graphics.Color.Unspecified
         compose.setContent {
             OrigamiPDFTheme(darkTheme = false) {
@@ -26,6 +26,6 @@ class MainScreenTest {
             }
         }
         compose.onNodeWithText("Swiffle").assertExists()
-        compose.runOnIdle { assertEquals(Maroon600, primary) }
+        compose.runOnIdle { assertEquals(Maroon500, primary) }
     }
 }

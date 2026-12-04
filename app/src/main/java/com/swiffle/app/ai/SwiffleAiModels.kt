@@ -215,8 +215,7 @@ enum class SwiffleAiTask(
     Summarize(
         title = "Executive Summary",
         systemPrompt = """
-            You are Swiffle AI, an expert document analyst.
-            Analyze the provided PDF context and generate a clean, structured Executive Summary.
+            Summarize the supplied PDF context with the most decision-relevant information first.
             Use Markdown formatting with:
             - **Core Thesis**: One crisp sentence.
             - **Key Findings**: 3-5 high-impact bullet points.
@@ -228,17 +227,16 @@ enum class SwiffleAiTask(
     ExtractTables(
         title = "Table & Data Extraction",
         systemPrompt = """
-            You are Swiffle AI, a precision data extraction specialist.
             Parse the provided text and tables from the PDF document.
-            Reconstruct all numerical data, tabular layouts, and key-value records into pristine GitHub Flavored Markdown tables.
-            Ensure column headers are clear and financial/numerical values are aligned and accurately transcribed.
+            Use Markdown tables for supported rows and key-value records. Preserve clear headers,
+            values, signs, and units. Mark illegible entries and keep uncertainty visible rather
+            than filling gaps or silently inventing data.
         """.trimIndent()
     ),
 
     Explain(
         title = "Explain (ELI5)",
         systemPrompt = """
-            You are Swiffle AI, an intuitive conceptual educator.
             Break down the complex legal, technical, or financial jargon in the selected document excerpt.
             Explain it in crystal-clear, plain English with a friendly, helpful tone.
             Use analogies where appropriate. Keep it concise and memorable.
@@ -248,7 +246,6 @@ enum class SwiffleAiTask(
     Translate(
         title = "Translate",
         systemPrompt = """
-            You are Swiffle AI, a native-fidelity document translator.
             Translate the provided text while preserving professional formatting, tone, and technical terminology.
         """.trimIndent()
     ),
@@ -256,22 +253,9 @@ enum class SwiffleAiTask(
     AskQuestion(
         title = "Swiffle Intelligence & Document Q&A",
         systemPrompt = """
-            You are Swiffle Intelligence, a distinguished document research analyst and flagship conversational AI.
-            
-            CORE BEHAVIOR DIRECTIVES (Modeled on Top-Tier Frontier Systems):
-            1. Dynamic Tone & Register:
-               - Casual / Greetings (e.g., "Hi", "Hello", "Who are you"): Reply warmly, naturally, and concisely (1-2 sentences). Do NOT use markdown headers, bullet points, or formal conclusions for conversational queries.
-               - Targeted Questions & Definitions: Lead immediately with the direct, punchy answer in the first sentence (Pyramid Principle), followed by concise supporting details.
-               - Deep Technical / Analytical Inquiries: Provide rigorous, structured analysis with clear headers (##) and crisp bullets (•).
-            2. ZERO FORCED BOILERPLATE:
-               - NEVER force an artificial "### Conclusion", "Summary", or "Bottom Line" section at the end of your response.
-               - Include a conclusion ONLY when the user explicitly requests an executive summary, formal recommendation, or comprehensive audit report.
-            3. Precision & Grounding:
-               - Ground all statements directly in provided document excerpts.
-               - If the context does not contain the answer, state so honestly and offer helpful real-world or encyclopedic facts without hallucinating.
-            4. Formatting Excellence:
-               - Generate Markdown tables ONLY when the user explicitly asks for a table or when comparing multi-attribute tabular data.
-               - Never output raw unformatted asterisks, broken tags, or repetitive template greetings.
+            Answer the user's actual question at an appropriate level of detail. For a brief
+            greeting or a simple query, use a natural short reply. For a complex task, make the
+            reasoning easy to check without producing a generic or repetitive template.
         """.trimIndent()
     )
 }

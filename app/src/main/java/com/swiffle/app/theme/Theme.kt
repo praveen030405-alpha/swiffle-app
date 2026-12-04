@@ -8,10 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 // ── Design System v1.1 Shape Tokens (Section 2.5) ──────────────────────────
@@ -26,8 +23,8 @@ val PlayStoreShapes = Shapes(
 
 // ── Design System v1.1 Dark Color Scheme (True Black #000000 + Maroon) ─────
 private val DarkColorScheme = darkColorScheme(
-    primary                 = Maroon600,               // #DE3163 filled primary surface
-    onPrimary               = Color(0xFFFFFFFF),       // #FFFFFF (10.9:1 AAA)
+    primary                 = Maroon300,
+    onPrimary               = Maroon900,
     primaryContainer        = Maroon800,               // #70112F
     onPrimaryContainer      = Maroon100,               // #FCE0E8
     secondary               = Maroon300,               // #F27A9C primaryAccent (~7:1 on black)
@@ -49,7 +46,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer        = SurfaceContainerDark,    // #161616
     surfaceContainerHigh    = SurfaceContainerHighDark,// #1F1F1F
     surfaceContainerHighest = BorderDefaultDark,       // #2E2E2E
-    outline                 = BorderDefaultDark,       // #2E2E2E
+    outline                 = ControlOutlineDark,
     outlineVariant          = SurfaceContainerHighDark,// #1F1F1F
     error                   = StatusErrorDark,         // #FF6B6B
     onError                 = Color(0xFF000000),
@@ -59,11 +56,11 @@ private val DarkColorScheme = darkColorScheme(
 
 // ── Design System v1.1 Light Color Scheme (White #FFFFFF + Maroon) ─────────
 private val LightColorScheme = lightColorScheme(
-    primary                 = Maroon600,                // #DE3163
+    primary                 = Maroon500,
     onPrimary               = Color(0xFFFFFFFF),        // #FFFFFF
     primaryContainer        = Maroon100,                // #FCE0E8
     onPrimaryContainer      = Maroon900,                // #470B20
-    secondary               = Maroon600,                // #DE3163
+    secondary               = Maroon700,
     onSecondary             = Color(0xFFFFFFFF),
     secondaryContainer      = SecondaryContainerLight,  // #F1E4E3
     onSecondaryContainer    = TextPrimaryLight,         // #1C1B1B
@@ -82,7 +79,7 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer        = SurfaceContainerLight,    // #F4EEEE
     surfaceContainerHigh    = SurfaceContainerHighLight,// #EDE6E6
     surfaceContainerHighest = BorderDefaultLight,       // #D8CECE
-    outline                 = BorderDefaultLight,       // #D8CECE
+    outline                 = ControlOutlineLight,
     outlineVariant          = SurfaceContainerHighLight,// #EDE6E6
     error                   = StatusErrorLight,         // #D32F2F
     onError                 = Color(0xFFFFFFFF),
@@ -106,18 +103,7 @@ fun OrigamiPDFTheme(
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val semanticTokens = if (darkTheme) DarkSwiffleTokens else LightSwiffleTokens
 
-    val currentDensity = LocalDensity.current
-    val clampedDensity = remember(currentDensity) {
-        Density(
-            density = currentDensity.density,
-            fontScale = currentDensity.fontScale.coerceIn(0.85f, 1.15f)
-        )
-    }
-
-    CompositionLocalProvider(
-        LocalDensity provides clampedDensity,
-        LocalSwiffleColors provides semanticTokens
-    ) {
+    CompositionLocalProvider(LocalSwiffleColors provides semanticTokens) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

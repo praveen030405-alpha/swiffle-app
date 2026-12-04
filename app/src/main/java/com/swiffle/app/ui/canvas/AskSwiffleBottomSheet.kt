@@ -42,8 +42,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
@@ -157,18 +157,6 @@ internal fun computeCrispThinkingPhase(
 }
 
 /**
- * Frontier-Grade Adaptive Document Intelligence System Prompt.
- * Built on Claude 3.7 Sonnet & GPT-4o conversational and analytical dynamics.
- */
-private const val PROFESSIONAL_DOCUMENT_SYSTEM_PROMPT = """You are Swiffle Intelligence, an elite document analyst and flagship conversational AI.
-Directives:
-1. Dynamic Intent Adaptation: Structure responses according to the user's explicit intent. Casual greetings and simple questions require natural, concise conversational replies (under 25 words) with NO headings, NO lists, and NO conclusion.
-2. Direct Resolution: For all questions, deliver the direct resolution in the very first sentence (Pyramid Principle). Eliminate conversational throat-clearing ("Sure, here is your answer").
-3. Selective Structure: Use section headers (##) and bullets (•) only for complex, multi-point, or comparative analyses.
-4. Clean Termination: NEVER append a mandatory "### Conclusion" or boilerplate closing section unless specifically asked for an executive summary or formal audit report.
-5. Precision: Base answers strictly on document evidence; never fabricate citations or data."""
-
-/**
  * Ask Swiffle - Material 3 Expressive Conversational AI Bottom Sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,21 +170,16 @@ internal fun AskSwiffleBottomSheet(
     onDismiss: () -> Unit,
     onReadAloud: (String) -> Unit,
     activeSourcePage: Int = 0,
-    onOpenSource: (PdfAnswerSource) -> Unit = {}
+    onOpenSource: (PdfAnswerSource) -> Unit = {},
+    pageTextLoading: Boolean = false
 ) {
     if (!visible) return
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val configuration = LocalConfiguration.current
-
-    val sheetHeightFraction = 0.88f
-    val targetSheetHeight = (configuration.screenHeightDp * sheetHeightFraction).dp
-
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var inputQuery by remember { mutableStateOf("") }
-    var attachmentMenuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     // Absorb remaining scroll deltas so the bottom sheet never jerks, jitters, or moves while scrolling chat
@@ -210,10 +193,8 @@ internal fun AskSwiffleBottomSheet(
     }
 
     val aiEngine = remember { SwiffleAiEngine(context) }
-    val sharedPrefs = remember { context.getSharedPreferences("swiffle_usage_prefs", Context.MODE_PRIVATE) }
 
     var isAnalyzingPage by remember { mutableStateOf(false) }
-    val isDocumentTooLarge = selectedText.length > 50_000
 
     // Interactive Quiz Session Tracking
     var activeQuizCorrectOption by remember { mutableStateOf<String?>(null) }
@@ -233,53 +214,19 @@ internal fun AskSwiffleBottomSheet(
     // Session Memory: Retained throughout the sheet session
     val messages = remember { mutableStateListOf<SwiffleChatMessage>() }
 
-    // Record token usage into settings persistence
-    fun recordTokenUsage(tokenCount: Int) {
-        com.swiffle.app.ai.SwiffleAiConfig.recordTokenUsage(context, tokenCount)
+    fun showFailure(assistantMsgId: String, partial: String) {
+        isAnalyzingPage = false
+        val index = messages.indexOfFirst { it.id == assistantMsgId }
+        if (index == -1) return
+        val answer = parsePdfAnswerSources(partial, emptyMap()).answer
+        messages[index] = messages[index].copy(
+            isThinking = false,
+            isStreaming = false,
+            text = if (answer.isBlank()) "Swiffle could not generate an answer. Check your connection or AI settings and try again."
+                else answer + "\n\nThe response stopped early. Please retry for a complete answer.",
+            isErrorNotice = answer.isBlank(),
+        )
     }
-
-    // Helper to simulate token stream
-    fun streamTokens(assistantMsgId: String, content: String) {
-        activeStreamingJob?.cancel()
-        activeStreamingJob = coroutineScope.launch {
-            val thinkingStartMs = System.currentTimeMillis()
-            delay(900)
-            isAnalyzingPage = false
-
-            val elapsedSec = ((System.currentTimeMillis() - thinkingStartMs) / 1000L).coerceAtLeast(1L).toInt()
-            val idx = messages.indexOfFirst { it.id == assistantMsgId }
-            if (idx != -1) {
-                messages[idx] = messages[idx].copy(
-                    isThinking = false,
-                    isStreaming = true,
-                    thinkingDurationSec = elapsedSec,
-                    text = ""
-                )
-
-                val words = content.split(" ")
-                var accumulated = ""
-                val chunks = words.chunked(4)
-                for (chunk in chunks) {
-                    val chunkText = chunk.joinToString(" ")
-                    accumulated += if (accumulated.isEmpty()) chunkText else " $chunkText"
-                    val cIdx = messages.indexOfFirst { it.id == assistantMsgId }
-                    if (cIdx != -1) {
-                        messages[cIdx] = messages[cIdx].copy(text = accumulated)
-                    }
-                    delay(30)
-                }
-
-                val finalIdx = messages.indexOfFirst { it.id == assistantMsgId }
-                if (finalIdx != -1) {
-                    messages[finalIdx] = messages[finalIdx].copy(isStreaming = false)
-                }
-
-                // Record token usage
-                recordTokenUsage(words.size * 2)
-            }
-        }
-    }
-
     // Coroutine stream helper with full session memory grounding
     fun streamAiResponse(
         assistantMsgId: String,
@@ -330,28 +277,13 @@ internal fun AskSwiffleBottomSheet(
             var hasReceivedTokens = false
             var accumulatedText = ""
             var accumulatedThinking = ""
-            var tokenCount = 0
-
             aiEngine.queryWithRag(
                 docId = docId,
                 userPrompt = userPrompt,
                 currentPageContext = sessionMemoryContext.ifBlank { null },
                 task = SwiffleAiTask.AskQuestion,
                 additionalSystemInstructions = PDF_ANSWER_FORMATTING_RULES + "\n" + PDF_SOURCE_RULES
-            ).catch {
-                val result = generateLiveIntelligentResponse(
-                    prompt = userPrompt,
-                    excerpt = contextExcerpt,
-                    history = messages.toList(),
-                    activeQuizCorrectOption = activeQuizCorrectOption,
-                    activeQuizExplanation = activeQuizExplanation
-                )
-                if (result.newQuizCorrectOption != null) {
-                    activeQuizCorrectOption = result.newQuizCorrectOption
-                    activeQuizExplanation = result.newQuizExplanation
-                }
-                streamTokens(assistantMsgId, result.responseText)
-            }.collect { event ->
+            ).catch { showFailure(assistantMsgId, accumulatedText) }.collect { event ->
                 when (event) {
                     is SwiffleAiStreamEvent.Thinking -> {
                         accumulatedThinking += event.text
@@ -366,7 +298,6 @@ internal fun AskSwiffleBottomSheet(
                         }
                     }
                     is SwiffleAiStreamEvent.Token -> {
-                        tokenCount++
                         if (!hasReceivedTokens) {
                             hasReceivedTokens = true
                             isAnalyzingPage = false
@@ -407,22 +338,7 @@ internal fun AskSwiffleBottomSheet(
                             )
                         }
                     }
-                    is SwiffleAiStreamEvent.Error -> {
-                        if (!hasReceivedTokens) {
-                            val result = generateLiveIntelligentResponse(
-                                prompt = userPrompt,
-                                excerpt = contextExcerpt,
-                                history = messages.toList(),
-                                activeQuizCorrectOption = activeQuizCorrectOption,
-                                activeQuizExplanation = activeQuizExplanation
-                            )
-                            if (result.newQuizCorrectOption != null) {
-                                activeQuizCorrectOption = result.newQuizCorrectOption
-                                activeQuizExplanation = result.newQuizExplanation
-                            }
-                            streamTokens(assistantMsgId, result.responseText)
-                        }
-                    }
+                    is SwiffleAiStreamEvent.Error -> showFailure(assistantMsgId, accumulatedText)
                     is SwiffleAiStreamEvent.StatusUpdate -> {
                         if (event.message == "Ranked PDF passages on this device." ||
                             event.message == "Using keyword search for this PDF."
@@ -457,12 +373,7 @@ internal fun AskSwiffleBottomSheet(
     // Handle user sending a prompt
     fun handleSend(query: String) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return
-        // Prevent state desync: finish any currently active streaming/thinking message
-        val runningIdx = messages.indexOfLast { it.isStreaming || it.isThinking }
-        if (runningIdx != -1) {
-            messages[runningIdx] = messages[runningIdx].copy(isStreaming = false, isThinking = false)
-        }
+        if (trimmed.isEmpty() || pageTextLoading || activeStreamingJob?.isActive == true) return
 
         val initialPhase = computeCrispThinkingPhase(trimmed, "", 0L)
 
@@ -498,8 +409,8 @@ internal fun AskSwiffleBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        modifier = Modifier.swiffleLiquidGlass(glassShape, isDark, readableBackdrop = true),
-        containerColor = Color.Transparent,
+        modifier = Modifier.testTag("pdf_ask_sheet"),
+        containerColor = sheetBgColor,
         contentColor = textPrimary,
         scrimColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.16f),
         tonalElevation = 0.dp,
@@ -524,11 +435,10 @@ internal fun AskSwiffleBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(targetSheetHeight)
-                .navigationBarsPadding()
+                .fillMaxHeight(.88f)
                 .imePadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize().swifflePopupBackdrop(attachmentMenuOpen)) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 // Enterprise Header Bar - Pure Single Line layout
                 Row(
                     modifier = Modifier
@@ -557,7 +467,7 @@ internal fun AskSwiffleBottomSheet(
 
                     // Title strictly on single line
                     Text(
-                        text = "Swiffle Intelligence",
+                        text = "Ask Swiffle",
                         fontFamily = GoogleSans,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -569,14 +479,13 @@ internal fun AskSwiffleBottomSheet(
 
                     // Dynamic Capsule Status Badge
                     val statusText = when {
-                        isDocumentTooLarge -> "Too Large"
-                        isAnalyzingPage -> "Analyzing..."
-                        else -> "Document Q&A"
+                        pageTextLoading -> "Preparing"
+                        isAnalyzingPage -> "Analyzing"
+                        activeSourcePage > 0 -> "Page $activeSourcePage"
+                        else -> "PDF Q&A"
                     }
                     val statusColor = when {
-                        isDocumentTooLarge -> Color(0xFFEA4335)
-                        isAnalyzingPage -> if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940)
-                        else -> Color(0xFF34A853)
+                        else -> if (isDark) Color(0xFFFFAEC7) else Color(0xFF9E1940)
                     }
 
                     Surface(
@@ -616,7 +525,7 @@ internal fun AskSwiffleBottomSheet(
                             messages.clear()
                             inputQuery = ""
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -633,11 +542,11 @@ internal fun AskSwiffleBottomSheet(
                             activeStreamingJob = null
                             onDismiss()
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = "Close Ask Swiffle",
                             tint = if (isDark) Color(0xFFC1A2AD) else Color(0xFF765C65),
                             modifier = Modifier.size(20.dp)
                         )
@@ -668,10 +577,27 @@ internal fun AskSwiffleBottomSheet(
 
                 // If messages are empty (opened fresh from header overflow), display welcoming Hero screen!
                 if (messages.isEmpty()) {
-                    FreshSessionHeroView(
-                        isDark = isDark,
-                        onPromptClick = { prompt -> handleSend(prompt) }
-                    )
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("What would you like to know?", color = textPrimary,
+                                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                when {
+                                    pageTextLoading -> "Preparing the active page…"
+                                    selectedText.isBlank() -> "No embedded text found on this page. Answers won’t cite it."
+                                    activeSourcePage > 0 -> "Ask about the text on page $activeSourcePage."
+                                    else -> "Ask about the active page."
+                                },
+                                color = if (isDark) Color(0xFFC6ABB5) else Color(0xFF725A64),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 } else {
                     // Message Stream (smooth stable scrolling and bottom dock insets)
                     LazyColumn(
@@ -681,7 +607,7 @@ internal fun AskSwiffleBottomSheet(
                             .fillMaxWidth()
                             .nestedScroll(chatNestedScrollConnection)
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         items(messages, key = { it.id }) { msg ->
@@ -722,12 +648,9 @@ internal fun AskSwiffleBottomSheet(
                         }
                     }
                 }
-            }
-
-            // Floating Input Dock: Fixed and permanently anchored at the bottom
+            // The composer occupies its own space and moves with the keyboard.
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(Color.Transparent)
             ) {
@@ -745,27 +668,12 @@ internal fun AskSwiffleBottomSheet(
                         }
                     }
                 }
-                val docPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    if (uri != null) {
-                        val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
-                        handleSend("Analyze the attached document ($fileName) alongside the current page and synthesize key findings.")
-                    }
-                }
-                val imagePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                    contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
-                ) { uri ->
-                    if (uri != null) {
-                        handleSend("Inspect the selected image alongside the current document page and summarize key visual observations.")
-                    }
-                }
                 SlimChatInputBar(
                     query = inputQuery,
                     isDark = isDark,
                     isGenerating = isAiGenerating,
-                    showAttachmentMenu = attachmentMenuOpen,
-                    onAttachmentMenuChange = { attachmentMenuOpen = it },
+                    allowAttachment = false,
+                    canSend = !pageTextLoading,
                     onQueryChange = { inputQuery = it },
                     onSend = { handleSend(inputQuery) },
                     onStop = {
@@ -794,133 +702,9 @@ internal fun AskSwiffleBottomSheet(
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
-                    },
-                    onUploadFiles = {
-                        try {
-                            docPickerLauncher.launch(arrayOf("application/pdf", "text/*", "*/*"))
-                        } catch (_: Exception) {}
-                    },
-                    onPhotos = {
-                        try {
-                            imagePickerLauncher.launch("image/*")
-                        } catch (_: Exception) {}
-                    },
-                    onCamera = {
-                        try {
-                            imagePickerLauncher.launch("image/*")
-                        } catch (_: Exception) {}
                     }
                 )
             }
-        }
-    }
-}
-
-/**
- * Fresh Session Hero View (When opened from Header Overflow).
- * Displays our Swiffle SVG Logo + "How can I help you today?" + 4 Quick Prompt Chips!
- */
-@Composable
-private fun FreshSessionHeroView(
-    isDark: Boolean,
-    onPromptClick: (String) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Center Swiffle SVG Logo with gentle gradient halo
-        Box(
-            modifier = Modifier.size(56.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0xFFDE3163).copy(alpha = 0.25f), Color.Transparent)
-                        )
-                    )
-            )
-            Image(
-                painter = painterResource(id = R.drawable.ic_swiffle_logo),
-                contentDescription = "Swiffle Logo",
-                modifier = Modifier.size(36.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "How can I help you today?",
-            fontFamily = GoogleSans,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isDark) Color.White else Color(0xFF1D1B20)
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Ask questions, extract data tables, or summarize this document.",
-            fontFamily = GoogleSans,
-            fontSize = 12.5.sp,
-            color = if (isDark) Color(0xFFC6ABB5) else Color(0xFF785E67),
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Quick Prompt Suggestion Pills
-        val suggestions = listOf(
-            "Summarize this document" to "📄",
-            "Generate Interactive Quiz" to "📝",
-            "Extract tables & data" to "📊",
-            "Explain key concepts" to "💡"
-        )
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            suggestions.chunked(2).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { (title, icon) ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isDark) Color(0xFF29191F) else Color(0xFFF9E8EF),
-                            border = BorderStroke(1.dp, if (isDark) Color(0xFF432630) else Color(0xFFEFD4DF)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onPromptClick(title) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = icon, fontSize = 14.sp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = title,
-                                    fontFamily = GoogleSans,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (isDark) Color(0xFFF3DBE4) else Color(0xFF3B242D)
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -2119,9 +1903,11 @@ internal fun SlimChatInputBar(
     onMicClick: () -> Unit,
     onUploadFiles: () -> Unit = {},
     onPhotos: () -> Unit = {},
-    onCamera: () -> Unit = {}
+    onCamera: () -> Unit = {},
+    allowAttachment: Boolean = true,
+    canSend: Boolean = true,
 ) {
-    val isReadyToSend = query.trim().isNotEmpty()
+    val isReadyToSend = canSend && query.trim().isNotEmpty()
 
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -2138,8 +1924,8 @@ internal fun SlimChatInputBar(
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Attachments for document-wide chat.
-            Box {
+            // This scoped reader composer uses only the active PDF page.
+            if (allowAttachment) Box {
                 IconButton(
                     onClick = { onAttachmentMenuChange(true) },
                     modifier = Modifier.size(36.dp)
@@ -2266,7 +2052,7 @@ internal fun SlimChatInputBar(
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Ask anything...",
+                                text = "Ask about this page…",
                                 fontFamily = GoogleSans,
                                 fontSize = 14.sp,
                                 color = if (isDark) Color(0xFFA48692) else Color(0xFF826973)

@@ -1,0 +1,95 @@
+name: Verify and package Android polish
+
+on:
+  push:
+    branches: [swiffle-android-polish-review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-polish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and check signed ARM64 debug APK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          bash ./gradlew :app:testDebugUnitTest :app:assembleDebug -PswifflePreviewAbi=arm64-v8a
+          mkdir -p preview
+          cp app/build/outputs/apk/debug/app-debug.apk preview/Swiffle-Android-Polish-Debug.apk
+          unzip -tq preview/Swiffle-Android-Polish-Debug.apk
+          unzip -Z1 preview/Swiffle-Android-Polish-Debug.apk | awk -F/ '/^lib\//{print $2}' | sort -u | grep -x arm64-v8a
+          abi_count=$(unzip -Z1 preview/Swiffle-Android-Polish-Debug.apk | awk -F/ '/^lib\//{print $2}' | sort -u | wc -l)
+          test "$abi_count" -eq 1
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose preview/Swiffle-Android-Polish-Debug.apk
+          (cd preview && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Swiffle-Android-Polish-ARM64
+          path: preview/
+          if-no-files-found: error
+
+  android14-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Android 14 targeted Compose and conversion regressions
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null || true
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swiffle-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME" evidence
+          echo no | "$sdk/avdmanager" create avd --force --name polish --path "$ANDROID_AVD_HOME/polish.avd" --package "system-images;android-34;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" @polish -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back virtualscene > evidence/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb logcat -d -t 600 > evidence/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell wm size 720x1440
+          adb shell wm density 280
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          tests=com.swiffle.app.theme.SystemAppearanceTest,com.swiffle.app.ui.main.SwiffleChatWelcomeTest,com.swiffle.app.pdfedit.markup.PdfMarkupExportTest,com.swiffle.app.ui.main.MainScreenTest,com.swiffle.app.ui.canvas.PdfEdgePageScrubberUiTest,com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest,com.swiffle.app.ui.canvas.PdfHighlightContrastTest,com.swiffle.app.ui.canvas.PdfReadingPositionDeviceTest,com.swiffle.app.ui.convert.ToolkitScreenTest,com.swiffle.app.ui.convert.ScanPageReviewTest,com.swiffle.app.ui.convert.ScanPerspectiveDeviceTest
+          bash ./gradlew :app:connectedDebugAndroidTest -PswifflePreviewAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class="$tests"
+          adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm clear com.swiffle.app
+          AUDIT_REVISION="$GITHUB_SHA" timeout 420 python3 tools/toolkit/capture_conversion.py evidence/toolkit
+          AUDIT_REVISION="$GITHUB_SHA" timeout 270 python3 tools/reader/capture_scroll.py evidence/scroll
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Swiffle-Android-Polish-Device-QA
+          path: |
+            evidence/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn

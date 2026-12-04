@@ -45,4 +45,11 @@ class PdfFormCompatibilityTest {
         assertFalse(requiresXfaCompatibilityNotice(xfaCatalog(true, true)) { "Company registration form" })
         assertTrue(requiresXfaCompatibilityNotice(xfaCatalog(true, true)) { placeholder })
     }
+
+    @Test fun detectsOlderAdobePlaceholderOnlyWhenXfaIsPresent() {
+        val old = "The document you are trying to load requires Adobe Reader 8 or higher. " +
+            "You may not have the Adobe Reader installed or your viewing environment may not be properly configured."
+        assertTrue(requiresXfaCompatibilityNotice(xfaCatalog(false, false)) { old })
+        assertFalse(requiresXfaCompatibilityNotice(COSDictionary()) { old })
+    }
 }

@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -140,6 +141,10 @@ class MainActivity : ComponentActivity() {
               window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(
                   if (isDarkThemeActive) android.graphics.Color.BLACK else android.graphics.Color.WHITE
               ))
+              WindowCompat.getInsetsController(window, window.decorView).apply {
+                  isAppearanceLightStatusBars = !isDarkThemeActive
+                  isAppearanceLightNavigationBars = !isDarkThemeActive
+              }
           }
       }
       OrigamiPDFTheme(darkTheme = isDarkThemeActive) {

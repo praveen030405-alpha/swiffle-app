@@ -49,7 +49,8 @@ class SwiffleAiEngine(
         modelTier: SwiffleModelTier? = null,
         additionalSystemInstructions: String? = null,
         allowUnconfiguredFallback: Boolean = true,
-        geminiDiscoveryBudgetMs: Long? = null
+        geminiDiscoveryBudgetMs: Long? = null,
+        conversationHistory: String? = null
     ): Flow<SwiffleAiStreamEvent> = flow {
         emit(
             SwiffleAiStreamEvent.StatusUpdate(
@@ -66,35 +67,15 @@ class SwiffleAiEngine(
         val customAiName = SwiffleAiConfig.getCustomAiName(context)
         val customInstructions = SwiffleAiConfig.getCustomAiInstructions(context)
 
-        val enhancedSystemPrompt = buildString {
-            append("You are $customAiName, an advanced document intelligence assistant.\n")
-            append(task.systemPrompt)
-            if (customInstructions.isNotBlank()) {
-                append("\n\nUSER CUSTOM SYSTEM INSTRUCTIONS:\n")
-                append(customInstructions)
-            }
-            append("\n\nCRITICAL CONVERSATIONAL & FORMATTING INSTRUCTIONS:\n")
-            append("1. Dynamic Intent Adaptation: Structure your response wisely based on the user's intent. If the user asks a simple question or greets you, reply naturally, concisely, and conversationally in 1-2 sentences.\n")
-            append("2. In-Depth & Technical Queries: When asked for technical explanations, code, or deep analysis, organize thoughtfully using standard Markdown.\n")
-            append("3. NO FORCED CONCLUSIONS: NEVER append an artificial '### Conclusion' or 'Takeaway' section unless explicitly requested.\n")
-            append("4. Tables & Data: Generate Markdown tables when comparing multiple items, metrics, or tabular document excerpts.\n")
-            append("5. Tone & Personality: Speak with clarity, precision, and intelligence.")
-            if (!additionalSystemInstructions.isNullOrBlank()) {
-                append("\n\n")
-                append(additionalSystemInstructions)
-            }
-        }
+        val enhancedSystemPrompt = buildSwiffleAiResponsePrompt(
+            aiName = customAiName,
+            task = task,
+            customInstructions = customInstructions,
+            additionalSystemInstructions = additionalSystemInstructions
+        )
         messages.add(AiChatMessage(role = "system", content = enhancedSystemPrompt))
 
-        val fullUserContent = buildString {
-            if (!documentContext.isNullOrBlank()) {
-                append("Document Context:\n\"\"\"\n")
-                append(documentContext.trim())
-                append("\n\"\"\"\n\n")
-            }
-            append("Instruction / Question:\n")
-            append(userPrompt.trim())
-        }
+        val fullUserContent = buildSwiffleAiUserContent(userPrompt, documentContext, conversationHistory)
         messages.add(AiChatMessage(role = "user", content = fullUserContent))
 
         val geminiApiKey = SwiffleAiConfig.getGeminiApiKey(context).first()

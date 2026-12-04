@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.mutableStateOf
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.swiffle.app.theme.ThemeManager
@@ -61,7 +63,14 @@ class PdfViewerActivity : ComponentActivity() {
         handleIncomingUri(uri)
 
         setContent {
-            OrigamiPDFTheme(darkTheme = ThemeManager.isDarkThemeActive()) {
+            val dark = ThemeManager.isDarkThemeActive()
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            OrigamiPDFTheme(darkTheme = dark) {
                 val activeUri = currentUriState.value
                 val activeTitle = currentTitleState.value
 

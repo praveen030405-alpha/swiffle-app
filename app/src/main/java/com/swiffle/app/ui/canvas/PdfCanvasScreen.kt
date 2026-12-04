@@ -1154,10 +1154,11 @@ fun PdfCanvasScreen(
 
     var showSelectionOverflow by remember(pdfUri) { mutableStateOf(false) }
 
-    var showAskSwiffleSheet by remember { mutableStateOf(false) }
+    var showAskSwiffleSheet by rememberSaveable(pdfUri) { mutableStateOf(false) }
 
-    var askSwiffleText by remember { mutableStateOf("") }
-    var askSwifflePage by remember(pdfUri) { mutableIntStateOf(0) }
+    var askSwiffleText by remember(pdfUri) { mutableStateOf("") }
+    var askExcerptLoading by remember(pdfUri) { mutableStateOf(false) }
+    var askSwifflePage by rememberSaveable(pdfUri) { mutableIntStateOf(0) }
 
     var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
     var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
@@ -1376,18 +1377,6 @@ fun PdfCanvasScreen(
 
     var settledOffsetY by remember { mutableFloatStateOf(0f) }
 
-    var isCanvasScrolling by remember { mutableStateOf(false) }
-    var lastScrollY by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(offsetY) {
-        if (kotlin.math.abs(offsetY - lastScrollY) > 8f) {
-            isCanvasScrolling = true
-            lastScrollY = offsetY
-            kotlinx.coroutines.delay(350)
-            isCanvasScrolling = false
-        }
-    }
-
     
 
     var screenWidth by remember { mutableFloatStateOf(0f) }
@@ -1444,7 +1433,7 @@ fun PdfCanvasScreen(
         }
     }
     if (xfaNoticeVisible && !dismissedXfaNotice) {
-        PdfXfaCompatibilityDialog(context, pdfUri) {
+        PdfXfaCompatibilityDialog(context, pdfUri, allowOfflinePreview = submittedPassword.isNullOrEmpty()) {
             dismissedXfaNotice = true
             xfaNoticeVisible = false
         }
@@ -1834,14 +1823,9 @@ fun PdfCanvasScreen(
 
     // Auto-summon Header Toolbar whenever user reaches the top of the PDF document
 
-    LaunchedEffect(offsetY, pageCount) {
-
-        if (pageCount > 0 && offsetY >= -15f) {
-
-            showUiBars = true
-
-        }
-
+    val isNearDocumentTop by remember { derivedStateOf { offsetY >= -15f } }
+    LaunchedEffect(isNearDocumentTop, pageCount) {
+        if (pageCount > 0 && isNearDocumentTop) showUiBars = true
     }
 
 
@@ -2749,117 +2733,23 @@ fun PdfCanvasScreen(
 
     // âââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-    data class VisibilityState(val visiblePages: List<Int>, val strictlyVisiblePages: List<Int>, val predictedPages: List<Int>, val currentPage: Int)
-
-    
-
     val visibilityStateState = remember(pageLayoutData, screenWidth, screenHeight, pageCount, isLandscape) {
-
         derivedStateOf {
-
-            if (screenHeight <= 0f || screenWidth <= 0f || pageCount <= 0 || pageLayoutData.heights.isEmpty()) {
-
-                return@derivedStateOf VisibilityState(emptyList(), emptyList(), emptyList(), 1)
-
+            if (screenWidth <= 0f || screenHeight <= 0f || pageCount <= 0 || pageLayoutData.heights.isEmpty()) {
+                return@derivedStateOf PdfViewportPages(emptyList(), emptyList(), emptyList(), 1)
             }
-
-            
-
-            val strictPages = mutableSetOf<Int>()
-
-            val bufferPages = mutableSetOf<Int>()
-
-            val predictedSet = mutableSetOf<Int>()
-
-            
-
-            val tops = pageLayoutData.tops
-
-            val heights = pageLayoutData.heights
-
-            
-
-            // 1. Physical on-screen viewport range (strictly visible right now)
-
-            val viewTop = -offsetY / scale
-
-            val viewBottom = (-offsetY + screenHeight) / scale
-
-            
-
-            // 2. Pre-warming buffer range (3.5x screen heights in landscape, 1.5x in portrait)
-
-            val bufferPx = if (isLandscape) screenHeight * 3.5f else screenHeight * 1.5f
-
-            val docTop = (-offsetY - bufferPx) / scale
-
-            val docBottom = (-offsetY + screenHeight + bufferPx) / scale
-
-            
-
-            val focalDocY = (screenHeight * 0.35f - offsetY) / scale
-
-            var bestPage = 0
-
-            var minCenterDist = Float.MAX_VALUE
-
-
-
-            for (i in 0 until pageCount) {
-
-                val pTop = tops[i]
-
-                val pBottom = pTop + heights[i]
-
-                val pCenter = pTop + heights[i] * 0.5f
-
-
-
-                if (pBottom >= viewTop && pTop <= viewBottom) {
-
-                    strictPages.add(i)
-
-                }
-
-                if (pBottom >= docTop && pTop <= docBottom) {
-
-                    bufferPages.add(i)
-
-                }
-
-                val dist = abs(pCenter - focalDocY)
-
-                if (dist < minCenterDist) {
-
-                    minCenterDist = dist
-
-                    bestPage = i
-
-                }
-
-            }
-
-            
-
-            if (strictPages.isEmpty() && pageCount > 0) {
-
-                strictPages.add(bestPage)
-
-            }
-
-            bufferPages.addAll(strictPages)
-
-            
-
-            if (bestPage > 0) predictedSet.add(bestPage - 1)
-
-            if (bestPage < pageCount - 1) predictedSet.add(bestPage + 1)
-
-            
-
-            val sortedPages = bufferPages.toList().sortedBy { kotlin.math.abs(it - bestPage) }
-            val calculatedCurrentPage = bestPage + 1
-            VisibilityState(sortedPages, strictPages.toList(), predictedSet.toList(), calculatedCurrentPage)
+            val y = offsetY
+            val zoom = scale
+            val padding = if (isLandscape) screenHeight * 3.5f else screenHeight * 1.5f
+            pdfViewportPages(
+                tops = pageLayoutData.tops,
+                heights = pageLayoutData.heights,
+                viewTop = -y / zoom,
+                viewBottom = (-y + screenHeight) / zoom,
+                bufferTop = (-y - padding) / zoom,
+                bufferBottom = (-y + screenHeight + padding) / zoom,
+                focal = (screenHeight * 0.35f - y) / zoom,
+            )
         }
     }
 
@@ -2875,10 +2765,10 @@ fun PdfCanvasScreen(
     }
 
     fun openAskForPage(page: Int) {
-        askSwifflePage = page
-        askSwiffleText = if (pdfNativePtr != 0L && page in 1..pageCount) {
-            runCatching { PageGeometryCache.getOrLoad(page, pdfNativePtr).text }.getOrDefault("")
-        } else ""
+        if (showAskSwiffleSheet || pageCount < 1) return
+        askSwifflePage = page.coerceIn(1, pageCount)
+        askSwiffleText = ""
+        askExcerptLoading = true
         dismissAskSwiffleCloud()
         showAskSwiffleSheet = true
     }
@@ -2890,10 +2780,15 @@ fun PdfCanvasScreen(
             openAskForPage(initialPdfPage(sourcePage, pageCount, savedReadingPosition))
         }
     }
-    LaunchedEffect(pdfNativePtr, showAskSwiffleSheet, askSwifflePage) {
-        if (showAskSwiffleSheet && pdfNativePtr != 0L && askSwiffleText.isBlank() && askSwifflePage in 1..pageCount) {
-            askSwiffleText = runCatching { PageGeometryCache.getOrLoad(askSwifflePage, pdfNativePtr).text }.getOrDefault("")
+    LaunchedEffect(pdfUri, pdfReloadGeneration, showAskSwiffleSheet, askSwifflePage, pageCount, submittedPassword) {
+        if (!showAskSwiffleSheet || askSwifflePage !in 1..pageCount) return@LaunchedEffect
+        val page = askSwifflePage
+        askSwiffleText = ""
+        askExcerptLoading = true
+        askSwiffleText = withContext(Dispatchers.IO) {
+            readPdfAskPageExcerpt(context, pdfUri, page, submittedPassword)
         }
+        askExcerptLoading = false
     }
 
 
@@ -3033,22 +2928,18 @@ fun PdfCanvasScreen(
 
     // âââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-    var lastRecordedOffsetY by remember { mutableFloatStateOf(0f) }
-
     var isScrollingDownwards by remember { mutableStateOf(true) }
 
 
 
-    LaunchedEffect(offsetY) {
-
-        if (offsetY != lastRecordedOffsetY) {
-
-            isScrollingDownwards = offsetY < lastRecordedOffsetY
-
-            lastRecordedOffsetY = offsetY
-
+    LaunchedEffect(pdfUri) {
+        var previous = offsetY
+        snapshotFlow { offsetY }.collect { y ->
+            if (y != previous) {
+                isScrollingDownwards = y < previous
+                previous = y
+            }
         }
-
     }
 
 
@@ -3737,7 +3628,7 @@ fun PdfCanvasScreen(
                     else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || navigatorOpen)) {
                         // Blur the background document layer only while a utility sheet is open.
                         Modifier.blur(10.dp)
-                    } else Modifier.swifflePopupBackdrop(showAskSwiffleSheet || godVoiceState == 2)
+                    } else Modifier.swifflePopupBackdrop(godVoiceState == 2)
                     // Reader overflows are non-modal and leave the document sharp.
                 )
 
@@ -6196,23 +6087,49 @@ fun PdfCanvasScreen(
 
         // âââââââââââââââââââââââââââââââââââââââââââââââ
 
+        val readerZoomControls by remember {
+            derivedStateOf { (scale > 0.76f) to (scale < 9.99f) }
+        }
+        val allowReaderScrub by remember { derivedStateOf { scale <= 1.05f } }
+        PdfEdgePageScrubber(
+            currentPage = visibilityStateState.value.currentPage,
+            pageCount = pageCount,
+            visible = showUiBars && !isClosing && allowReaderScrub &&
+                !isSearchExpanded && !isEditModeActive && !navigatorOpen &&
+                !showGoToPageDialog && !showDetailsDialog && !showRadialToolkit &&
+                !headerOverflowVisible && !showAskSwiffleSheet && askSwiffleCloudRequest == null &&
+                currentSelection == null && godVoiceState != 2,
+            isDark = isDark,
+            onJumpToPage = { scrollToPage(it - 1) },
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(.64f).zIndex(4f),
+        )
+
         PdfBottomDock(
             visible = (showUiBars || askSwiffleCloudRequest != null) &&
                 showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null &&
-                !showGoToPageDialog && !showDetailsDialog && !navigatorOpen,
+                !showGoToPageDialog && !showDetailsDialog && !navigatorOpen &&
+                !showAskSwiffleSheet && !isSearchExpanded,
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
             isDark = isDark,
-            isTtsPlaying = isTtsPlaying,
-            isEditMode = isEditModeActive,
-            onToggleEditMode = {
-                isEditModeActive = !isEditModeActive
-                if (!isEditModeActive) {
-                    selectedEditableObject = null
+            canZoomOut = readerZoomControls.first,
+            canZoomIn = readerZoomControls.second,
+            onZoomOut = {
+                scope.launch {
+                    if (!isUserInteracting && screenWidth > 0 && screenHeight > 0) {
+                        val target = if (scale > 1.02f) (scale / 1.5f).coerceAtLeast(1f) else 0.75f
+                        animatedZoom(target, Offset(screenWidth / 2f, screenHeight / 2f))
+                    }
                 }
             },
-            onToggleTts = toggleTts,
-            onOpenTtsSheet = { godVoiceState = 2 },
+            onZoomIn = {
+                scope.launch {
+                    if (!isUserInteracting && screenWidth > 0 && screenHeight > 0) {
+                        val target = if (scale < 0.98f) 1f else (scale * 1.5f).coerceAtMost(10f)
+                        animatedZoom(target, Offset(screenWidth / 2f, screenHeight / 2f))
+                    }
+                }
+            },
             onOpenThumbnails = { pageNavigator = PdfNavigatorTab.PAGES },
             onOpenJumpSheet = { showGoToPageDialog = true },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
@@ -6292,7 +6209,7 @@ fun PdfCanvasScreen(
         val activeSelection = currentSelection
         // A stationary long press also counts as interaction, so only actual
         // transform movement (or handle drag) hides the native-style action pill.
-        val isSelectionViewportMoving = isUserInteracting &&
+        val isSelectionViewportMoving = activeSelection != null && isUserInteracting &&
             (abs(scale - settledScale) > 0.001f || abs(offsetX - settledOffsetX) > 1f ||
                 abs(offsetY - settledOffsetY) > 1f)
         val showSelectionToolbar = activeSelection != null && activeSelection.rects.isNotEmpty() &&
@@ -6466,14 +6383,13 @@ fun PdfCanvasScreen(
             visible = showAskSwiffleSheet,
 
             selectedText = askSwiffleText,
+            pageTextLoading = askExcerptLoading,
             activeSourcePage = askSwifflePage,
             onOpenSource = { source -> jumpToPdfSource(source.page, source.quote) },
 
             isDark = isDark,
 
             docTitle = pdfTitle,
-
-            firstPageBitmap = pageBitmaps[0] ?: thumbBitmaps[0],
 
             onDismiss = { showAskSwiffleSheet = false },
 
@@ -6706,39 +6622,13 @@ fun PdfCanvasScreen(
             )
         }
 
-        // Project Chameleon: AST + PaddleOCR Lossless PDF Editor
+        // Mark up and export a separate PDF; never write to the opened source.
         if (isEditModeActive) {
             Box(modifier = Modifier.fillMaxSize().zIndex(50f)) {
                 com.swiffle.app.pdfedit.ui.canvas.SwifflePdfEditScreen(
                     pdfUri = pdfUri,
                     initialPageIndex = (currentPage - 1).coerceAtLeast(0),
                     onBack = { isEditModeActive = false },
-                    onSaved = { savedFile ->
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                val cacheDocName = "swiffle_doc_${pdfUri.hashCode().toUInt()}.pdf"
-                                val cachedFile = java.io.File(context.cacheDir, cacheDocName)
-                                val vaultDir = java.io.File(context.filesDir, "recent_vault").apply { mkdirs() }
-                                val vaultFile = java.io.File(vaultDir, "vault_${pdfUri.hashCode().toUInt()}.pdf")
-                                savedFile.copyTo(cachedFile, overwrite = true)
-                                savedFile.copyTo(vaultFile, overwrite = true)
-                                try {
-                                    context.contentResolver.openOutputStream(pdfUri, "wt")?.use { out ->
-                                        savedFile.inputStream().use { it.copyTo(out) }
-                                    }
-                                } catch (_: Exception) {}
-                            } catch (_: Exception) {}
-                            withContext(Dispatchers.Main) {
-                                PdfPreloader.clearAllCache()
-                                PageGeometryCache.clear()
-                                pageBitmaps.clear()
-                                thumbBitmaps.clear()
-                                focalTiles.clear()
-                                                    pdfReloadGeneration++
-                                isEditModeActive = false
-                            }
-                        }
-                    }
                 )
             }
         }
