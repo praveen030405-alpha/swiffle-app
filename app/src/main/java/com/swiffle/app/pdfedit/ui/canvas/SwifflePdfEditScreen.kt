@@ -236,8 +236,10 @@ fun SwifflePdfEditScreen(
                 val w = (picture.width * scaleForPage * zoom).dp
                 val h = (picture.height * scaleForPage * zoom).dp
                 val pageMarks = marks.filter { it.page == picture.index }
+                val canvasWidth = maxOf(w + 20.dp, maxWidth)
+                val canvasHeight = maxOf(h + 18.dp, maxHeight)
                 Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
-                    Box(Modifier.width(maxOf(w + 20.dp, maxWidth)).height(maxOf(h + 18.dp, maxHeight)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(canvasWidth).height(canvasHeight), contentAlignment = Alignment.Center) {
                         Box(Modifier.width(w).height(h).clipToBounds().background(Color.White).testTag("markup-page")) {
                             Image(picture.bitmap.asImageBitmap(), contentDescription = "PDF page ${picture.index + 1}",
                                 contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())

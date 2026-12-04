@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customAccessibilityActions
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -124,7 +124,7 @@ fun PdfEdgePageScrubber(
                             if (page == actualPage) false else { jump(page); true }
                         }
                     }
-                    customAccessibilityActions = buildList {
+                    customActions = buildList {
                         if (actual > 1) add(CustomAccessibilityAction("Previous page") { jump(actualPage - 1); true })
                         if (actual < pageCount) add(CustomAccessibilityAction("Next page") { jump(actualPage + 1); true })
                     }
