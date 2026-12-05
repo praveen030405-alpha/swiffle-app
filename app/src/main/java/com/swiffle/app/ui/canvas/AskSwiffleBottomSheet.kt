@@ -1064,8 +1064,9 @@ internal fun RichMarkdownBody(
                 if (!inCodeBlock) {
                     // Start of code block: Flush table if active
                     if (inTable && tableLines.isNotEmpty()) {
+                        val completedTable = tableLines.toList()
                         MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
-                            MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                            MarkdownTableCard(tableLines = completedTable, isDark = isDark)
                         }
                         tableLines.clear()
                         inTable = false
@@ -1098,8 +1099,9 @@ internal fun RichMarkdownBody(
                 trimmed.startsWith('|') || row.size == markdownTableRow(tableLines.first())?.size
             } == true
             if (inTable && !continuesTable) {
+                val completedTable = tableLines.toList()
                 MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
-                    MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                    MarkdownTableCard(tableLines = completedTable, isDark = isDark)
                 }
                 tableLines.clear()
                 inTable = false
