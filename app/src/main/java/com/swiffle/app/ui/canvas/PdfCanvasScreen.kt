@@ -1154,7 +1154,6 @@ fun PdfCanvasScreen(
 
     val ocrRectsCache = remember { mutableMapOf<Int, List<CharRect>>() }
 
-    var showSelectionOverflow by remember(pdfUri) { mutableStateOf(false) }
 
     var showAskSwiffleSheet by rememberSaveable(pdfUri) { mutableStateOf(false) }
 
@@ -1410,7 +1409,8 @@ fun PdfCanvasScreen(
 
     var isSearchExpanded by remember(pdfUri) { mutableStateOf(false) }
     var findChromeBottom by remember(pdfUri) { mutableFloatStateOf(0f) }
-    var readerTopInRoot by remember { mutableFloatStateOf(0f) }
+    var readerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    val readerTopInRoot = readerOriginInRoot.y
 
     fun getEffectiveCrop(pageIdx: Int): PageCrop {
 
@@ -3657,7 +3657,7 @@ fun PdfCanvasScreen(
 
             .clipToBounds()
 
-            .onGloballyPositioned { readerTopInRoot = it.positionInRoot().y }
+            .onGloballyPositioned { readerOriginInRoot = it.positionInRoot() }
             .onSizeChanged {
 
                 screenWidth = it.width.toFloat()
@@ -4462,25 +4462,32 @@ fun PdfCanvasScreen(
                                         val pressedOffset = Offset(offsetX, offsetY)
                                         val pressedWidth = screenWidth
                                         val pressedHeight = screenHeight
-                                        fun selectAtPress(model: PageTextModel) {
+                                        fun selectAtPress(model: PageTextModel, platformWord: PdfAndroidWord? = null) {
                                             // A cold-page read can finish after another pan, pinch or jump.
                                             // Never open the action pill over an unrelated viewport.
                                             if (!isEditModeActive && !selectionController.isHandleDragging &&
                                                 scale == pressedScale && Offset(offsetX, offsetY) == pressedOffset &&
                                                 screenWidth == pressedWidth && screenHeight == pressedHeight &&
-                                                selectionController.selectWord(page, model, pdfX, pdfY)) {
+                                                ((platformWord != null && selectionController.applyAndroidPdfWord(page, model, platformWord)) ||
+                                                    selectionController.selectWord(page, model, pdfX, pdfY))) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
                                         }
                                         val ready = selectionPageCache[page]
-                                        if (ready != null) {
-                                            // Already warmed: select in the long-press callback itself.
+                                        if (ready != null && android.os.Build.VERSION.SDK_INT < 35) {
+                                            // The compatibility path can use an already warmed page immediately.
                                             selectAtPress(ready)
                                         } else {
                                             val nativeSession = pdfNativePtr
                                             val password = submittedPassword
                                             selectionReadJob = scope.launch {
-                                                selectAtPress(loadSelectionPage(page, nativeSession, password))
+                                                val platform = if (android.os.Build.VERSION.SDK_INT >= 35) {
+                                                    withContext(Dispatchers.IO) {
+                                                        readAndroidPdfWord(context, pdfUri, password, page,
+                                                            pdfX, pdfY, curPtsWidth, curPtsHeight)
+                                                    }
+                                                } else null
+                                                selectAtPress(ready ?: loadSelectionPage(page, nativeSession, password), platform)
                                             }
                                         }
                                         break
@@ -6157,20 +6164,15 @@ fun PdfCanvasScreen(
 
         // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-        // Keep a compact selection toolbar close to the selected text, even
-        // near the page edges. All secondary actions live in native overflow.
         val activeSelection = currentSelection
         // A stationary long press also counts as interaction, so only actual
-        // transform movement (or handle drag) hides the native-style action pill.
+        // transform movement (or handle drag) hides the Android selection toolbar.
         val isSelectionViewportMoving = activeSelection != null && isUserInteracting &&
             (abs(scale - settledScale) > 0.001f || abs(offsetX - settledOffsetX) > 1f ||
                 abs(offsetY - settledOffsetY) > 1f)
         val showSelectionToolbar = !isSearchExpanded && activeSelection != null && activeSelection.rects.isNotEmpty() &&
             !isSelectionViewportMoving && draggingHandle == null && screenWidth > 0f && screenHeight > 0f &&
             activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages
-        LaunchedEffect(showSelectionToolbar) {
-            if (!showSelectionToolbar) showSelectionOverflow = false
-        }
         if (showSelectionToolbar && activeSelection != null) {
             val selPage = activeSelection.pageNum - 1
             val screenTop = getPageTopAt1x(selPage) * scale + offsetY
@@ -6185,120 +6187,92 @@ fun PdfCanvasScreen(
             val selectionRight = screenLeft + activeSelection.rects.maxOf { it.x + it.w } * ptsToPxX
             val selectionBottom = screenTop + activeSelection.rects.maxOf { it.y } * ptsToPxY
 
-            val safeDrawing = WindowInsets.safeDrawing
-            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-            val horizontalMargin = with(density) { 10.dp.toPx() }
-            val gap = with(density) { 10.dp.toPx() }
-            val safeLeft = safeDrawing.getLeft(density, layoutDirection) + horizontalMargin
-            val safeRight = screenWidth - safeDrawing.getRight(density, layoutDirection) - horizontalMargin
-            val safeTop = safeDrawing.getTop(density) + with(density) { (if (showUiBars) 56.dp else 8.dp).toPx() }
-            val safeBottom = screenHeight - safeDrawing.getBottom(density) -
-                with(density) { (if (showUiBars) 74.dp else 8.dp).toPx() }
-            val actualWidth = (safeRight - safeLeft).coerceAtLeast(0f)
-            var toolbarWidth by remember { mutableFloatStateOf(0f) }
-            var toolbarHeight by remember { mutableFloatStateOf(0f) }
-            val height = if (toolbarHeight > 0f) toolbarHeight else with(density) { 56.dp.toPx() }
-            val width = if (toolbarWidth > 0f) toolbarWidth.coerceAtMost(actualWidth)
-                else actualWidth.coerceAtMost(with(density) { 356.dp.toPx() })
-            val lastY = (safeBottom - height).coerceAtLeast(safeTop)
-            val above = selectionTop - height - gap
-            val below = selectionBottom + gap
-            val y = (if (above >= safeTop || below > lastY) above else below).coerceIn(safeTop, lastY)
-            val x = (((selectionLeft + selectionRight) / 2f) - width / 2f)
-                .coerceIn(safeLeft, (safeRight - width).coerceAtLeast(safeLeft))
-
-            val bands = remember(activeSelection) { selectionController.activeBands }
-            val overlapping = remember(savedHighlights, bands, activeSelection.pageNum) {
-                PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, bands)
-            }
-            val detectedUrl = remember(activeSelection.text) {
-                PdfLinkEngine.extractFirstUrl(activeSelection.text)
-            }
-            PdfSelectionActionPill(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(20f)
-                    .absoluteOffset { IntOffset((x + width / 2f - screenWidth / 2f).roundToInt(), y.roundToInt()) }
-                    .widthIn(max = with(density) { actualWidth.toDp() })
-                    .onSizeChanged {
-                        toolbarWidth = it.width.toFloat()
-                        toolbarHeight = it.height.toFloat()
-                    },
-                isDark = isDark,
-                growsAboveText = y < selectionTop,
-                maxWidth = with(density) { actualWidth.toDp() },
-                overflowExpanded = showSelectionOverflow,
-                onOverflowChange = { showSelectionOverflow = it },
-                removeHighlight = overlapping.isNotEmpty(),
-                canHighlight = bands.isNotEmpty(),
-                onCopy = {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text))
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    selectionController.clearSelection()
-                },
-                onAsk = ask@{
-                    val request = PdfSelectionAsk.from(activeSelection.text)?.copy(sourcePage = activeSelection.pageNum) ?: return@ask
-                    showDockDuringAskSwiffle = false
-                    closeAskSwiffleRequested = false
-                    askSwiffleCloudSession += 1
-                    askSwiffleCloudRequest = request
-                    showSelectionOverflow = false
-                    selectionController.clearSelection()
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                },
-                onHighlight = {
-                    val updated = if (overlapping.isEmpty()) {
-                        PdfSavedHighlights.add(savedHighlights, activeSelection.pageNum, bands)
-                    } else savedHighlights - overlapping.toSet()
-                    if (updated == null) {
-                        android.widget.Toast.makeText(context, "Highlight limit reached. Select a smaller section or remove an old highlight.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        PdfSavedHighlights.write(context, pdfUri.toString(), updated)
-                        savedHighlights = updated
-                        selectionController.clearSelection()
-                    }
-                },
-                onSelectAll = selectAll@{
-                    val pageModel = selectionController.activePageModel ?: return@selectAll
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    selectionController.selectAll(activeSelection.pageNum, pageModel)
-                },
-                onOpenLink = detectedUrl?.let { url ->
-                    {
-                        browserTabManager.openUrl(context, url)
+            val left = selectionLeft.coerceIn(0f, screenWidth)
+            val top = selectionTop.coerceIn(0f, screenHeight)
+            val right = selectionRight.coerceIn(0f, screenWidth)
+            val bottom = selectionBottom.coerceIn(0f, screenHeight)
+            if (right > left && bottom > top) {
+                val bounds = android.graphics.Rect(
+                    (left + readerOriginInRoot.x).roundToInt(),
+                    (top + readerOriginInRoot.y).roundToInt(),
+                    (right + readerOriginInRoot.x).roundToInt(),
+                    (bottom + readerOriginInRoot.y).roundToInt(),
+                )
+                val bands = selectionController.activeBands
+                val overlapping = remember(savedHighlights, bands, activeSelection.pageNum) {
+                    PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, bands)
+                }
+                val detectedUrl = remember(activeSelection.text) { PdfLinkEngine.extractFirstUrl(activeSelection.text) }
+                val actions = buildList {
+                    add(PdfSelectionMenuAction(android.R.id.copy, context.getText(android.R.string.copy)) {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Swiffle PDF Text", activeSelection.text))
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         selectionController.clearSelection()
-                    }
-                },
-                onEdit = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    selectionController.clearSelection()
-                    isEditModeActive = true
-                },
-                onReadAloud = {
-                    val textToSpeak = activeSelection.text
-                    selectionController.clearSelection()
-                    if (textToSpeak.isNotBlank()) {
-                        godVoiceState = 1
-                        val tts = getOrInitTts()
-                        ttsScope.launch { tts.synthesizeAndPlay(textToSpeak) }
-                        isTtsPlaying = true
-                    }
-                },
-                onShare = {
-                    val textToShare = activeSelection.text
-                    selectionController.clearSelection()
-                    if (textToShare.isNotBlank()) {
-                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            putExtra(android.content.Intent.EXTRA_TEXT, textToShare)
-                            type = "text/plain"
+                    })
+                    add(PdfSelectionMenuAction(ASK_SWIFFLE_SELECTION_ID, "Ask Swiffle") ask@{
+                        val request = PdfSelectionAsk.from(activeSelection.text)?.copy(sourcePage = activeSelection.pageNum) ?: return@ask
+                        showDockDuringAskSwiffle = false
+                        closeAskSwiffleRequested = false
+                        askSwiffleCloudSession += 1
+                        askSwiffleCloudRequest = request
+                        selectionController.clearSelection()
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    })
+                    if (bands.isNotEmpty()) add(PdfSelectionMenuAction(0x535702, if (overlapping.isEmpty()) "Highlight" else "Remove highlight") {
+                        val updated = if (overlapping.isEmpty()) {
+                            PdfSavedHighlights.add(savedHighlights, activeSelection.pageNum, bands)
+                        } else savedHighlights - overlapping.toSet()
+                        if (updated == null) {
+                            android.widget.Toast.makeText(context, "Highlight limit reached. Select a smaller section or remove an old highlight.", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            PdfSavedHighlights.write(context, pdfUri.toString(), updated)
+                            savedHighlights = updated
+                            selectionController.clearSelection()
                         }
-                        context.startActivity(android.content.Intent.createChooser(intent, "Share text via"))
+                    })
+                    add(PdfSelectionMenuAction(android.R.id.selectAll, context.getText(android.R.string.selectAll)) selectAll@{
+                        val pageModel = selectionController.activePageModel ?: return@selectAll
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectionController.selectAll(activeSelection.pageNum, pageModel)
+                    })
+                    detectedUrl?.let { url ->
+                        add(PdfSelectionMenuAction(0x535703, "Open link") {
+                            browserTabManager.openUrl(context, url)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            selectionController.clearSelection()
+                        })
                     }
+                    add(PdfSelectionMenuAction(0x535704, "Edit text") {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        selectionController.clearSelection()
+                        isEditModeActive = true
+                    })
+                    add(PdfSelectionMenuAction(0x535705, "Read aloud") {
+                        val textToSpeak = activeSelection.text
+                        selectionController.clearSelection()
+                        if (textToSpeak.isNotBlank()) {
+                            godVoiceState = 1
+                            val tts = getOrInitTts()
+                            ttsScope.launch { tts.synthesizeAndPlay(textToSpeak) }
+                            isTtsPlaying = true
+                        }
+                    })
+                    add(PdfSelectionMenuAction(android.R.id.shareText, "Share text") {
+                        val textToShare = activeSelection.text
+                        selectionController.clearSelection()
+                        if (textToShare.isNotBlank()) {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                putExtra(android.content.Intent.EXTRA_TEXT, textToShare)
+                                type = "text/plain"
+                            }
+                            context.startActivity(android.content.Intent.createChooser(intent, "Share text via"))
+                        }
+                    })
                 }
-            )
+                PdfAndroidSelectionToolbar(bounds, actions, onDismissed = { selectionController.clearSelection() })
+            }
         }
 
         // Selection Ask stays in the document layer; the full sheet is only for

@@ -79,7 +79,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          tests=com.swiffle.app.theme.SystemAppearanceTest,com.swiffle.app.ui.home.QuietHomeWorkspaceTest,com.swiffle.app.ui.main.SwiffleChatWelcomeTest,com.swiffle.app.pdfedit.markup.PdfMarkupExportTest,com.swiffle.app.ui.main.MainScreenTest,com.swiffle.app.ui.canvas.PdfEdgePageScrubberUiTest,com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest,com.swiffle.app.ui.canvas.PdfHighlightContrastTest,com.swiffle.app.ui.canvas.PdfXfaOfflineViewerTest,com.swiffle.app.ui.canvas.PdfReadingPositionDeviceTest,com.swiffle.app.ui.convert.ToolkitScreenTest,com.swiffle.app.ui.convert.ScanPageReviewTest,com.swiffle.app.ui.convert.ScanPerspectiveDeviceTest,com.swiffle.app.ui.viewer.FullWidthDocumentViewerTest
+          tests=com.swiffle.app.theme.SystemAppearanceTest,com.swiffle.app.ui.home.QuietHomeWorkspaceTest,com.swiffle.app.ui.main.SwiffleChatWelcomeTest,com.swiffle.app.pdfedit.markup.PdfMarkupExportTest,com.swiffle.app.ui.main.MainScreenTest,com.swiffle.app.ui.canvas.PdfEdgePageScrubberUiTest,com.swiffle.app.ui.canvas.LiveMarkdownTextTest,com.swiffle.app.ui.canvas.ReaderUtilitySheetTest,com.swiffle.app.ui.canvas.PdfHighlightContrastTest,com.swiffle.app.ui.canvas.PdfXfaOfflineViewerTest,com.swiffle.app.ui.canvas.PdfReadingPositionDeviceTest,com.swiffle.app.ui.convert.ToolkitScreenTest,com.swiffle.app.ui.convert.ScanPageReviewTest,com.swiffle.app.ui.convert.ScanPerspectiveDeviceTest,com.swiffle.app.ui.viewer.FullWidthDocumentViewerTest,com.swiffle.app.ui.canvas.PdfAndroidSelectionTest
           bash ./gradlew :app:connectedDebugAndroidTest -PswifflePreviewAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class="$tests"
           adb install -r -g app/build/outputs/apk/debug/app-debug.apk
           adb shell pm clear com.swiffle.app
@@ -127,7 +127,7 @@ jobs:
           adb shell input keyevent 82
           adb shell wm size 720x1440
           adb shell wm density 280
-          bash ./gradlew :app:connectedDebugAndroidTest -PswifflePreviewAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.PdfHighlightContrastTest,com.swiffle.app.ui.canvas.PdfXfaOfflineViewerTest
+          bash ./gradlew :app:connectedDebugAndroidTest -PswifflePreviewAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.swiffle.app.ui.canvas.PdfHighlightContrastTest,com.swiffle.app.ui.canvas.PdfXfaOfflineViewerTest,com.swiffle.app.ui.canvas.PdfAndroidSelectionTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
