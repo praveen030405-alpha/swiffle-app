@@ -96,6 +96,12 @@ private fun createOfflineXfaView(context: Context, uri: Uri, onRendererFailed: (
     val pdfPath = "/document/${UUID.randomUUID()}"
     return WebView(context).apply {
         setBackgroundColor(Color.WHITE)
+        // XFA's nested transforms have exhibited hardware clipping on older
+        // Android WebView builds. Keep the workaround confined to this viewer.
+        if (android.os.Build.VERSION.SDK_INT <= 34) {
+            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = false
         settings.textZoom = 100 // PDF metrics should not inherit the browser's text scaling.
         settings.javaScriptEnabled = true // bundled PDF.js only; no native bridge is exposed
         settings.allowFileAccess = false

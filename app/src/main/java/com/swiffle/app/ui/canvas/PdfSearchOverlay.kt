@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -77,6 +78,7 @@ internal fun PdfSearchOverlay(
     modifier: Modifier = Modifier,
     openSearch: () -> PdfFindSource?,
     onChromeBottom: (Float) -> Unit = {},
+    openScanSearch: (() -> PdfScanFindSource?)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -86,6 +88,8 @@ internal fun PdfSearchOverlay(
     var isSearching by remember { mutableStateOf(false) }
     var searchMatchesList by remember { mutableStateOf<List<PdfFindMatch>>(emptyList()) }
     var searchUnavailable by remember { mutableStateOf(false) }
+    var scanOnly by remember(documentKey) { mutableStateOf(false) }
+    var scanningPage by remember { mutableStateOf(false) }
 
     val accentRed = ReaderChromeColors.foreground(isDark)
     val pillText = if (isDark) Color.White else Color.Black
@@ -93,6 +97,7 @@ internal fun PdfSearchOverlay(
     val publishResults by rememberUpdatedState(onMatchesUpdated)
     val navigate by rememberUpdatedState(onNavigateToMatch)
     val openSource by rememberUpdatedState(openSearch)
+    val openScanner by rememberUpdatedState(openScanSearch)
     val query = searchQuery.trim()
 
     fun step(delta: Int): Boolean {
@@ -111,10 +116,11 @@ internal fun PdfSearchOverlay(
 
     // Scope a separate descriptor to each debounced search; nothing can publish
     // after the query, document, password, or search visibility changes.
-    LaunchedEffect(query, visible, documentKey, pageCount) {
+    LaunchedEffect(query, visible, documentKey, pageCount, scanOnly) {
         searchMatchesList = emptyList()
         publishResults(emptyList())
         searchUnavailable = false
+        scanningPage = false
         isSearching = visible && query.isNotEmpty() && documentKey != null && pageCount > 0
         if (!isSearching) return@LaunchedEffect
         delay(130)
@@ -125,35 +131,65 @@ internal fun PdfSearchOverlay(
             var publishedCount = 0
             var lastPublish = 0L
             var searchedPages = 0
+            var native: PdfFindSource? = null
+            var scan: PdfScanFindSource? = null
+            var scanOpened = false
+            var scanIndicatorSent = false
             try {
-                openSource()?.use { source ->
-                    for (offset in 0 until pageCount) {
-                        if (!isActive || matches.size >= 10_000) break
-                        val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
-                        val found = try {
-                            source.find(page, query).also { searchedPages++ }
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) { emptyList() }
-                        matches += found.take(10_000 - matches.size)
-                        if (matches.size > publishedCount &&
-                            (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
-                        ) {
-                            val firstBatch = publishedCount == 0
-                            val batch = matches.toList()
-                            withContext(Dispatchers.Main) {
-                                searchMatchesList = batch
-                                publishResults(batch)
-                                if (firstBatch) navigate(0)
-                            }
-                            publishedCount = batch.size
-                            lastPublish = SystemClock.uptimeMillis()
+                if (!scanOnly) native = openSource()
+                for (offset in 0 until pageCount) {
+                    if (!isActive || matches.size >= 10_000) break
+                    val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
+                    val direct = try { native?.find(page, query) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                    val scanThisPage = direct.isNullOrEmpty() && openScanner != null && (
+                        scanOnly || native == null || direct == null ||
+                            !runCatching { native?.hasUsableText(page) ?: false }.getOrDefault(false)
+                    )
+                    val found = if (!scanThisPage) {
+                        if (direct != null) searchedPages++
+                        direct.orEmpty()
+                    } else try {
+                        if (!scanOpened) {
+                            scanOpened = true
+                            scan = openScanner?.invoke()
                         }
+                        if (scan != null && !scanIndicatorSent) {
+                            scanIndicatorSent = true
+                            withContext(Dispatchers.Main) { scanningPage = true }
+                        }
+                        scan?.find(page, query)?.also { searchedPages++ }.orEmpty()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    } catch (_: OutOfMemoryError) {
+                        // A raster allocation failure does not take down the reader.
+                        emptyList()
+                    }
+                    matches += found.take(10_000 - matches.size)
+                    if (matches.size > publishedCount &&
+                        (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
+                    ) {
+                        val firstBatch = publishedCount == 0
+                        val batch = matches.toList()
+                        withContext(Dispatchers.Main) {
+                            searchMatchesList = batch
+                            publishResults(batch)
+                            if (firstBatch) navigate(0)
+                        }
+                        publishedCount = batch.size
+                        lastPublish = SystemClock.uptimeMillis()
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { /* Keep any results already found. */ }
+            finally {
+                runCatching { scan?.close() }
+                runCatching { native?.close() }
+            }
             withContext(Dispatchers.Main) {
                 if (matches.size > publishedCount) {
                     val batch = matches.toList()
@@ -161,6 +197,7 @@ internal fun PdfSearchOverlay(
                     publishResults(batch)
                 }
                 searchUnavailable = searchedPages == 0
+                scanningPage = false
                 isSearching = false
             }
         }
@@ -192,12 +229,13 @@ internal fun PdfSearchOverlay(
                 .padding(top = effectiveTopPadding, start = 8.dp + cutoutStart, end = 8.dp + cutoutEnd),
             contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .testTag("pdf_search_bar")
-                    .onGloballyPositioned { onChromeBottom(it.boundsInRoot().bottom) }
-                    .fillMaxWidth()
+            Column(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("pdf_search_bar")
+                    .onGloballyPositioned { onChromeBottom(it.boundsInRoot().bottom) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyUp) false
                         else when (event.key) {
@@ -340,6 +378,22 @@ internal fun PdfSearchOverlay(
                             color = Color.Gray, fontSize = 13.sp, fontFamily = GoogleSans,
                             modifier = countSemantics,
                         )
+                    }
+                }
+                }
+                if (openScanSearch != null && (query.isNotEmpty() || scanOnly)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 5.dp, end = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = scanOnly,
+                            onClick = { scanOnly = !scanOnly },
+                            label = { Text("Scan text") },
+                            modifier = Modifier.testTag("pdf_search_scan_mode"),
+                        )
+                        if (scanningPage) Text("Reading scanned pages…", fontSize = 12.sp, color = pillText)
                     }
                 }
             }

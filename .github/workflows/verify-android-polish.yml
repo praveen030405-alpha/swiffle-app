@@ -70,7 +70,7 @@ jobs:
           echo no | "$sdk/avdmanager" create avd --force --name polish --path "$ANDROID_AVD_HOME/polish.avd" --package "system-images;android-34;default;x86_64"
           "$ANDROID_HOME/emulator/emulator" @polish -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back virtualscene > evidence/emulator.log 2>&1 &
           emulator_pid=$!
-          trap 'adb logcat -d -t 600 > evidence/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'adb exec-out run-as com.swiffle.app cat cache/xfa-viewport-probe.png > evidence/xfa-viewport-probe.png 2>/dev/null || rm -f evidence/xfa-viewport-probe.png; adb logcat -d -t 600 > evidence/device.log 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
           adb shell input keyevent 82

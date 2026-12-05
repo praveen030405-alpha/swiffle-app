@@ -112,7 +112,13 @@ class PdfXfaOfflineViewerTest {
                 val pixel = screenshot.getPixel(x, y)
                 Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
             }
-            assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar",
+            if (whitePaperPixels < 9) {
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                File(context.cacheDir, "xfa-viewport-probe.png").outputStream().use { output ->
+                    screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+                }
+            }
+            assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar; white samples=$whitePaperPixels, bounds=$bounds",
                 whitePaperPixels >= 9)
         } finally { screenshot.recycle() }
     }

@@ -29,6 +29,7 @@ internal data class PdfFindMatch(
 
 internal interface PdfFindSource : Closeable {
     fun find(page: Int, query: String): List<PdfFindMatch>
+    fun hasUsableText(page: Int): Boolean = true
 }
 
 internal fun openPdfFindSource(
@@ -49,6 +50,9 @@ internal fun openPdfFindSource(
                 }
                 return compatibility?.find(page, query).orEmpty()
             }
+            override fun hasUsableText(page: Int): Boolean = if (useCompatibility) {
+                compatibility?.hasUsableText(page) ?: false
+            } else platform.hasUsableText(page)
             override fun close() {
                 try { platform.close() } finally { compatibility?.close() }
             }
@@ -85,6 +89,12 @@ internal fun openPlatformFind(context: Context, uri: Uri, password: String?): Pd
                 }
             }
         }
+        override fun hasUsableText(page: Int): Boolean {
+            if (page !in 1..renderer.pageCount) return false
+            return renderer.openPage(page - 1).use { rendered ->
+                rendered.textContents.asSequence().flatMap { it.text.asSequence() }.count { it.isLetterOrDigit() } >= 8
+            }
+        }
         override fun close() = renderer.close()
     }
 }
@@ -103,14 +113,21 @@ private fun openCompatFind(context: Context, uri: Uri, password: String?): PdfFi
         else context.contentResolver.openInputStream(uri)?.use { PDDocument.load(it, password.orEmpty(), scratch) }
     } catch (_: IOException) { null } catch (_: RuntimeException) { null } ?: return null
     return object : PdfFindSource {
-        override fun find(page: Int, query: String): List<PdfFindMatch> {
-            if (page !in 1..doc.numberOfPages) return emptyList()
+        private var lastPage = 0
+        private var index: FindGlyphStripper? = null
+        private fun load(page: Int): FindGlyphStripper? {
+            if (page == lastPage) return index
+            if (page !in 1..doc.numberOfPages) return null
             val pageObject = doc.getPage(page - 1)
             val crop = pageObject.cropBox
-            val stripper = FindGlyphStripper(page, crop.width, crop.height, pageObject.rotation)
-            stripper.writeText(doc, SinkWriter)
-            return stripper.find(query)
+            return FindGlyphStripper(page, crop.width, crop.height, pageObject.rotation).also {
+                it.writeText(doc, SinkWriter)
+                lastPage = page
+                index = it
+            }
         }
+        override fun find(page: Int, query: String): List<PdfFindMatch> = load(page)?.find(query).orEmpty()
+        override fun hasUsableText(page: Int) = load(page)?.hasUsableText() ?: false
         override fun close() = doc.close()
     }
 }
@@ -201,6 +218,8 @@ private class FindGlyphStripper(
         y0 = y0.coerceIn(0f, pageHeight); y1 = y1.coerceIn(0f, pageHeight)
         return CharRect("", x0, y1, x1 - x0, y1 - y0).takeIf { it.w > 0f && it.h > 0f }
     }
+
+    fun hasUsableText(): Boolean = text.count { it.isLetterOrDigit() } >= 8
 
     fun find(query: String): List<PdfFindMatch> {
         val needle = normalizeFindText(query).trim()

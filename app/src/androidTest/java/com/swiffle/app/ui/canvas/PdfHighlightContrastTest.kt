@@ -37,6 +37,9 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -223,6 +226,90 @@ class PdfHighlightContrastTest {
             assertTrue("Active match should be visibly amber on the PDF", amber > 15)
             assertTrue("Other visible matches should be yellow on the PDF", yellow > 15)
         } finally { file.delete() }
+    }
+
+    @Test
+    fun realMlKitSearchFindsImageOnlyWordsAndReturnsInkAlignedBoxes() = runBlocking(Dispatchers.IO) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = scanFixture()
+        try {
+            val uri = Uri.fromFile(file)
+            requireNotNull(openPdfFindSource(context, uri, null)).use { text ->
+                assertTrue(text.find(1, "offline search").isEmpty())
+                assertTrue(!text.hasUsableText(1))
+            }
+            val cache = PdfScanFindCache()
+            requireNotNull(PdfScanFindSource.open(context, uri, null, cache)).use { scan ->
+                val matches = scan.find(1, "OFFLINE   SEARCH")
+                assertEquals(2, matches.size)
+                val first = matches.first().bounds.single()
+                val second = matches.last().bounds.single()
+                assertTrue("Line 1 must land on the actual printed phrase, not the margin",
+                    first.x in 63f..80f && first.y - first.h in 240f..282f && first.y in 280f..303f)
+                assertTrue("Line 2 must get its own box", second.y - first.y in 90f..112f)
+                assertTrue(first.w in 200f..390f)
+                assertEquals(2, scan.find(1, "search").size)
+                assertEquals(1, cache.snapshot().size)
+            }
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun readerFindUsesMlKitAutomaticallyForImageOnlyPage() {
+        val file = scanFixture()
+        try {
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfCanvasScreen(Uri.fromFile(file), "Scanned Find test.pdf", onBack = {})
+                }
+            }
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("Search Document").fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithContentDescription("Search Document").performClick()
+            compose.onNodeWithTag("pdf_search_input").performTextReplacement("offline search")
+            compose.waitUntil(24_000) { compose.onAllNodesWithText("1 of 2").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("pdf_search_scan_mode").assertIsDisplayed().performClick()
+            compose.waitUntil(24_000) { compose.onAllNodesWithText("1 of 2").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("pdf_search_next").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertTextEquals("2 of 2")
+            val bar = compose.onNodeWithTag("pdf_search_bar").fetchSemanticsNode().boundsInRoot
+            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            var amber = 0
+            for (y in (bar.bottom.toInt() + 2).coerceAtMost(pixels.height) until pixels.height * 9 / 10) {
+                for (x in 0 until pixels.width * 9 / 10) {
+                    val px = pixels[x, y]
+                    if (px.red > .95f && px.green in .62f..0.72f && px.blue in .18f..0.31f) amber++
+                }
+            }
+            assertTrue("An OCR hit should paint amber inside the visible document", amber > 15)
+        } finally { file.delete() }
+    }
+
+    private fun scanFixture(): File {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context)
+        val file = File.createTempFile("swiffle-image-only", ".pdf", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(612, 792, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = 35f
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            }
+            canvas.drawText("OFFLINE SEARCH", 70f, 291f, paint)
+            canvas.drawText("OFFLINE SEARCH", 70f, 391f, paint)
+            PDDocument().use { doc ->
+                val page = PDPage(PDRectangle.LETTER)
+                doc.addPage(page)
+                val image = LosslessFactory.createFromImage(doc, bitmap)
+                PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, 612f, 792f) }
+                doc.save(file)
+            }
+        } finally { bitmap.recycle() }
+        return file
     }
 
     private fun fixture(): File {

@@ -5876,12 +5876,14 @@ fun PdfCanvasScreen(
 
         // Modular Search Overlay with Stepper
 
+        val scanFindCache = remember(pdfUri, pdfReloadGeneration, passwordRetryTrigger) { PdfScanFindCache() }
         PdfSearchOverlay(
 
             visible = isSearchExpanded,
 
             documentKey = Triple(pdfUri, pdfReloadGeneration, passwordRetryTrigger),
             openSearch = { openPdfFindSource(context, pdfUri, submittedPassword) },
+            openScanSearch = { PdfScanFindSource.open(context, pdfUri, submittedPassword, scanFindCache) },
 
             currentPage = visibilityStateState.value.currentPage,
 
