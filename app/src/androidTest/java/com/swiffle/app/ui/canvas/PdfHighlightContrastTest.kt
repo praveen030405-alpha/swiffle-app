@@ -207,8 +207,10 @@ class PdfHighlightContrastTest {
             compose.waitUntil(12_000) { compose.onAllNodesWithText("1 of 3").fetchSemanticsNodes().size == 1 }
             compose.onNodeWithTag("pdf_search_next").performClick()
             compose.onNodeWithTag("pdf_search_count").assertIsDisplayed()
+            compose.onNodeWithTag("pdf_search_marks").assertDoesNotExist()
+            val bar = compose.onNodeWithTag("pdf_search_bar").fetchSemanticsNode().boundsInRoot
             val image = compose.onRoot().captureToImage().toPixelMap()
-            val start = image.height / 7
+            val start = (bar.bottom.toInt() + 2).coerceIn(0, image.height - 1)
             val end = image.height * 5 / 6
             val xEnd = image.width * 9 / 10
             var amber = 0

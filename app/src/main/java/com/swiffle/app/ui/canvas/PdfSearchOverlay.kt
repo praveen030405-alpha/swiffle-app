@@ -8,9 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,16 +34,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -65,7 +62,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import android.os.SystemClock
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
 @Composable
 internal fun PdfSearchOverlay(
@@ -80,6 +76,7 @@ internal fun PdfSearchOverlay(
     onMatchesUpdated: (List<PdfFindMatch>) -> Unit,
     modifier: Modifier = Modifier,
     openSearch: () -> PdfFindSource?,
+    onChromeBottom: (Float) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -198,6 +195,8 @@ internal fun PdfSearchOverlay(
             Row(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
+                    .testTag("pdf_search_bar")
+                    .onGloballyPositioned { onChromeBottom(it.boundsInRoot().bottom) }
                     .fillMaxWidth()
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyUp) false
@@ -345,58 +344,5 @@ internal fun PdfSearchOverlay(
                 }
             }
         }
-    }
-}
-
-/**
- * Vertical Document Heatmap Strip on right edge showing search match distribution
- */
-@Composable
-internal fun SearchHeatmapStrip(
-    matches: List<PdfFindMatch>,
-    pageCount: Int,
-    activePage: Int?,
-    onPageSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (matches.isEmpty() || pageCount <= 0) return
-
-    val pages = remember(matches) { matches.map { it.page }.distinct().sorted().toIntArray() }
-    val latestTap by rememberUpdatedState(onPageSelected)
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
-    val yInset = if (isLandscape) 58.dp else 116.dp
-    Canvas(
-        modifier = modifier
-            .padding(top = yInset, bottom = yInset, end = insets.calculateEndPadding(direction))
-            .width(12.dp)
-            .fillMaxHeight()
-            .pointerInput(pages, pageCount) {
-                detectTapGestures { at ->
-                    if (size.height <= 0) return@detectTapGestures
-                    val approximate = 1f + (at.y / size.height).coerceIn(0f, 1f) * (pageCount - 1)
-                    val nearest = pages.minByOrNull { abs(it - approximate) } ?: return@detectTapGestures
-                    val pxPerPage = size.height.toFloat() / (pageCount - 1).coerceAtLeast(1)
-                    if (abs(nearest - approximate) * pxPerPage <= 18.dp.toPx()) latestTap(nearest)
-                }
-            }
-            .testTag("pdf_search_marks"),
-    ) {
-        val line = 2.dp.toPx()
-        val travel = (size.height - 4.dp.toPx()).coerceAtLeast(0f)
-        fun drawMarker(page: Int, active: Boolean) {
-            val width = (if (active) 9.dp else 5.dp).toPx()
-            val height = if (active) line * 2 else line
-            val y = (page - 1f) / (pageCount - 1).coerceAtLeast(1) * travel
-            drawRect(
-                if (active) PdfFindActiveColor else Color(0xFFE1AC21),
-                topLeft = Offset(size.width - width, y),
-                size = Size(width, height),
-            )
-        }
-        pages.forEach { if (it != activePage) drawMarker(it, false) }
-        activePage?.let { drawMarker(it, true) }
     }
 }

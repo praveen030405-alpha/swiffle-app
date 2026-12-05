@@ -74,6 +74,8 @@ import androidx.compose.ui.geometry.Offset
 
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 
 import androidx.compose.ui.graphics.Brush
 
@@ -1406,9 +1408,13 @@ fun PdfCanvasScreen(
 
     }
 
+    var isSearchExpanded by remember(pdfUri) { mutableStateOf(false) }
+    var findChromeBottom by remember(pdfUri) { mutableFloatStateOf(0f) }
+    var readerTopInRoot by remember { mutableFloatStateOf(0f) }
+
     fun getEffectiveCrop(pageIdx: Int): PageCrop {
 
-        if (!isSmartCropEnabled) return PageCrop(0f, 0f, 1f, 1f)
+        if (!isSmartCropEnabled || isSearchExpanded) return PageCrop(0f, 0f, 1f, 1f)
 
         return pageCrops[pageIdx] ?: PageCrop(0f, 0f, 1f, 1f)
 
@@ -1646,7 +1652,7 @@ fun PdfCanvasScreen(
 
     var showDetailsDialog by remember { mutableStateOf(false) }
 
-    var isSearchExpanded by remember { mutableStateOf(false) }
+
 
     var currentSearchIndex by remember { mutableIntStateOf(0) }
     var searchMatchesList by remember { mutableStateOf<List<PdfFindMatch>>(emptyList()) }
@@ -1927,6 +1933,14 @@ fun PdfCanvasScreen(
 
     
 
+    val findImeInsets = WindowInsets.ime
+    val findSafeInsets = WindowInsets.safeDrawing
+    fun findReservedTop(): Float = maxOf(
+        (findChromeBottom - readerTopInRoot).coerceAtLeast(0f),
+        findSafeInsets.getTop(density).toFloat() + with(density) { 64.dp.toPx() },
+    ) + with(density) { 8.dp.toPx() }
+    fun findReservedBottom(): Float = maxOf(findImeInsets.getBottom(density), findSafeInsets.getBottom(density)).toFloat()
+
     fun maxDocumentScroll(s: Float): Float {
         val curPageCount = pageCount
         if (curPageCount <= 0) return 0f
@@ -1944,15 +1958,17 @@ fun PdfCanvasScreen(
         }
 
         // Clean natural bottom margin matching page spacing — ZERO excess empty space below last page!
-        val endMargin = with(density) { 16.dp.toPx() }
+        val endMargin = with(density) { 16.dp.toPx() } + if (isSearchExpanded) findReservedBottom() else 0f
         val currentScale = if (s.isFinite() && s > 0f) s else 1.0f
         val totalScaledHeight = lastPageBottom * currentScale
 
         return (totalScaledHeight + endMargin - screenHeight).coerceAtLeast(0f)
     }
 
-    fun clampY(y: Float, s: Float): Float =
-        if (y.isFinite()) y.coerceIn(-maxDocumentScroll(s), 0f) else 0f
+    fun clampY(y: Float, s: Float): Float {
+        val topAllowance = if (isSearchExpanded) (findReservedTop() - getPageTopAt1x(0) * s).coerceAtLeast(0f) else 0f
+        return if (y.isFinite()) y.coerceIn(-maxDocumentScroll(s), topAllowance) else 0f
+    }
 
 
     fun scrollToPage(targetPageIdx: Int, passageY: Float? = null) {
@@ -2015,8 +2031,6 @@ fun PdfCanvasScreen(
         return pdfSearchBand(rect, match.pageWidth, match.pageHeight, pageWidthAt1x, getPageHeightAt1x(index), crop)
     }
 
-    val findImeInsets = WindowInsets.ime
-
     fun navigateToSearchMatch(index: Int) {
         val match = searchMatchesList.getOrNull(index) ?: return
         currentSearchIndex = index
@@ -2037,9 +2051,8 @@ fun PdfCanvasScreen(
         isUserInteracting = false
         val zoom = scale
         val pageTop = getPageTopAt1x(page) * zoom + offsetY
-        val ime = findImeInsets.getBottom(density).toFloat()
-        val revealTop = minOf(topPaddingPx, screenHeight * .30f)
-        val revealBottom = maxOf(revealTop + 1f, screenHeight - ime - with(density) { 16.dp.toPx() })
+        val revealTop = findReservedTop()
+        val revealBottom = screenHeight - findReservedBottom() - with(density) { 10.dp.toPx() }
         val y0 = pageTop + (bands.minOfOrNull { it.top } ?: 0f) * zoom
         val y1 = pageTop + (bands.maxOfOrNull { it.bottom } ?: 1f) * zoom
         val targetY = if (first != null) pageTop + first.centerY * zoom else y0
@@ -2054,6 +2067,21 @@ fun PdfCanvasScreen(
         }
         settledOffsetX = offsetX
         settledOffsetY = offsetY
+    }
+
+    // Recheck after the Find bar settles or the keyboard changes the available viewport.
+    // Ordinary PDF scrolling does not retrigger this effect.
+    LaunchedEffect(isSearchExpanded, findChromeBottom, findReservedBottom(), screenHeight) {
+        if (isSearchExpanded) {
+            if (searchMatchesList.isNotEmpty()) {
+                delay(80)
+                navigateToSearchMatch(currentSearchIndex)
+            }
+        } else {
+            findChromeBottom = 0f
+            offsetY = clampY(offsetY, scale)
+            settledOffsetY = offsetY
+        }
     }
 
     var pdfNativePtr by remember { mutableLongStateOf(0L) }
@@ -3619,6 +3647,7 @@ fun PdfCanvasScreen(
 
             .clipToBounds()
 
+            .onGloballyPositioned { readerTopInRoot = it.positionInRoot().y }
             .onSizeChanged {
 
                 screenWidth = it.width.toFloat()
@@ -4973,9 +5002,8 @@ fun PdfCanvasScreen(
 
 
 
-                            // Draw Bookmark Icon
-
-                            withTransform({
+                            // Do not cover a Find result with a bookmark overlay.
+                            if (!isSearchExpanded) withTransform({
 
                                 translate(left = pageLeftAt1x + pageWidthAt1x - 72f, top = pageTopAt1x + 16f)
 
@@ -5464,9 +5492,8 @@ fun PdfCanvasScreen(
 
 
 
-                            // Draw Bookmark Icon
-
-                            withTransform({
+                            // Do not cover a Find result with a bookmark overlay.
+                            if (!isSearchExpanded) withTransform({
 
                                 translate(left = pageWidthAt1x - 72f, top = 16f)
 
@@ -5767,7 +5794,10 @@ fun PdfCanvasScreen(
 
             onBack = { triggerClose() },
 
-            onOpenSearch = { isSearchExpanded = true },
+            onOpenSearch = {
+                selectionController.clearSelection()
+                isSearchExpanded = true
+            },
 
             onOpenGodVoice = {
                 godVoiceState = 2
@@ -5839,6 +5869,11 @@ fun PdfCanvasScreen(
 
 
 
+        if (isSearchExpanded) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .height(with(density) { findReservedTop().toDp() }).background(canvasBg).zIndex(5.5f))
+        }
+
         // Modular Search Overlay with Stepper
 
         PdfSearchOverlay(
@@ -5865,6 +5900,7 @@ fun PdfCanvasScreen(
             currentMatchIndex = currentSearchIndex,
 
             onNavigateToMatch = ::navigateToSearchMatch,
+            onChromeBottom = { findChromeBottom = it },
 
             onMatchesUpdated = { matches ->
                 searchMatchesList = matches
@@ -5872,23 +5908,6 @@ fun PdfCanvasScreen(
             },
 
             modifier = Modifier.align(Alignment.TopCenter).zIndex(6f)
-
-        )
-
-
-
-        // Vertical Document Heatmap Strip on right edge
-
-        SearchHeatmapStrip(
-
-            matches = searchMatchesList,
-
-            pageCount = pageCount,
-            activePage = searchMatchesList.getOrNull(currentSearchIndex)?.page,
-
-            onPageSelected = { p -> searchMatchesByPage[p]?.firstOrNull()?.let { navigateToSearchMatch(it.index) } },
-
-            modifier = Modifier.align(Alignment.CenterEnd).zIndex(4f)
 
         )
 
@@ -6134,7 +6153,7 @@ fun PdfCanvasScreen(
         val isSelectionViewportMoving = activeSelection != null && isUserInteracting &&
             (abs(scale - settledScale) > 0.001f || abs(offsetX - settledOffsetX) > 1f ||
                 abs(offsetY - settledOffsetY) > 1f)
-        val showSelectionToolbar = activeSelection != null && activeSelection.rects.isNotEmpty() &&
+        val showSelectionToolbar = !isSearchExpanded && activeSelection != null && activeSelection.rects.isNotEmpty() &&
             !isSelectionViewportMoving && draggingHandle == null && screenWidth > 0f && screenHeight > 0f &&
             activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages
         LaunchedEffect(showSelectionToolbar) {
