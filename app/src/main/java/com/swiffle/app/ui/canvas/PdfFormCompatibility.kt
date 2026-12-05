@@ -31,15 +31,7 @@ internal fun probeXfaCompatibility(context: Context, uri: Uri, password: String?
     // Keep this in the I/O dispatcher. Limit scratch and do not buffer provider bytes on the heap.
     val scratch = MemoryUsageSetting.setupTempFileOnly(MAX_PROBE_SCRATCH_BYTES).setTempDir(context.cacheDir)
     return try {
-        val key = uri.hashCode().toUInt()
-        val local = if (uri.scheme == "file") {
-            uri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
-        } else {
-            listOf(
-                File(context.filesDir, "recent_vault/vault_$key.pdf"),
-                File(context.cacheDir, "swiffle_doc_$key.pdf")
-            ).firstOrNull { it.length() > 0 }
-        }
+        val local = originalLocalXfaFile(context, uri)
         fun inspect(doc: PDDocument): Boolean {
             return requiresXfaCompatibilityNotice(doc.documentCatalog.cosObject) {
                 xfaFirstPageSample(doc)
@@ -146,9 +138,12 @@ internal fun PdfXfaCompatibilityDialog(
 
 private fun shareOriginalPdf(context: Context, uri: Uri) {
     try {
-        // Share the original URI, never a cache entry that could belong to an older version.
+        // If a provider grant expired, offer the same original bytes the reader opened from its vault.
+        val localShare = originalLocalXfaFile(context, uri)?.let { local ->
+            runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", local) }.getOrNull()
+        }
         val shareUri = when (uri.scheme) {
-            "content" -> uri
+            "content" -> localShare ?: uri
             "file" -> FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

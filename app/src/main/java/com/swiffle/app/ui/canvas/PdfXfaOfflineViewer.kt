@@ -52,13 +52,13 @@ internal fun PdfXfaOfflineViewer(
     onDismiss: () -> Unit
 ) {
     var rendererFailed by remember(uri) { mutableStateOf(false) }
-    val view = remember(uri) {
+    val view = remember(uri) { runCatching {
         createOfflineXfaView(context, uri) { rendererFailed = true }
-    }
+    }.getOrNull() }
     DisposableEffect(view) {
         onDispose {
-            view.stopLoading()
-            view.destroy()
+            view?.stopLoading()
+            view?.destroy()
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -77,7 +77,7 @@ internal fun PdfXfaOfflineViewer(
                     TextButton(onClick = onShareOriginal) { Text("Share original") }
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
-                if (rendererFailed) {
+                if (rendererFailed || view == null) {
                     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                         Text("This form could not be displayed here. Share the original or try a compatible desktop PDF viewer.")
                     }
@@ -167,18 +167,20 @@ private fun interceptXfaRequest(
 
 /** The same private source precedence as the regular reader; never expose these paths to WebView. */
 private fun openXfaOriginal(context: Context, uri: Uri): InputStream? {
+    originalLocalXfaFile(context, uri)?.let { local ->
+        runCatching { local.inputStream() }.getOrNull()?.let { return it }
+    }
+    return context.contentResolver.openInputStream(uri)
+}
+
+internal fun originalLocalXfaFile(context: Context, uri: Uri): File? {
     val key = uri.hashCode().toUInt()
     val candidates = listOfNotNull(
         File(context.filesDir, "recent_vault/vault_$key.pdf"),
         if (uri.scheme == "file") uri.path?.let(::File) else null,
         File(context.cacheDir, "swiffle_doc_$key.pdf")
     )
-    for (file in candidates) {
-        if (file.isFile && file.canRead() && file.length() > 0) {
-            runCatching { file.inputStream() }.getOrNull()?.let { return it }
-        }
-    }
-    return context.contentResolver.openInputStream(uri)
+    return candidates.firstOrNull { it.isFile && it.canRead() && it.length() > 0 }
 }
 
 /** Read one vetted bundled member; never unpack paths supplied by a document. */
