@@ -1,7 +1,10 @@
 package com.swiffle.app.ui.canvas
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ImageSpan
@@ -31,7 +34,40 @@ private fun askSwiffleLabel(context: Context): CharSequence {
     // Floating text toolbars may discard MenuItem.icon. Put the logo in the
     // title run so Android can render it before the text without two icons.
     return SpannableString("  " + ASK_SWIFFLE_LABEL).apply {
-        setSpan(ImageSpan(logo, ImageSpan.ALIGN_BOTTOM), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(SelectionLogoSpan(logo), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
+/**
+ * Floating toolbars render their label as a native text row. Center the mark
+ * in that row rather than bottom-aligning it to a font-dependent baseline.
+ */
+private class SelectionLogoSpan(logo: Drawable) : ImageSpan(logo) {
+    override fun getSize(
+        paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?,
+    ): Int {
+        val bounds = drawable.bounds
+        if (fm != null) {
+            paint.getFontMetricsInt(fm)
+            val extra = (bounds.height() - (fm.descent - fm.ascent)).coerceAtLeast(0)
+            fm.ascent -= extra / 2
+            fm.descent += extra - extra / 2
+            fm.top = minOf(fm.top, fm.ascent)
+            fm.bottom = maxOf(fm.bottom, fm.descent)
+        }
+        return bounds.width()
+    }
+
+    override fun draw(
+        canvas: Canvas, text: CharSequence, start: Int, end: Int,
+        x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
+    ) {
+        val icon = drawable
+        val bounds = icon.bounds
+        val save = canvas.save()
+        canvas.translate(x - bounds.left, (top + bottom - bounds.height()) / 2f - bounds.top)
+        icon.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }
 

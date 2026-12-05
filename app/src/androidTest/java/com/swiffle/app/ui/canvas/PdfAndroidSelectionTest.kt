@@ -3,6 +3,10 @@ package com.swiffle.app.ui.canvas
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -59,6 +63,43 @@ class PdfAndroidSelectionTest {
             assertEquals("Copy remains a first-class native action", copy, menu.findItem(android.R.id.copy))
             assertEquals("AI Writer is retained for overflow", writer, menu.findItem(writer.itemId))
             assertTrue("Do not duplicate app actions when WebView invalidates the menu", !ask.apply(menu, requireCopy = true))
+        }
+    }
+
+    @Test fun swiffleLogoCentersInTheSelectionRowWithDifferentFontMetrics() {
+        compose.runOnUiThread {
+            val context = compose.activity
+            val menu = PopupMenu(context, View(context)).menu
+            PdfNativeAskMenu(context).apply(menu)
+            val title = requireNotNull(menu.findItem(ASK_SWIFFLE_SELECTION_ID)).title as Spanned
+            val logo = title.getSpans(0, title.length, ImageSpan::class.java).single()
+            val bitmap = Bitmap.createBitmap(180, 120, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                for ((fontSize, top, baseline, bottom) in listOf(
+                    listOf(22, 12, 40, 48),
+                    listOf(34, 23, 64, 81),
+                )) {
+                    bitmap.eraseColor(Color.TRANSPARENT)
+                    paint.textSize = fontSize.toFloat()
+                    val metrics = Paint.FontMetricsInt()
+                    val width = logo.getSize(paint, title, 0, 1, metrics)
+                    val expected = paint.fontMetricsInt
+                    assertTrue("Do not shift the text baseline to fit the icon",
+                        kotlin.math.abs(expected.ascent + expected.descent - metrics.ascent - metrics.descent) <= 1)
+                    logo.draw(canvas, title, 0, 1, 11f, top, baseline, bottom, paint)
+                    val ink = (0 until bitmap.height).filter { yy ->
+                        (11 until 11 + width).any { xx -> Color.alpha(bitmap.getPixel(xx, yy)) > 180 }
+                    }
+                    assertTrue("Logo must be drawn before the label", ink.isNotEmpty())
+                    val center = (ink.first() + ink.last() + 1) / 2f
+                    assertEquals("Center the visible logo in the row, not on its baseline",
+                        (top + bottom) / 2f, center, 1f)
+                }
+            } finally {
+                bitmap.recycle()
+            }
         }
     }
 
