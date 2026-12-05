@@ -1,9 +1,13 @@
 package com.swiffle.app.ui.canvas
 
 import android.content.Context
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.os.Build
 import android.os.SystemClock
 import android.text.Layout
 import android.text.Spannable
@@ -22,6 +26,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.roundToInt
 
 internal class PdfNativeTextLayer private constructor(
@@ -32,6 +37,7 @@ internal class PdfNativeTextLayer private constructor(
     val target: Offset,
     val pressedWord: TextWord,
     private val glyphs: List<MappedGlyph>,
+    private val projection: PdfSelectionProjection,
 ) {
     private data class MappedGlyph(val offset: Int, val end: Int, val endpoint: Endpoint)
 
@@ -42,6 +48,20 @@ internal class PdfNativeTextLayer private constructor(
         val a = glyphs.firstOrNull { it.end > low && it.offset < high } ?: return null
         val b = glyphs.lastOrNull { it.end > low && it.offset < high } ?: return null
         return a.endpoint to b.endpoint
+    }
+
+    /** Android supplies the range; the PDF layer supplies only its ink bounds. */
+    fun selectionBounds(start: Int, end: Int): List<Rect> {
+        val (a, b) = range(start, end) ?: return emptyList()
+        val (origin, sx, sy, clip) = projection
+        return model.getHighlightBands(a, b).mapNotNull { band ->
+            Rect(
+                origin.x + band.left * sx,
+                origin.y + band.top * sy,
+                origin.x + band.right * sx,
+                origin.y + band.bottom * sy,
+            ).intersect(clip).takeUnless { it.isEmpty }
+        }
     }
 
     companion object {
@@ -130,7 +150,10 @@ internal class PdfNativeTextLayer private constructor(
             val hitRight = origin.x + model.glyphs[actualWord.glyphEnd].right * sx
             val press = Offset(target.x.coerceIn(hitLeft + .5f, maxOf(hitLeft + .5f, hitRight - .5f)),
                 (pressed.top + pressed.bottom) * .5f)
-            return PdfNativeTextLayer(model.pageNum, model, builder, section.first().top, press, actualWord, mapped)
+            return PdfNativeTextLayer(
+                model.pageNum, model, builder, section.first().top, press, actualWord, mapped,
+                PdfSelectionProjection(origin, sx, sy, clip),
+            )
         }
     }
 }
@@ -165,10 +188,25 @@ internal class PdfNativeSelectionView(
     internal var selectionMode: ActionMode? = null
         private set
     private var closed = false
+    private var paintedStart = -1
+    private var paintedEnd = -1
+    private var paintedBounds = emptyList<Rect>()
+    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = SelectionTheme.SelectionFill.toArgb()
+        if (Build.VERSION.SDK_INT >= 29) {
+            blendMode = BlendMode.MULTIPLY
+        } else {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DARKEN)
+        }
+    }
+    private val selectionRadius = 1.5f * resources.displayMetrics.density
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
         setTextColor(Color.TRANSPARENT)
+        // Android's text layout paints intermediate lines to the view edges.
+        // Keep its handles, selection and menu, but replace only that fill.
+        highlightColor = Color.TRANSPARENT
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 8f)
         includeFontPadding = false
         gravity = Gravity.TOP or Gravity.LEFT
@@ -203,6 +241,33 @@ internal class PdfNativeSelectionView(
                 close(false)
             }
         }
+    }
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val start = selectionStart
+        val end = selectionEnd
+        if (paintedStart != start || paintedEnd != end) {
+            paintedStart = start
+            paintedEnd = end
+            paintedBounds = layer.selectionBounds(start, end)
+        }
+        val save = canvas.save()
+        // The PDF canvas is fixed behind this view. TextView's internal scroll
+        // must not shift the projected highlight away from the painted glyphs.
+        canvas.translate(scrollX.toFloat(), scrollY.toFloat())
+        paintedBounds.forEach { rect ->
+            canvas.drawRoundRect(
+                rect.left, rect.top, rect.right, rect.bottom,
+                selectionRadius, selectionRadius, selectionPaint,
+            )
+        }
+        canvas.restoreToCount(save)
+        super.onDraw(canvas)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

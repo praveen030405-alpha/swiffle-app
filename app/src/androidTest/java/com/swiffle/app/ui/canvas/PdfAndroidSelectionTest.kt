@@ -3,10 +3,15 @@ package com.swiffle.app.ui.canvas
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.text.Selection
+import android.text.Spannable
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -273,6 +278,70 @@ class PdfAndroidSelectionTest {
             automation.serviceInfo = automation.serviceInfo.apply { flags = oldFlags }
             file.delete()
         }
+    }
+
+    @Test fun nativeMultilineShadeStaysOnPrintedTextAndPreservesBlackInk() {
+        val context = compose.activity
+        PDFBoxResourceLoader.init(context)
+        val pdf = File.createTempFile("swiffle-multiline-selection", ".pdf", context.cacheDir)
+        try {
+            PDDocument().use { doc ->
+                val page = PDPage(PDRectangle(360f, 500f))
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { stream ->
+                    listOf("FIRST SELECTED WORDS", "SHORT MIDDLE", "LAST SELECTED WORDS")
+                        .forEachIndexed { row, words ->
+                            stream.beginText()
+                            stream.setFont(PDType1Font.HELVETICA_BOLD, 16f)
+                            stream.newLineAtOffset(if (row == 1) 120f else 74f, 345f - 45f * row)
+                            stream.showText(words)
+                            stream.endText()
+                        }
+                }
+                doc.save(pdf)
+            }
+            val model = requireNotNull(readSelectionGeometry(context, Uri.fromFile(pdf), 1, null))
+            val word = model.words.first()
+            val glyph = model.glyphs[word.glyphStart]
+            val layer = requireNotNull(PdfNativeTextLayer.build(
+                model, Offset.Zero, 1f, 1f, 360f, 500f,
+                Offset((glyph.left + glyph.right) / 2f, (glyph.top + glyph.bottom) / 2f),
+                androidx.compose.ui.geometry.Rect(0f, 0f, 360f, 500f),
+            ))
+            val text = layer.text.toString()
+            val first = text.indexOf("SELECTED")
+            val end = text.lastIndexOf(" WORDS")
+            assertTrue("The selection must span unequal lines", first > 0 && end > first)
+            val bands = layer.selectionBounds(first, end)
+            assertEquals("The selected range should shade only three printed rows", 3, bands.size)
+            assertTrue("First row only starts at the selected word", bands.first().left > 74f)
+            val middle = bands[1]
+            val y = middle.center.y.toInt()
+            val inkX = middle.center.x.toInt()
+            val paperX = inkX + 4
+            assertTrue("The middle line is inset", middle.left >= 119f && middle.right < 268f)
+            compose.runOnUiThread {
+                val view = PdfNativeSelectionView(context, layer, {}, { _, _ -> }, {})
+                assertEquals("Do not use the framework's edge-to-edge shade", Color.TRANSPARENT, view.highlightColor)
+                Selection.setSelection(view.text as Spannable, first, end)
+                val specW = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY)
+                val specH = View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY)
+                view.measure(specW, specH)
+                view.layout(0, 0, 360, 500)
+                val target = Bitmap.createBitmap(360, 500, Bitmap.Config.ARGB_8888)
+                try {
+                    target.eraseColor(Color.WHITE)
+                    target.setPixel(inkX, y, Color.BLACK)
+                    view.draw(Canvas(target))
+                    assertEquals("Left page margin must remain unpainted", Color.WHITE, target.getPixel(30, y))
+                    assertEquals("Right page margin must remain unpainted", Color.WHITE, target.getPixel(330, y))
+                    val gapY = ((bands[0].bottom + middle.top) / 2f).toInt()
+                    assertEquals("Blank space between lines must remain unpainted", Color.WHITE, target.getPixel(inkX, gapY))
+                    assertTrue("The selected middle row must show a visible shade", target.getPixel(paperX, y) != Color.WHITE)
+                    assertEquals("Selection must not fade black text", Color.BLACK, target.getPixel(inkX, y))
+                } finally { target.recycle() }
+            }
+        } finally { pdf.delete() }
     }
 
     private fun fixture(text: String = "SWIFFLE"): File {
