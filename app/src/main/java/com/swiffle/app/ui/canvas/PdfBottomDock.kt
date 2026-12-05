@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
@@ -46,6 +47,8 @@ internal fun PdfBottomDock(
     onZoomIn: () -> Unit = {},
     onOpenThumbnails: () -> Unit = {},
     modifier: Modifier = Modifier,
+    modeActive: Boolean = false,
+    onOpenReadingMode: () -> Unit = {},
 ) {
     val colors = ReaderPanelColors(isDark)
 
@@ -59,18 +62,18 @@ internal fun PdfBottomDock(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(start = ReaderDockSideMargin, end = ReaderDockSideMargin, bottom = ReaderDockBottomMargin)
                 .testTag("pdf_reader_dock"),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReaderDockPill(colors, "pdf_reader_page_controls") {
+            ReaderDockPill(colors, "pdf_reader_unified_pill") {
                 ReaderDockButton(Icons.Outlined.GridView, "Page navigator",
                     "pdf_reader_pages", true, colors, onOpenThumbnails)
-            }
-            ReaderDockPill(colors, "pdf_reader_zoom_controls") {
                 ReaderDockButton(Icons.Rounded.ZoomOut, "Zoom out",
                     "pdf_reader_zoom_out", canZoomOut, colors, onZoomOut)
                 ReaderDockButton(Icons.Rounded.ZoomIn, "Zoom in",
                     "pdf_reader_zoom_in", canZoomIn, colors, onZoomIn)
+                ReaderDockButton(Icons.Outlined.Contrast, "Reading mode",
+                    "pdf_reader_mode", true, colors, onOpenReadingMode, active = modeActive)
             }
         }
     }
@@ -103,7 +106,7 @@ private fun ReaderDockPill(
 @Composable
 private fun ReaderDockButton(
     icon: ImageVector, description: String, tag: String, enabled: Boolean,
-    colors: ReaderPanelColors, onClick: () -> Unit,
+    colors: ReaderPanelColors, onClick: () -> Unit, active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -116,7 +119,7 @@ private fun ReaderDockButton(
     ) {
         Icon(icon, description, Modifier.size(19.dp), tint = when {
             !enabled -> colors.muted.copy(alpha = .55f)
-            pressed -> colors.accent
+            pressed || active -> colors.accent
             else -> colors.ink
         })
     }

@@ -119,7 +119,7 @@ class PdfEdgePageScrubberUiTest {
             }
             val thumb = compose.onNodeWithTag("pdf-edge-scrubber")
             val header = compose.onNodeWithTag("pdf-reader-header-row").fetchSemanticsNode().boundsInRoot
-            val zoomPill = compose.onNodeWithTag("pdf_reader_zoom_controls").fetchSemanticsNode().boundsInRoot
+            val zoomPill = compose.onNodeWithTag("pdf_reader_unified_pill").fetchSemanticsNode().boundsInRoot
             val density = compose.activity.resources.displayMetrics.density
             val visualTop = thumb.fetchSemanticsNode().boundsInRoot.top + ReaderScrubberVisualInset.value * density
             assertTrue("Pill starts immediately below the header", abs(visualTop - header.bottom - density) <= 2f)

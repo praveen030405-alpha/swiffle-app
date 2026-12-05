@@ -95,6 +95,8 @@ internal fun ReaderUtilitySheet(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     navigator: Boolean = false,
+    navigatorSheetTag: String = "pdf_outline_sheet",
+    navigatorHandleTag: String = "pdf_outline_drag_handle",
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit
 ) {
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -168,7 +170,7 @@ internal fun ReaderUtilitySheet(
                     Surface(
                         modifier = modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = limit)
                             .then(if (navigator) Modifier.offset { IntOffset(0, drag.offset.roundToInt()) }
-                                .nestedScroll(nestedDrag).testTag("pdf_outline_sheet")
+                                .nestedScroll(nestedDrag).testTag(navigatorSheetTag)
                                 .semantics { dismiss { close(); true } }
                             else Modifier),
                         shape = shape, color = colors.surface.copy(alpha = 0.96f), contentColor = colors.ink
@@ -184,7 +186,7 @@ internal fun ReaderUtilitySheet(
                                 indication = null,
                                 onClickLabel = "Dismiss $title",
                                 onClick = close,
-                            ).testTag("pdf_outline_drag_handle").semantics {
+                            ).testTag(navigatorHandleTag).semantics {
                                 contentDescription = "Dismiss $title"
                             } else Modifier.pointerInput(shown) {
                                 var traveled = 0f

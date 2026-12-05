@@ -1094,6 +1094,14 @@ fun PdfCanvasScreen(
     var showOverflow by remember { mutableStateOf(false) }
 
     var showGoToPageDialog by remember { mutableStateOf(false) }
+    var showReadingMode by remember(pdfUri) { mutableStateOf(false) }
+    val modePrefs = remember(context) {
+        context.getSharedPreferences("SwiffleReaderDisplay", android.content.Context.MODE_PRIVATE)
+    }
+    var readingMode by remember(modePrefs) {
+        mutableStateOf(PdfReadingMode.restore(modePrefs.getString("page_mode", null)))
+    }
+    val readingFilter = remember(readingMode) { readingMode.colorFilter() }
 
     var pageInput by remember { mutableStateOf("") }
 
@@ -4481,7 +4489,7 @@ fun PdfCanvasScreen(
 
                             drawRect(
 
-                                color = Color.White,
+                                color = readingMode.paper,
 
                                 topLeft = Offset(pageLeftAt1x, pageTopAt1x),
 
@@ -4493,7 +4501,7 @@ fun PdfCanvasScreen(
 
                                 drawRect(
 
-                                    color = Color.LightGray,
+                                    color = if (readingMode == PdfReadingMode.NIGHT) Color(0xFF343943) else Color.LightGray,
 
                                     topLeft = Offset(pageLeftAt1x, pageTopAt1x),
 
@@ -4573,7 +4581,7 @@ fun PdfCanvasScreen(
 
                                             }
 
-                                        }) { drawImage(image = bitmap.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
+                                        }) { drawImage(image = bitmap.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, colorFilter = readingFilter) }
 
                                     }
 
@@ -4639,7 +4647,7 @@ fun PdfCanvasScreen(
 
                                             }
 
-                                        }) { drawImage(image = thumb.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
+                                        }) { drawImage(image = thumb.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, colorFilter = readingFilter) }
 
                                     }
 
@@ -4708,7 +4716,7 @@ fun PdfCanvasScreen(
                                     )
                                     scale(1f / key.rasterScale, 1f / key.rasterScale, pivot = Offset.Zero)
                                 }) {
-                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, colorFilter = readingFilter)
                                 }
                             }
 
@@ -5030,7 +5038,7 @@ fun PdfCanvasScreen(
 
                             drawRect(
 
-                                color = Color.White,
+                                color = readingMode.paper,
 
                                 topLeft = Offset.Zero,
 
@@ -5040,7 +5048,7 @@ fun PdfCanvasScreen(
 
                             drawRect(
 
-                                color = Color.LightGray,
+                                color = if (readingMode == PdfReadingMode.NIGHT) Color(0xFF343943) else Color.LightGray,
 
                                 topLeft = Offset.Zero,
 
@@ -5090,7 +5098,7 @@ fun PdfCanvasScreen(
 
                                         }) {
 
-                                            drawImage(image = bitmap.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+                                            drawImage(image = bitmap.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, colorFilter = readingFilter)
 
                                         }
 
@@ -5130,7 +5138,7 @@ fun PdfCanvasScreen(
 
                                         }) {
 
-                                            drawImage(image = thumb.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+                                            drawImage(image = thumb.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, colorFilter = readingFilter)
 
                                         }
 
@@ -5201,7 +5209,7 @@ fun PdfCanvasScreen(
                                     )
                                     scale(1f / key.rasterScale, 1f / key.rasterScale, pivot = Offset.Zero)
                                 }) {
-                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+                                    drawImage(tile.asImageBitmap(), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, colorFilter = readingFilter)
                                 }
                             }
 
@@ -6009,7 +6017,7 @@ fun PdfCanvasScreen(
             pageCount = pageCount,
             visible = showUiBars && !isClosing && allowReaderScrub && !isDockZooming &&
                 !isSearchExpanded && !isEditModeActive && !navigatorOpen &&
-                !showGoToPageDialog && !showDetailsDialog && !showRadialToolkit &&
+                !showGoToPageDialog && !showDetailsDialog && !showRadialToolkit && !showReadingMode &&
                 !headerOverflowVisible && !showAskSwiffleSheet && askSwiffleCloudRequest == null &&
                 currentSelection == null && godVoiceState != 2,
             isDark = isDark,
@@ -6054,7 +6062,7 @@ fun PdfCanvasScreen(
             visible = (showUiBars || askSwiffleCloudRequest != null) &&
                 showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null &&
                 !showGoToPageDialog && !showDetailsDialog && !navigatorOpen &&
-                !showAskSwiffleSheet && !isSearchExpanded,
+                !showAskSwiffleSheet && !isSearchExpanded && !showReadingMode,
             isDark = isDark,
             canZoomOut = readerZoomControls.first,
             canZoomIn = readerZoomControls.second,
@@ -6075,6 +6083,8 @@ fun PdfCanvasScreen(
                 }
             },
             onOpenThumbnails = { pageNavigator = PdfNavigatorTab.PAGES },
+            modeActive = readingMode != PdfReadingMode.ORIGINAL,
+            onOpenReadingMode = { showReadingMode = true },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
         )
 
@@ -6428,6 +6438,15 @@ fun PdfCanvasScreen(
         // ENTERPRISE MODULAR OUTLINE & THUMBNAILS SHEET
 
         // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+
+        PdfReadingModeSheet(
+            visible = showReadingMode, mode = readingMode, isDark = isDark,
+            onSelect = {
+                readingMode = it
+                modePrefs.edit().putString("page_mode", it.id).apply()
+            },
+            onDismiss = { showReadingMode = false },
+        )
 
         PdfOutlineSheet(
 

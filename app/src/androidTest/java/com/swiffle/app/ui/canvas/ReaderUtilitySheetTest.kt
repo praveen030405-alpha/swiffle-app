@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,11 +54,13 @@ class ReaderUtilitySheetTest {
                 PdfBottomDock(true, true,
                     onOpenThumbnails = { action = "pages" },
                     onZoomIn = { action = "in" },
-                    onZoomOut = { action = "out" })
+                    onZoomOut = { action = "out" },
+                    onOpenReadingMode = { action = "mode" })
             }
         }
-        compose.onNodeWithTag("pdf_reader_page_controls").assertIsDisplayed()
-        compose.onNodeWithTag("pdf_reader_zoom_controls").assertIsDisplayed()
+        compose.onNodeWithTag("pdf_reader_unified_pill").assertIsDisplayed()
+        compose.onNodeWithTag("pdf_reader_page_controls").assertDoesNotExist()
+        compose.onNodeWithTag("pdf_reader_zoom_controls").assertDoesNotExist()
         compose.onNodeWithText("12 / 250").assertDoesNotExist()
         compose.onNodeWithTag("pdf_reader_goto").assertDoesNotExist()
         compose.onNodeWithTag("pdf_reader_previous").assertDoesNotExist()
@@ -68,6 +71,31 @@ class ReaderUtilitySheetTest {
         compose.runOnIdle { assertEquals("in", action) }
         compose.onNodeWithTag("pdf_reader_zoom_out").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("out", action) }
+        compose.onNodeWithTag("pdf_reader_mode").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("mode", action) }
+    }
+
+    @Test
+    fun readingModeSheetAppliesAndReopensWithTheSelectedChoice() {
+        val open = mutableStateOf(false)
+        val mode = mutableStateOf(PdfReadingMode.ORIGINAL)
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                PdfBottomDock(visible = !open.value, isDark = false,
+                    onOpenReadingMode = { open.value = true })
+                PdfReadingModeSheet(open.value, mode.value, false,
+                    onSelect = { mode.value = it }, onDismiss = { open.value = false })
+            }
+        }
+        compose.onNodeWithTag("pdf_reader_mode").performClick()
+        compose.onNodeWithTag("pdf_reading_mode_original").assertIsSelected()
+        compose.onNodeWithTag("pdf_reading_mode_night").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("pdf_reading_mode_sheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(PdfReadingMode.NIGHT, mode.value) }
+        compose.onNodeWithTag("pdf_reader_mode").performClick()
+        compose.onNodeWithTag("pdf_reading_mode_night").assertIsSelected()
+        compose.onNodeWithTag("pdf_reading_mode_sepia").performClick()
+        compose.runOnIdle { assertEquals(PdfReadingMode.SEPIA, mode.value) }
     }
 
     @Test
