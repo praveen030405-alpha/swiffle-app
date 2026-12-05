@@ -218,7 +218,9 @@ class PdfAndroidSelectionTest {
                     val layout = requireNotNull(view.layout)
                     val off = if (start) view.selectionStart else view.selectionEnd
                     val pos = IntArray(2).also(view::getLocationOnScreen)
-                    val drawable = if (start) view.textSelectHandleLeft else view.textSelectHandleRight
+                    val drawable = requireNotNull(
+                        if (start) view.textSelectHandleLeft else view.textSelectHandleRight
+                    ) { "Android did not expose the native selection handle drawable" }
                     val dx = (if (start) -1f else 1f) * drawable.intrinsicWidth / 4f
                     val dy = drawable.intrinsicHeight * .55f
                     val x = pos[0] + view.totalPaddingLeft + layout.getPrimaryHorizontal(off) - view.scrollX
