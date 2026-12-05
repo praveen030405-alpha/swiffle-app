@@ -81,7 +81,7 @@ fun PdfJumpBottomSheet(
             if (pageCount <= 0) {
                 Text("Page numbers aren’t available yet.", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
             } else {
-                Text("Page number", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                Text("Page number", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = colors.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = input,
@@ -91,15 +91,16 @@ fun PdfJumpBottomSheet(
                         },
                         modifier = Modifier.weight(1f).testTag("pdf_jump_page_input")
                             .semantics { contentDescription = "Page number" },
-                        placeholder = { Text("1–$pageCount") },
+                        placeholder = { Text("1–$pageCount", color = colors.muted) },
                         textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         shape = RoundedCornerShape(14.dp), singleLine = true, isError = showError,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { go() }),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = colors.ink, unfocusedTextColor = colors.ink, errorTextColor = colors.ink,
-                            focusedBorderColor = colors.accent, unfocusedBorderColor = colors.line,
+                            focusedBorderColor = colors.accent, unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                             focusedContainerColor = colors.control, unfocusedContainerColor = colors.control,
+                            errorContainerColor = colors.control,
                             cursorColor = colors.accent
                         )
                     )

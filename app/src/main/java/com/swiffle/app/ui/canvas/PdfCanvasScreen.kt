@@ -6101,6 +6101,7 @@ fun PdfCanvasScreen(
                 currentSelection == null && godVoiceState != 2,
             isDark = isDark,
             onJumpToPage = { scrollToPage(it - 1) },
+            onOpenJumpSheet = { showGoToPageDialog = true },
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(.64f).zIndex(4f),
         )
 

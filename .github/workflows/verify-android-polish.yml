@@ -83,7 +83,7 @@ jobs:
           bash ./gradlew :app:connectedDebugAndroidTest -PswifflePreviewAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class="$tests"
           adb install -r -g app/build/outputs/apk/debug/app-debug.apk
           adb shell pm clear com.swiffle.app
-          AUDIT_REVISION="$GITHUB_SHA" timeout 420 python3 tools/toolkit/capture_conversion.py evidence/toolkit
+          AUDIT_REVISION="$GITHUB_SHA" timeout 540 python3 tools/toolkit/capture_conversion.py evidence/toolkit
           AUDIT_REVISION="$GITHUB_SHA" timeout 270 python3 tools/reader/capture_scroll.py evidence/scroll
       - uses: actions/upload-artifact@v4
         if: always()

@@ -2054,13 +2054,15 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                         }
                     }
                     is com.swiffle.app.ai.offline.OfflineModelState.Ready -> {
+                        val statusInk = LocalSwiffleColors.current.success
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF1E8E3E).copy(alpha = 0.15f)
+                                color = statusInk.copy(alpha = 0.10f),
+                                contentColor = statusInk
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2069,7 +2071,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = Color(0xFF1E8E3E),
+                                        tint = statusInk,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -2078,7 +2080,7 @@ private fun IntelligenceSubpage(onBack: () -> Unit, onOpenUsage: () -> Unit) {
                                         fontFamily = GoogleSans,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
-                                        color = Color(0xFF1E8E3E)
+                                        color = statusInk
                                     )
                                 }
                             }

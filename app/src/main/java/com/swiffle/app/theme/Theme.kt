@@ -1,6 +1,7 @@
 package com.swiffle.app.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -103,7 +104,12 @@ fun OrigamiPDFTheme(
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val semanticTokens = if (darkTheme) DarkSwiffleTokens else LightSwiffleTokens
 
-    CompositionLocalProvider(LocalSwiffleColors provides semanticTokens) {
+    // Custom boxes, popups and transparent surfaces may not supply a Material
+    // content color. Give their text/icons a readable, reactive default.
+    CompositionLocalProvider(
+        LocalSwiffleColors provides semanticTokens,
+        LocalContentColor provides colorScheme.onSurface
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

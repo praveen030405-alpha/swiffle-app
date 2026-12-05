@@ -1,6 +1,7 @@
 package com.swiffle.app.ui.convert
 
 import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
+import com.swiffle.app.theme.LocalSwiffleColors
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -40,16 +41,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private val ReviewBackground = Color(0xFF101012)
-private val ReviewInk = Color(0xFFF6F2F3)
-private val ReviewMuted = Color(0xFFC3BBC1)
-private val ReviewAccent = Color(0xFFFFACC4)
+private val CropHandleInk = Color(0xFFF6F2F3)
+private val CropOverlayAccent = Color(0xFFFFACC4)
 private val ReviewFill = Color(0xFFA71946)
-private val ReviewDivider = Color(0xFF383439)
 private val CornerLabels = listOf("Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner")
 
 @Composable
@@ -60,6 +59,7 @@ internal fun ScanPageReview(
     initialCorners: List<Offset>? = null,
     replacing: Boolean = false
 ) {
+    val brand = LocalSwiffleColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestAdd by rememberUpdatedState(onAddPage)
@@ -127,7 +127,7 @@ internal fun ScanPageReview(
 
     BackHandler { retake() }
     Surface(
-        color = ReviewBackground, contentColor = ReviewInk,
+        color = brand.bgPage, contentColor = brand.textPrimary,
         modifier = Modifier.fillMaxSize().testTag("scan_page_review")
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -145,17 +145,17 @@ internal fun ScanPageReview(
                 )
                 TextButton(onClick = { corners = startingCorners; error = null },
                     enabled = bitmap != null && !busy && corners != startingCorners,
-                    colors = ButtonDefaults.textButtonColors(contentColor = ReviewAccent),
+                    colors = ButtonDefaults.textButtonColors(contentColor = brand.primaryAccent),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("scan_reset_corners")) {
                     Text("Reset")
                 }
             }
-            HorizontalDivider(color = ReviewDivider)
+            HorizontalDivider(color = brand.borderDefault)
             Text(
                 if (replacing) "Adjust the corners. Your current page stays until you confirm."
                 else "Drag the corners to frame the page.",
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-                style = MaterialTheme.typography.bodyMedium, color = ReviewMuted
+                style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary
             )
 
             Box(
@@ -165,45 +165,65 @@ internal fun ScanPageReview(
                 bitmap?.let { image ->
                     ScanCornerEditor(image, corners, enabled = !busy, onCornersChanged = { corners = it })
                 } ?: if (error == null) {
-                    SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = ReviewAccent)
+                    SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = brand.primaryAccent)
                 } else Unit
             }
 
             error?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = ReviewAccent, style = MaterialTheme.typography.bodySmall)
+                    color = brand.error, style = MaterialTheme.typography.bodySmall)
             }
-            HorizontalDivider(color = ReviewDivider)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = ::retake, enabled = !busy,
-                    modifier = Modifier.weight(0.83f).heightIn(min = 48.dp).testTag("scan_review_retake"),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = ReviewInk)
-                ) { Text("Retake") }
-                TextButton(
-                    onClick = ::commitOriginal, enabled = !busy && (bitmap != null || error != null),
-                    modifier = Modifier.weight(1.14f).heightIn(min = 48.dp).testTag("scan_review_original"),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = ReviewInk)
-                ) { Text(if (replacing) "Use photo" else "Use original") }
-                Button(
-                    onClick = ::commitCrop, enabled = bitmap != null && !busy,
-                    modifier = Modifier.weight(1.2f).heightIn(min = 48.dp).testTag("scan_review_add"),
-                    shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ReviewFill, contentColor = Color.White)
-                ) {
-                    if (busy) CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp), color = ReviewAccent, strokeWidth = 2.dp
-                    ) else {
-                        Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (replacing) "Replace" else "Add page")
+            HorizontalDivider(color = brand.borderDefault)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                val widerControls = maxWidth < 345.dp || LocalDensity.current.fontScale > 1.3f
+                val retakeAction: @Composable (Modifier) -> Unit = { buttonModifier ->
+                    TextButton(
+                        onClick = ::retake, enabled = !busy,
+                        modifier = buttonModifier.heightIn(min = 48.dp).testTag("scan_review_retake"),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = brand.textPrimary)
+                    ) { Text("Retake", textAlign = TextAlign.Center) }
+                }
+                val originalAction: @Composable (Modifier) -> Unit = { buttonModifier ->
+                    TextButton(
+                        onClick = ::commitOriginal, enabled = !busy && (bitmap != null || error != null),
+                        modifier = buttonModifier.heightIn(min = 48.dp).testTag("scan_review_original"),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = brand.textPrimary)
+                    ) { Text(if (replacing) "Use photo" else "Use original", textAlign = TextAlign.Center) }
+                }
+                val applyAction: @Composable (Modifier) -> Unit = { buttonModifier ->
+                    Button(
+                        onClick = ::commitCrop, enabled = bitmap != null && !busy,
+                        modifier = buttonModifier.heightIn(min = 48.dp).testTag("scan_review_add"),
+                        shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ReviewFill, contentColor = Color.White)
+                    ) {
+                        if (busy) CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp), color = brand.primaryAccent, strokeWidth = 2.dp
+                        ) else {
+                            Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (replacing) "Replace" else "Add page", textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+                if (widerControls) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            retakeAction(Modifier.weight(1f)); originalAction(Modifier.weight(1f))
+                        }
+                        applyAction(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        retakeAction(Modifier.weight(0.83f))
+                        originalAction(Modifier.weight(1.14f))
+                        applyAction(Modifier.weight(1.2f))
                     }
                 }
             }
@@ -222,7 +242,7 @@ internal fun ScanCornerEditor(
     val currentCorners by rememberUpdatedState(corners)
     val onChange by rememberUpdatedState(onCornersChanged)
     val density = LocalDensity.current
-    val hitTarget = 44.dp
+    val hitTarget = 48.dp
     BoxWithConstraints(Modifier.fillMaxSize().testTag("scan_corner_editor")) {
         val availableWidth = (maxWidth - hitTarget).coerceAtLeast(0.dp)
         val availableHeight = (maxHeight - hitTarget).coerceAtLeast(0.dp)
@@ -262,7 +282,7 @@ internal fun ScanCornerEditor(
                     androidx.compose.ui.geometry.Size(pxWidth, pxHeight))
             }
             drawPath(outline, Color.Black.copy(alpha = 0.60f), style = Stroke(3.dp.toPx()))
-            drawPath(outline, ReviewAccent, style = Stroke(1.5.dp.toPx()))
+            drawPath(outline, CropOverlayAccent, style = Stroke(1.5.dp.toPx()))
         }
 
         corners.forEachIndexed { index, point ->
@@ -297,8 +317,10 @@ internal fun ScanCornerEditor(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.size(16.dp).clip(CircleShape).background(ReviewAccent), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(ReviewInk))
+                Box(Modifier.size(20.dp).clip(CircleShape).background(Color(0xFF161619)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(16.dp).clip(CircleShape).background(CropOverlayAccent), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(CropHandleInk))
+                    }
                 }
             }
         }

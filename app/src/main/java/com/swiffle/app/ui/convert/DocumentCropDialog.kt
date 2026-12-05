@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -40,14 +42,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.zIndex
 import com.swiffle.app.theme.GoogleSans
+import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
-import com.swiffle.app.theme.LocalSwiffleColors
 import com.swiffle.app.theme.Maroon700
 
 private enum class CropDragHandle {
@@ -69,6 +75,7 @@ private enum class CropDragHandle {
  * edge auto-detection, and a precision 2.5x Loupe Magnifier that floats above
  * the finger for pixel-perfect document boundary adjustments.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentCropDialog(
     imageUri: Uri,
@@ -77,8 +84,11 @@ fun DocumentCropDialog(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
 
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(imageUri) { mutableStateOf<Bitmap?>(null) }
+    var previewFailed by remember(imageUri) { mutableStateOf(false) }
+    var exportFailed by remember(imageUri) { mutableStateOf(false) }
     var rotationDegrees by remember { mutableFloatStateOf(0f) }
 
     // Normalized crop box (0f..1f relative to image width/height)
@@ -93,24 +103,29 @@ fun DocumentCropDialog(
     var activeHandle by remember { mutableStateOf(CropDragHandle.NONE) }
     var touchPosPx by remember { mutableStateOf(Offset.Zero) }
 
-    val brandAccent = LocalSwiffleColors.current.primaryAccent
+    val brandAccent = Color(0xFFFFACC4) // The photo workbench is intentionally dark.
 
-    // Load Bitmap and Auto-Detect Initial Edges
     LaunchedEffect(imageUri) {
-        withContext(Dispatchers.IO) {
-            try {
-                context.contentResolver.openInputStream(imageUri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    bitmap = bmp
-                    if (bmp != null) {
-                        val detected = autoDetectBitmapBounds(bmp)
-                        cropLeft = detected.left
-                        cropTop = detected.top
-                        cropRight = detected.right
-                        cropBottom = detected.bottom
-                    }
-                }
-            } catch (_: Exception) {}
+        try {
+            val preview = withContext(Dispatchers.IO) {
+                val image = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
+                    ?: return@withContext null
+                image to autoDetectBitmapBounds(image)
+            }
+            if (preview == null) {
+                previewFailed = true
+            } else {
+                val (image, detected) = preview
+                cropLeft = detected.left
+                cropTop = detected.top
+                cropRight = detected.right
+                cropBottom = detected.bottom
+                bitmap = image
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            previewFailed = true
         }
     }
 
@@ -121,18 +136,33 @@ fun DocumentCropDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+            bars?.isAppearanceLightStatusBars = false
+            bars?.isAppearanceLightNavigationBars = false
+            onDispose {}
+        }
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Color(0xFF141619) // Studio Graphite Workbench
+            color = Color(0xFF141619), contentColor = Color.White
         ) {
             val currentBitmap = bitmap
             if (currentBitmap == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    com.swiffle.app.ui.components.StockMaterialLoadingIndicator(
-                        size = 36.dp,
-                        strokeWidth = 3.5.dp,
-                        useGoogleColors = true
-                    )
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (previewFailed) {
+                            Text("Couldn’t open this image", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center)
+                            Text("Go back and try another page.", color = Color(0xFFD1C9CE), textAlign = TextAlign.Center)
+                        } else SwiffleBrandedLoadingIndicator(size = 36.dp, label = "Opening crop preview", tint = brandAccent)
+                        TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = brandAccent)) {
+                            Text("Cancel")
+                        }
+                    }
                 }
                 return@Surface
             }
@@ -140,7 +170,7 @@ fun DocumentCropDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             ) {
                 // ── Top Bar: Studio Header (Close + Dimensions + Reset) ──
                 Row(
@@ -154,7 +184,7 @@ fun DocumentCropDialog(
                         onClick = onDismiss,
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.12f),
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Close, "Cancel", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -162,17 +192,18 @@ fun DocumentCropDialog(
                     }
 
                     Surface(
+                        modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
                         shape = RoundedCornerShape(16.dp),
                         color = Color.White.copy(alpha = 0.08f),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                "Crop Document",
+                                "Crop document",
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -181,8 +212,8 @@ fun DocumentCropDialog(
                             val w = if (rotationDegrees % 180f == 0f) currentBitmap.width else currentBitmap.height
                             val h = if (rotationDegrees % 180f == 0f) currentBitmap.height else currentBitmap.width
                             Text(
-                                "• ${w}×${h}",
-                                color = Color.White.copy(alpha = 0.6f),
+                                "$w × $h",
+                                color = Color(0xFFD1C9CE),
                                 fontSize = 11.5.sp,
                                 fontFamily = GoogleSans
                             )
@@ -198,7 +229,7 @@ fun DocumentCropDialog(
                         },
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.12f),
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.RestartAlt, "Reset", tint = Color.White, modifier = Modifier.size(19.dp))
@@ -255,7 +286,13 @@ fun DocumentCropDialog(
                                 drawRect(darkScrim, Offset(0f, rT), Size(rL, rB - rT))
                                 drawRect(darkScrim, Offset(rR, rT), Size(size.width - rR, rB - rT))
 
-                                // Precision Boundary Contour
+                                // Dark backing makes the outline visible on light paper as well.
+                                drawRect(
+                                    color = Color.Black.copy(alpha = 0.80f),
+                                    topLeft = Offset(rL, rT),
+                                    size = Size(rR - rL, rB - rT),
+                                    style = Stroke(width = 5.dp.toPx())
+                                )
                                 drawRect(
                                     color = brandAccent,
                                     topLeft = Offset(rL, rT),
@@ -274,6 +311,7 @@ fun DocumentCropDialog(
 
                                 // 4 Corner Anchor Spheres
                                 fun drawCornerNode(center: Offset) {
+                                    drawCircle(Color.Black, 8.5.dp.toPx(), center)
                                     drawCircle(Color.White, 7.dp.toPx(), center)
                                     drawCircle(brandAccent, 5.dp.toPx(), center)
                                     drawCircle(Color.White, 2.dp.toPx(), center)
@@ -460,15 +498,14 @@ fun DocumentCropDialog(
                         .fillMaxWidth()
                         .navigationBarsPadding()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Quick Action Buttons
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        if (exportFailed) Text("Couldn’t apply the crop. Try again.", color = brandAccent,
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(6.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                             // 1. Auto-Detect Corners
                             Surface(
                                 onClick = {
@@ -481,7 +518,7 @@ fun DocumentCropDialog(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color.White.copy(alpha = 0.10f),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                                modifier = Modifier.height(42.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -504,7 +541,7 @@ fun DocumentCropDialog(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color.White.copy(alpha = 0.10f),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                                modifier = Modifier.height(42.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -524,45 +561,66 @@ fun DocumentCropDialog(
                                 shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.10f),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(Icons.Filled.RotateRight, "Rotate", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
                             }
-                        }
-
-                        // Apply Crop Button
-                        Button(
-                            onClick = {
-                                if (isProcessing) return@Button
-                                isProcessing = true
-                                val b = currentBitmap
-                                val cropX = (cropLeft * b.width).toInt().coerceIn(0, b.width - 1)
-                                val cropY = (cropTop * b.height).toInt().coerceIn(0, b.height - 1)
-                                val cropW = ((cropRight - cropLeft) * b.width).toInt().coerceIn(1, b.width - cropX)
-                                val cropH = ((cropBottom - cropTop) * b.height).toInt().coerceIn(1, b.height - cropY)
-
-                                val matrix = Matrix().apply {
-                                    if (rotationDegrees != 0f) postRotate(rotationDegrees)
-                                }
-                                val cropped = Bitmap.createBitmap(b, cropX, cropY, cropW, cropH, matrix, true)
-
-                                val croppedFile = File(context.cacheDir, "cropped_${System.currentTimeMillis()}.jpg")
-                                FileOutputStream(croppedFile).use { out ->
-                                    cropped.compress(Bitmap.CompressFormat.JPEG, 98, out)
-                                }
-                                val resultUri = Uri.fromFile(croppedFile)
-                                isProcessing = false
-                                onCropSaved(resultUri)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = LocalSwiffleColors.current.onPrimary),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.height(42.dp)
-                        ) {
-                            Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp), tint = Color.White)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Apply", fontWeight = FontWeight.Bold, fontFamily = GoogleSans, color = Color.White, fontSize = 13.5.sp)
+                            // Apply Crop Button
+                            Button(
+                                onClick = {
+                                    if (isProcessing) return@Button
+                                    isProcessing = true
+                                    exportFailed = false
+                                    val source = currentBitmap
+                                    val left = cropLeft
+                                    val top = cropTop
+                                    val right = cropRight
+                                    val bottom = cropBottom
+                                    val angle = rotationDegrees
+                                    scope.launch {
+                                        try {
+                                            val resultUri = withContext(Dispatchers.IO) {
+                                                val cropX = (left * source.width).toInt().coerceIn(0, source.width - 1)
+                                                val cropY = (top * source.height).toInt().coerceIn(0, source.height - 1)
+                                                val cropW = ((right - left) * source.width).toInt().coerceIn(1, source.width - cropX)
+                                                val cropH = ((bottom - top) * source.height).toInt().coerceIn(1, source.height - cropY)
+                                                val matrix = Matrix().apply { if (angle != 0f) postRotate(angle) }
+                                                val cropped = Bitmap.createBitmap(source, cropX, cropY, cropW, cropH, matrix, true)
+                                                val file = File.createTempFile("swiffle_crop_", ".jpg", context.cacheDir)
+                                                try {
+                                                    FileOutputStream(file).use { out ->
+                                                        check(cropped.compress(Bitmap.CompressFormat.JPEG, 98, out))
+                                                    }
+                                                    Uri.fromFile(file)
+                                                } catch (e: Exception) {
+                                                    file.delete()
+                                                    throw e
+                                                } finally {
+                                                    if (cropped !== source) cropped.recycle()
+                                                }
+                                            }
+                                            onCropSaved(resultUri)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            exportFailed = true
+                                        } finally {
+                                            isProcessing = false
+                                        }
+                                    }
+                                },
+                                enabled = !isProcessing,
+                                colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White,
+                                    disabledContentColor = Color(0xFFD1C9CE), disabledContainerColor = Color(0xFF3C3940)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp), tint = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isProcessing) "Applying…" else "Apply", fontWeight = FontWeight.Bold, fontFamily = GoogleSans, color = Color.White, fontSize = 13.5.sp)
+                            }
                         }
                     }
                 }

@@ -657,7 +657,7 @@ fun ImageToPdfScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(r.outputFile.name, color = tokens.textPrimary, fontFamily = ClaudeSans, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Saved in Documents/Swiffle", color = tokens.textMuted, fontFamily = ClaudeSans, fontSize = 11.sp)
+                        Text("Saved in Documents/Swiffle", color = tokens.textSecondary, fontFamily = ClaudeSans, fontSize = 11.sp)
                     }
                 }
 
@@ -836,7 +836,7 @@ private fun FluentImageToPdfStudioLanding(
                             enabled = !draft.isRestoring,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("image_pdf_choose"),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, brand.borderDefault),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)
                         ) {
                             Icon(FluentIcons.PhotoGallery, null, modifier = Modifier.size(18.dp))
@@ -1157,13 +1157,13 @@ private fun ScanReviewSources(onCamera: () -> Unit, onPhotos: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 6.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)) {
             Icon(FluentIcons.CameraScan, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp)); Text("Scan more", maxLines = 1)
+            Spacer(Modifier.width(5.dp)); Text("Scan more", textAlign = TextAlign.Center)
         }
         OutlinedButton(onClick = onPhotos, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 6.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = brand.textPrimary)) {
             Icon(FluentIcons.PhotoGallery, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp)); Text("Add images", maxLines = 1)
+            Spacer(Modifier.width(5.dp)); Text("Add images", textAlign = TextAlign.Center)
         }
     }
 }
@@ -1433,132 +1433,49 @@ private fun PageInspectorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.95f))
-        ) {
-            // Top Bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f),
-                    modifier = Modifier.size(48.dp)
+        val brand = LocalSwiffleColors.current
+        Surface(color = brand.bgPage, contentColor = brand.textPrimary) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                    IconButton(onDismiss) {
+                        Icon(Icons.Filled.Close, "Close", tint = brand.textPrimary)
                     }
+                    Text("Page ${pageIndex + 1} of $totalPages", Modifier.padding(start = 4.dp),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        "Page ${pageIndex + 1} of $totalPages",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = GoogleSans,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                HorizontalDivider(color = brand.borderDefault)
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF151519)).padding(12.dp),
+                    contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                        model = item.uri, contentDescription = "Page preview", contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = item.rotationDegrees }
                     )
                 }
-
-                Spacer(Modifier.width(48.dp))
-            }
-
-            // Image Preview in Center
-            AsyncImage(
-                model = item.uri,
-                contentDescription = "Page preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 20.dp, end = 20.dp, top = 80.dp, bottom = 144.dp)
-                    .graphicsLayer { rotationZ = item.rotationDegrees }
-            )
-
-            TextButton(onClick = onRetake,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = 87.dp).heightIn(min = 48.dp).testTag("scan_replace_page"),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFFAEC7))) {
-                Icon(FluentIcons.CameraScan, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(7.dp)); Text("Retake this page")
-            }
-
-            // Bottom Action Bar: Rotate 90°, Crop, Delete
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF202020).copy(alpha = 0.95f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                shadowElevation = 16.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
-                    .navigationBarsPadding()
-                    .height(60.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)
-                ) {
-                    // Rotate
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onRotate() }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(FluentIcons.RotateClockwise, "Rotate 90°", tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Rotate 90°", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
+                HorizontalDivider(color = brand.borderDefault)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ImagePdfInspectorAction("Rotate 90°", FluentIcons.RotateClockwise, brand.textPrimary, onRotate, Modifier.weight(1f))
+                        ImagePdfInspectorAction("Crop", FluentIcons.Crop, brand.textPrimary, onCrop, Modifier.weight(1f))
+                        ImagePdfInspectorAction("Delete", FluentIcons.Delete, brand.error, onDelete, Modifier.weight(1f))
                     }
-
-                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.2f)))
-
-                    // Crop
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onCrop() }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(FluentIcons.Crop, "Crop", tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Crop", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
-                    }
-
-                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.2f)))
-
-                    // Delete
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onDelete() }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(FluentIcons.Delete, "Delete", tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
-                        Text("Delete", color = Color(0xFFFF6B6B), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = GoogleSans)
-                    }
+                    ImagePdfInspectorAction("Retake this page", FluentIcons.CameraScan, brand.primaryAccent, onRetake,
+                        Modifier.fillMaxWidth().testTag("scan_replace_page"))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ImagePdfInspectorAction(label: String, icon: ImageVector, tint: Color, action: () -> Unit, modifier: Modifier) {
+    TextButton(onClick = action, modifier = modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 4.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = tint)) {
+        Icon(icon, null, Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, textAlign = TextAlign.Center)
     }
 }
 
@@ -1607,6 +1524,12 @@ private fun PreFlightConfigSheetContent(
                     if (name.isNotEmpty() && !validName) Text("Enter a name without slashes or control characters.")
                 },
                 singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = brand.textPrimary, unfocusedTextColor = brand.textPrimary,
+                    focusedLabelColor = brand.primaryAccent, unfocusedLabelColor = brand.textSecondary,
+                    errorLabelColor = brand.error, errorTextColor = brand.textPrimary,
+                    focusedBorderColor = brand.primaryAccent, unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
                 modifier = Modifier.fillMaxWidth().testTag("image_pdf_file_name")
             )
             Column(Modifier.selectableGroup()) {
@@ -1632,6 +1555,12 @@ private fun PreFlightConfigSheetContent(
                     label = { Text("PDF password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = brand.textPrimary, unfocusedTextColor = brand.textPrimary,
+                    focusedLabelColor = brand.primaryAccent, unfocusedLabelColor = brand.textSecondary,
+                    errorLabelColor = brand.error, errorTextColor = brand.textPrimary,
+                    focusedBorderColor = brand.primaryAccent, unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

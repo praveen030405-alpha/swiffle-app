@@ -98,16 +98,19 @@ fun FluentTypographyCommandBar(
     val typography = editableObject.typography
     val realism = editableObject.realism
 
-    // Fluent Acrylic / Card container
+    val palette = MaterialTheme.colorScheme
+
+    // Theme-aware editor controls; page ink is kept separate.
     Card(
         modifier = modifier
             .fillMaxWidth()
             .wrapContentHeight()
             .shadow(16.dp, RoundedCornerShape(16.dp), spotColor = Color(0x33000000))
-            .border(1.dp, Color(0x1F000000), RoundedCornerShape(16.dp)),
+            .border(1.dp, palette.outlineVariant, RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xF7FAFAFA) // Windows 11 Mica / Acrylic light surface
+            containerColor = palette.surfaceContainerHigh,
+            contentColor = palette.onSurface
         )
     ) {
         Column(
@@ -123,8 +126,9 @@ fun FluentTypographyCommandBar(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.5.dp, ReaderChromeColors.Fill),
+                    color = palette.surfaceContainerLow,
+                    contentColor = palette.onSurface,
+                    border = BorderStroke(1.5.dp, palette.primary),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -146,8 +150,9 @@ fun FluentTypographyCommandBar(
                                 fontWeight = typography.fontWeight,
                                 fontStyle = if (typography.isItalic) FontStyle.Italic else FontStyle.Normal,
                                 fontSize = 15.sp,
-                                color = typography.textColor
+                                color = palette.onSurface
                             ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.primary),
                             modifier = Modifier.weight(1f)
                         )
 
@@ -164,7 +169,7 @@ fun FluentTypographyCommandBar(
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Clear",
-                                    tint = Color.Gray,
+                                    tint = palette.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -206,7 +211,8 @@ fun FluentTypographyCommandBar(
                     // Auto-Match Source Font Button
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFEBF3FC),
+                        color = palette.primaryContainer,
+                        contentColor = palette.onPrimaryContainer,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onAutoMatchRequested() }
@@ -218,13 +224,13 @@ fun FluentTypographyCommandBar(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = "Auto Match Source Font",
-                                tint = ReaderChromeColors.Fill,
+                                tint = palette.onPrimaryContainer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Match Source",
-                                color = ReaderChromeColors.Fill,
+                                color = palette.onPrimaryContainer,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -239,7 +245,7 @@ fun FluentTypographyCommandBar(
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Duplicate",
-                            tint = Color(0xFF424242),
+                            tint = palette.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -252,7 +258,7 @@ fun FluentTypographyCommandBar(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Delete",
-                            tint = Color(0xFFD83B01),
+                            tint = palette.error,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -308,16 +314,17 @@ private fun TabPill(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val palette = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
+        color = if (isSelected) ReaderChromeColors.Fill else palette.surfaceContainerHighest,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
     ) {
         Text(
             text = label,
-            color = if (isSelected) Color.White else Color(0xFF424242),
+            color = if (isSelected) Color.White else palette.onSurface,
             fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -340,6 +347,7 @@ private fun TypographyPanel(
     onCategorySelected: (UniversalFontCatalog.FontCategory?) -> Unit,
     onTypographyChanged: (TypographyConfig) -> Unit
 ) {
+    val palette = MaterialTheme.colorScheme
     Column(modifier = Modifier.fillMaxWidth()) {
         // 1. Category Chips
         Row(
@@ -401,10 +409,10 @@ private fun TypographyPanel(
                 val isSelected = fontEntry.displayName == typography.fontName
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) Color(0xFFEBF3FC) else Color.White,
+                    color = if (isSelected) palette.primaryContainer else palette.surfaceContainerLow,
                     border = androidx.compose.foundation.BorderStroke(
                         width = if (isSelected) 1.5.dp else 0.5.dp,
-                        color = if (isSelected) ReaderChromeColors.Fill else Color(0xFFD6D6D6)
+                        color = if (isSelected) palette.primary else palette.outlineVariant
                     ),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -427,14 +435,14 @@ private fun TypographyPanel(
                             fontFamily = fontEntry.composeFontFamily,
                             fontWeight = typography.fontWeight,
                             fontSize = 16.sp,
-                            color = if (isSelected) ReaderChromeColors.Fill else Color(0xFF212121)
+                            color = if (isSelected) palette.onPrimaryContainer else palette.onSurface
                         )
                         Text(
                             text = fontEntry.displayName,
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = if (isSelected) ReaderChromeColors.Fill else Color(0xFF616161)
+                            color = if (isSelected) palette.onPrimaryContainer else palette.onSurfaceVariant
                         )
                     }
                 }
@@ -460,7 +468,7 @@ private fun TypographyPanel(
                         text = "Size: ${String.format("%.1f", typography.fontSizePt)} pt",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF333333)
+                        color = palette.onSurface
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
@@ -492,8 +500,8 @@ private fun TypographyPanel(
                     },
                     valueRange = 4.0f..72.0f,
                     colors = SliderDefaults.colors(
-                        thumbColor = ReaderChromeColors.Fill,
-                        activeTrackColor = ReaderChromeColors.Fill
+                        thumbColor = palette.primary,
+                        activeTrackColor = palette.primary
                     )
                 )
             }
@@ -509,7 +517,7 @@ private fun TypographyPanel(
                         text = "Weight: ${typography.fontWeightValue} (${getWeightLabel(typography.fontWeightValue)})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF333333)
+                        color = palette.onSurface
                     )
                 }
                 Slider(
@@ -526,8 +534,8 @@ private fun TypographyPanel(
                     valueRange = 100f..900f,
                     steps = 15,
                     colors = SliderDefaults.colors(
-                        thumbColor = ReaderChromeColors.Fill,
-                        activeTrackColor = ReaderChromeColors.Fill
+                        thumbColor = palette.primary,
+                        activeTrackColor = palette.primary
                     )
                 )
             }
@@ -547,7 +555,7 @@ private fun TypographyPanel(
                 val isBold = typography.fontWeightValue >= 700
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (isBold) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
+                    color = if (isBold) ReaderChromeColors.Fill else palette.surfaceContainerHighest,
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -565,7 +573,7 @@ private fun TypographyPanel(
                         Icon(
                             imageVector = Icons.Default.FormatBold,
                             contentDescription = "Bold",
-                            tint = if (isBold) Color.White else Color(0xFF424242),
+                            tint = if (isBold) Color.White else palette.onSurface,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -574,7 +582,7 @@ private fun TypographyPanel(
                 // Italic toggle
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (typography.isItalic) ReaderChromeColors.Fill else Color(0xFFE8E8E8),
+                    color = if (typography.isItalic) ReaderChromeColors.Fill else palette.surfaceContainerHighest,
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -586,7 +594,7 @@ private fun TypographyPanel(
                         Icon(
                             imageVector = Icons.Default.FormatItalic,
                             contentDescription = "Italic",
-                            tint = if (typography.isItalic) Color.White else Color(0xFF424242),
+                            tint = if (typography.isItalic) Color.White else palette.onSurface,
                             modifier = Modifier.size(16.dp)
                         )
                     }

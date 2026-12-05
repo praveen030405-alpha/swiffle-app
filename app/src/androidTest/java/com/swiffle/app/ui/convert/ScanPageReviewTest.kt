@@ -1,21 +1,31 @@
 package com.swiffle.app.ui.convert
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.swiffle.app.theme.OrigamiPDFTheme
+import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +33,40 @@ import org.junit.Test
 class ScanPageReviewTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun allReviewActionsAreVisibleAndChromeFollowsLightAndDarkAtLargeFont() {
+        val demo = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.WHITE)
+        }
+        val file = File.createTempFile("scan_review_readability", ".jpg", compose.activity.cacheDir)
+        file.outputStream().use { demo.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        demo.recycle()
+        val dark = mutableStateOf(false)
+        try {
+            compose.setContent {
+                val density = LocalDensity.current.density
+                CompositionLocalProvider(LocalDensity provides Density(density, 1.6f)) {
+                    OrigamiPDFTheme(darkTheme = dark.value) {
+                        Box(Modifier.width(320.dp).fillMaxHeight()) {
+                            ScanPageReview(Uri.fromFile(file), onRetake = {}, onAddPage = {},
+                                initialCorners = ScanPerspective.fullFrame)
+                        }
+                    }
+                }
+            }
+            val review = compose.onNodeWithTag("scan_page_review")
+            compose.onNodeWithTag("scan_review_retake").assertIsDisplayed()
+            compose.onNodeWithTag("scan_review_original").assertIsDisplayed()
+            compose.onNodeWithTag("scan_review_add").assertIsDisplayed()
+            assertTrue(review.captureToImage().toPixelMap()[1, 32].red > 0.85f)
+            compose.runOnIdle { dark.value = true }
+            compose.onNodeWithTag("scan_review_add").assertIsDisplayed()
+            assertTrue(review.captureToImage().toPixelMap()[1, 32].red < 0.20f)
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun dragCornerChangesOnlyItsNormalizedPositionAndKeepsQuadValid() {

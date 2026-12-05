@@ -2,10 +2,13 @@ package com.swiffle.app.ui.canvas
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,12 +18,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -31,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 internal fun edgeScrubPage(fraction: Float, pageCount: Int): Int {
@@ -44,8 +47,8 @@ internal fun edgeScrubFraction(page: Int, count: Int): Float =
 
 /**
  * Dragging updates the overlay alone, and deliberately does not render or seek until release.
- * Only the handle owns pointer input: elsewhere in the edge gutter the reader still scrolls.
- * Labels appear briefly after a page change; no animation or motion setting is required.
+ * The handle owns drag gestures. Its adjacent page number opens the standard Go to page sheet.
+ * Outside those two touch targets the edge gutter still belongs to the reader.
  */
 @Composable
 fun PdfEdgePageScrubber(
@@ -54,6 +57,7 @@ fun PdfEdgePageScrubber(
     visible: Boolean,
     isDark: Boolean,
     onJumpToPage: (Int) -> Unit,
+    onOpenJumpSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!visible || pageCount <= 1) return
@@ -63,16 +67,6 @@ fun PdfEdgePageScrubber(
     val actualPage by rememberUpdatedState(actual)
     var dragging by remember(pageCount) { mutableStateOf(false) }
     var displayed by remember(pageCount) { mutableFloatStateOf(edgeScrubFraction(actual, pageCount)) }
-    var showLabel by remember(pageCount) { mutableStateOf(false) }
-    LaunchedEffect(actual, dragging) {
-        if (!dragging) displayed = edgeScrubFraction(actual, pageCount)
-        showLabel = true
-        if (!dragging) {
-            delay(850)
-            showLabel = false
-        }
-    }
-
     val preview = if (dragging) edgeScrubPage(displayed, pageCount) else actual
     val density = LocalDensity.current
     val labelBg = if (isDark) Color(0xFF372631) else Color(0xFFFFF9FB)
@@ -82,37 +76,38 @@ fun PdfEdgePageScrubber(
     val thumbHeight = 48.dp
 
     BoxWithConstraints(
-        modifier = modifier.width(112.dp),
+        modifier = modifier.width(100.dp),
         contentAlignment = Alignment.TopEnd
     ) {
         val travel = with(density) { (maxHeight - thumbHeight).toPx().coerceAtLeast(0f) }
         if (travel <= 1f) return@BoxWithConstraints
-        val y = (displayed * travel).roundToInt()
-        if (showLabel || dragging) {
-            Box(
-                Modifier.offset { IntOffset(0, y) }.padding(end = 43.dp)
-                    .size(width = 66.dp, height = thumbHeight)
-                    .clearAndSetSemantics { },
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = "$preview / $pageCount",
-                    color = labelInk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    softWrap = false,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .background(labelBg, RoundedCornerShape(14.dp))
-                        .border(1.dp, labelBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 6.dp, vertical = 5.dp)
-                        .testTag("pdf-edge-scrubber-label")
-                )
-            }
-        }
-        // Visible affordance stays subtle when idle, but a minimum 48dp touch target remains.
+        val fraction = if (dragging) displayed else edgeScrubFraction(actual, pageCount)
+        val y = (fraction * travel).roundToInt()
+        val pillShape = RoundedCornerShape(50)
         Box(
-            Modifier.offset { IntOffset(0, y) }.size(width = 48.dp, height = thumbHeight)
+            Modifier.offset { IntOffset(0, y) }.padding(end = 20.dp)
+                .widthIn(min = 48.dp).height(thumbHeight)
+                .clip(RoundedCornerShape(12.dp))
+                .testTag("pdf-edge-scrubber-label")
+                .clickable(enabled = !dragging, role = Role.Button, onClickLabel = "Go to page", onClick = onOpenJumpSheet)
+                .semantics { stateDescription = "Page $preview of $pageCount" },
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = preview.toString(),
+                color = labelInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                softWrap = false,
+                maxLines = 1,
+                modifier = Modifier
+                    .background(labelBg, pillShape)
+                    .border(1.dp, labelBorder, pillShape)
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            )
+        }
+        Box(
+            Modifier.offset { IntOffset(0, y) }.size(width = 20.dp, height = thumbHeight)
                 .testTag("pdf-edge-scrubber")
                 .semantics {
                     contentDescription = "Page scrubber"
@@ -152,13 +147,12 @@ fun PdfEdgePageScrubber(
                             displayed = edgeScrubFraction(actualPage, pageCount)
                         }
                     )
-                }
-                .padding(end = 3.dp),
-            contentAlignment = Alignment.CenterEnd
+                },
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 Modifier.size(width = if (dragging) 8.dp else 5.dp, height = if (dragging) 39.dp else 31.dp)
-                    .background(thumbColor.copy(alpha = if (dragging || showLabel) .96f else .52f), RoundedCornerShape(12.dp))
+                    .background(thumbColor.copy(alpha = if (dragging) .96f else .80f), RoundedCornerShape(12.dp))
             )
         }
     }

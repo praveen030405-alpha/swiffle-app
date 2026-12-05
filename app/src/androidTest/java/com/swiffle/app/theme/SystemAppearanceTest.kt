@@ -1,10 +1,13 @@
 package com.swiffle.app.theme
 
 import android.content.res.Configuration
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -20,6 +23,38 @@ import kotlin.math.min
 
 class SystemAppearanceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun bareContentAndExplicitSurfacesUseTheCorrectForeground() {
+        val dark = mutableStateOf(false)
+        val observations = mutableListOf<Triple<Color, Color, Color>>()
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = dark.value) {
+                val ink = LocalContentColor.current
+                val scheme = MaterialTheme.colorScheme
+                Surface(color = scheme.primary, contentColor = scheme.onPrimary) {
+                    val accentInk = LocalContentColor.current
+                    SideEffect { observations.add(Triple(ink, scheme.background, accentInk)) }
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(TextPrimaryLight, observations.last().first)
+            assertEquals(Color.White, observations.last().third)
+            assertTrue(contrast(observations.last().first, observations.last().second) >= 4.5f)
+            dark.value = true
+        }
+        compose.runOnIdle {
+            assertEquals(TextPrimaryDark, observations.last().first)
+            assertEquals(Maroon900, observations.last().third)
+            assertTrue(contrast(observations.last().first, observations.last().second) >= 4.5f)
+        }
+    }
+
+    private fun contrast(a: Color, b: Color): Float {
+        val x = a.luminance()
+        val y = b.luminance()
+        return (max(x, y) + .05f) / (min(x, y) + .05f)
+    }
 
     @Test fun followsUpdatedSystemAppearanceAndPreservesLargeText() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

@@ -245,18 +245,7 @@ fun FluentCameraScannerSheet(
     val haptic         = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val active = remember { AtomicBoolean(true) }
-    DisposableEffect(context) {
-        val window = (context as? Activity)?.window
-        val systemBars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        val wasLightStatus = systemBars?.isAppearanceLightStatusBars
-        val wasLightNav = systemBars?.isAppearanceLightNavigationBars
-        systemBars?.isAppearanceLightStatusBars = false
-        systemBars?.isAppearanceLightNavigationBars = false
-        onDispose {
-            wasLightStatus?.let { systemBars?.isAppearanceLightStatusBars = it }
-            wasLightNav?.let { systemBars?.isAppearanceLightNavigationBars = it }
-        }
-    }
+
 
     // The camera stays dark around the viewfinder in both app themes.
     val brandAccent = Color(0xFFFFA6C3)
@@ -280,6 +269,20 @@ fun FluentCameraScannerSheet(
     var isCapturingNow by remember { mutableStateOf(false) }
     var launchingAutoCrop by remember { mutableStateOf(false) }
     var pendingScan by remember { mutableStateOf<PendingScan?>(null) }
+    // The live viewfinder chrome is dark, but the scan editor follows the app theme.
+    val useDarkBarIcons = pendingScan != null && !com.swiffle.app.theme.ThemeManager.isDarkThemeActive()
+    DisposableEffect(context, useDarkBarIcons) {
+        val window = (context as? Activity)?.window
+        val systemBars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val wasLightStatus = systemBars?.isAppearanceLightStatusBars
+        val wasLightNav = systemBars?.isAppearanceLightNavigationBars
+        systemBars?.isAppearanceLightStatusBars = useDarkBarIcons
+        systemBars?.isAppearanceLightNavigationBars = useDarkBarIcons
+        onDispose {
+            wasLightStatus?.let { systemBars?.isAppearanceLightStatusBars = it }
+            wasLightNav?.let { systemBars?.isAppearanceLightNavigationBars = it }
+        }
+    }
     val scanUnderReview = remember { AtomicBoolean(false) }
     BackHandler(enabled = isCapturingNow) {}
 
@@ -549,7 +552,7 @@ fun FluentCameraScannerSheet(
                 enabled = hasTorch && !isCapturingNow
             ) {
                 Icon(ScanTorch, if (isTorchOn) "Turn light off" else "Turn light on",
-                    tint = if (!hasTorch) muted.copy(alpha = 0.38f) else if (isTorchOn) brandAccent else Color.White)
+                    tint = if (!hasTorch) muted.copy(alpha = 0.70f) else if (isTorchOn) brandAccent else Color.White)
             }
         }
 
@@ -787,7 +790,7 @@ fun FluentCameraScannerSheet(
                         Box(Modifier.fillMaxSize().clip(CircleShape).background(
                             if (imageCapture != null && !isCapturingNow) Color.White else muted.copy(alpha = 0.38f)
                         ))
-                        if (isCapturingNow) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                        if (isCapturingNow) CircularProgressIndicator(Modifier.size(22.dp), color = Color(0xFF161619), strokeWidth = 2.dp)
                     }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -805,7 +808,7 @@ fun FluentCameraScannerSheet(
                                     AsyncImage(lastCapturedUri, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 } else Icon(ScanStack, null, tint = muted, modifier = Modifier.size(18.dp))
                             }
-                            Text("Review · $capturedCount", color = if (capturedCount > 0) Color.White else muted.copy(alpha = 0.60f),
+                            Text("Review · $capturedCount", color = if (capturedCount > 0) Color.White else muted.copy(alpha = 0.75f),
                                 style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
                         }
                     }

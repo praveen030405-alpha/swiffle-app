@@ -306,6 +306,33 @@ def inspect_image_and_camera():
     return_toolkit()
 
 
+def inspect_light_camera():
+    adb("shell", "cmd", "uimode", "night", "no")
+    adb("shell", "am", "force-stop", PACKAGE)
+    open_app()
+    tap("Tools", "~Workspace tools")
+    tap("Image to PDF")
+    capture("15-light-image-to-pdf", "Choose images")
+    tap("Scan with camera")
+    find(("Edges detected", "Fit the page inside the guides"), retries=12)
+    capture("16-light-camera", "Capture page")
+    tap("Capture page")
+    find(("Captured page",), retries=10)
+    capture("17-light-check-scan", "Check your scan")
+    tap("Add page")
+    tap("~Review")
+    capture("18-light-image-review", "Review pages", "Save as PDF")
+    tap("Page 1")
+    capture("19-light-page-inspector", "Crop")
+    tap("Crop")
+    capture("20-light-crop", "Crop document")
+    tap("Apply")
+    find(("Save as PDF",), retries=8)
+    tap("Save as PDF")
+    reveal("Create PDF")
+    capture("21-light-image-pdf-options", "Create PDF")
+
+
 adb("shell", "cmd", "uimode", "night", "yes")
 open_app()
 tap("Open workspace", "Continue as guest", "Get started")
@@ -323,3 +350,8 @@ for name, flow in [('pdf-flow', inspect_pdf), ('excel-flow', inspect_excel), ('i
         save_manifest()
 if any(MANIFEST['screens'].get(name,{}).get('status') != 'passed' for name in ('pdf-flow', 'excel-flow', 'image-camera-flow')):
     sys.exit("One or more native converter checks did not pass.")
+
+if not try_capture("light-camera-flow", inspect_light_camera):
+    sys.exit("Light theme scan review, crop or export options did not pass.")
+MANIFEST["screens"]["light-camera-flow"] = {"status": "passed"}
+save_manifest()
