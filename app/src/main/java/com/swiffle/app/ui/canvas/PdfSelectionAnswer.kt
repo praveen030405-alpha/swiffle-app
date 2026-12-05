@@ -48,11 +48,8 @@ internal suspend fun collectPdfSelectionAnswer(
                             onState(PdfSelectionAnswerState(text = tokens.toString(), thinking = false, streaming = true))
                         }
                     }
-                    is SwiffleAiStreamEvent.EngineSwitched -> {
-                        tokens.clear()
-                        hasVisibleAnswer = false
-                        onState(PdfSelectionAnswerState())
-                    }
+                    // Provider changes are not user-facing and must never erase a partial answer.
+                    is SwiffleAiStreamEvent.EngineSwitched -> Unit
                     is SwiffleAiStreamEvent.Completed -> {
                         val final = event.fullText.ifBlank { tokens.toString() }.trim()
                         if (final.isEmpty()) {

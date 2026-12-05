@@ -21,7 +21,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -59,7 +58,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -71,11 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.swiffle.app.R
 import com.swiffle.app.ai.SwiffleAiEngine
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
-import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.theme.ThemeManager
@@ -90,7 +86,7 @@ internal fun showPdfSelectionReply(
     response: PdfSelectionAnswerState,
     closing: Boolean,
     tooLong: Boolean,
-): Boolean = !response.thinking && !response.streaming && !closing && !tooLong
+): Boolean = !response.thinking && !closing && !tooLong
 
 /** One glass surface grows into the reply card. Closing it cancels the in-flight request. */
 @Composable
@@ -112,7 +108,6 @@ internal fun PdfAskSwiffleCloud(
     val history = remember(request) { mutableStateListOf<PdfSelectionExchange>() }
     var turn by remember(request) { mutableStateOf(SelectionTurn()) }
     var response by remember(request, turn.id) { mutableStateOf(PdfSelectionAnswerState()) }
-    var expanded by remember(request) { mutableStateOf(false) }
     var draft by remember(request) { mutableStateOf("") }
     val tooLong = request.excerpt.length > PdfSelectionAsk.MAX_EXCERPT_LENGTH
     val evidence = remember(request) {
@@ -183,11 +178,8 @@ internal fun PdfAskSwiffleCloud(
     val blocks = remember(parsed.answer, response.streaming) {
         pdfAnswerBlocks(parsed.answer.trimStart(), finished = !response.streaming, revealOpeningSentence = true)
     }
-    val answerReady = !response.thinking &&
+    val expanded = !response.thinking &&
         (blocks.isNotEmpty() || response.failure != null || !response.streaming)
-    LaunchedEffect(answerReady) {
-        if (answerReady) expanded = true
-    }
     val updateDock by rememberUpdatedState(onDockVisibilityChange)
     LaunchedEffect(expanded, closing) { updateDock(expanded || closing) }
 
@@ -278,32 +270,20 @@ internal fun PdfAskSwiffleCloud(
                     .padding(start = if (expanded) 14.dp else 17.dp, end = if (expanded) 8.dp else 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (expanded && !response.thinking) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_swiffle_logo),
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp).testTag("ask_swiffle_mark")
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
                     if (expanded) {
                         Text(
-                            "Swiffle AI", color = textPrimary, fontFamily = ClaudeSerif, fontSize = 20.sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).testTag("ask_swiffle_title")
+                            turn.followUp ?: request.displayPrompt, color = textMuted, fontFamily = GoogleSans,
+                            fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                    if (!expanded || response.thinking) {
+                    } else {
                         SwiffleThinkingWave(isDark = isDark, motionEnabled = motionEnabled)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Thinking…", color = if (expanded) textMuted else textPrimary, fontFamily = GoogleSans,
-                            fontSize = if (expanded) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            "Swiffle AI is thinking", color = textPrimary, fontFamily = GoogleSans,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
-                    } else if (response.streaming) {
-                        Text("Answering…", color = textMuted, fontFamily = GoogleSans, fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(
                         onClick = { closeLocally = true },
@@ -316,11 +296,6 @@ internal fun PdfAskSwiffleCloud(
                 }
                 if (expanded) {
                     Column(Modifier.padding(end = 6.dp, bottom = 10.dp).testTag("ask_swiffle_answer")) {
-                        Text(
-                            turn.followUp ?: request.displayPrompt, color = textMuted, fontFamily = GoogleSans,
-                            fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 7.dp)
-                        )
                         if (blocks.isNotEmpty() || response.failure != null) {
                             key(turn.id) {
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
@@ -352,7 +327,7 @@ internal fun PdfAskSwiffleCloud(
                             ReplySwifflePill(
                                 draft = draft,
                                 onDraftChange = { draft = boundedPdfReply(it) },
-                                sendEnabled = draft.isNotBlank(),
+                                sendEnabled = !busy && draft.isNotBlank(),
                                 onSend = onSend,
                                 isDark = isDark,
                                 textPrimary = textPrimary,

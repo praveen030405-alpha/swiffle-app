@@ -26,6 +26,33 @@ class ReaderUtilitySheetTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun managedAiParsesRealSseRecordsWithoutLeakingProviderMetadata() {
+        val raw = """
+            : ping
+            event: status
+            data: {"phase":"reasoning"}
+
+            event: delta
+            data: {"text":
+            data: "Grounded answer"}
+
+            event: done
+            data: {"finishReason":"stop"}
+
+        """.trimIndent() + "\n\n"
+        val events = mutableListOf<String>()
+        com.swiffle.app.ai.client.readManagedAiSse(raw.reader().buffered()) { type, data ->
+            events.add(type + ":" + when (type) {
+                "status" -> data.getString("phase")
+                "delta" -> data.getString("text")
+                else -> data.getString("finishReason")
+            })
+            true
+        }
+        assertEquals(listOf("status:reasoning", "delta:Grounded answer", "done:stop"), events)
+    }
+
+    @Test
     fun jumpShowsAnErrorWithoutDismissingAndThenAcceptsValidPage() {
         val visible = mutableStateOf(true)
         var jumpedTo = 0

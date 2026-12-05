@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
+import com.swiffle.app.ai.client.ManagedAiSession
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.theme.LocalSwiffleColors
@@ -57,6 +58,9 @@ fun GoogleCloudAndAiProvidersSubpage(
     var openRouterKeyInput by remember {
         mutableStateOf(SwiffleAiConfig.getOpenRouterApiKeySync(context))
     }
+    var managedUrl by remember { mutableStateOf(ManagedAiSession.endpoint(context)) }
+    var managedToken by remember { mutableStateOf("") }
+    var managedError by remember { mutableStateOf(false) }
     var showGeminiKey by remember { mutableStateOf(false) }
     var showGroqKey by remember { mutableStateOf(false) }
     var showOpenRouterKey by remember { mutableStateOf(false) }
@@ -81,6 +85,39 @@ fun GoogleCloudAndAiProvidersSubpage(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Surface(
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Swiffle AI server", style = MaterialTheme.typography.titleMedium)
+                    Text("Use your trusted HTTPS server. It receives chat text and attached excerpts and keeps the provider keys on the server. The access token is kept only until the app process closes.", color = textMuted)
+                    OutlinedTextField(managedUrl, { managedUrl = it; managedError = false },
+                        label = { Text("Server URL ending in /v1/ai/chat") }, singleLine = true,
+                        isError = managedError, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(managedToken, { managedToken = it; managedError = false },
+                        label = { Text("Server access token") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), isError = managedError,
+                        modifier = Modifier.fillMaxWidth())
+                    if (managedError) Text("Enter the HTTPS endpoint and the server access token, not a provider API key.", color = MaterialTheme.colorScheme.error)
+                    Button(onClick = {
+                        managedError = !ManagedAiSession.save(context, managedUrl, managedToken.trim())
+                        if (!managedError) {
+                            managedToken = ""
+                            Toast.makeText(context, "AI server settings saved for this session", Toast.LENGTH_SHORT).show()
+                        }
+                    }, enabled = managedUrl.isNotBlank() && managedToken.isNotBlank()) { Text("Use this server") }
+                    if (managedUrl.isNotBlank()) TextButton(onClick = {
+                        ManagedAiSession.save(context, "", "")
+                        managedUrl = ""
+                        managedToken = ""
+                        managedError = false
+                    }) { Text("Clear server setup") }
+                }
+            }
+
             Text(
                 text = "API keys",
                 fontFamily = GoogleSans,

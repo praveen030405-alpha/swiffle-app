@@ -6,10 +6,10 @@ import org.junit.Test
 
 class PdfSelectionReplyVisibilityTest {
     @Test
-    fun replyIsAbsentUntilTheWholeResponseCompletes() {
+    fun replyCanBeDraftedWhileTheAnswerStreams() {
         assertFalse(showPdfSelectionReply(PdfSelectionAnswerState(), closing = false, tooLong = false))
         val streaming = PdfSelectionAnswerState(text = "Partial", thinking = false, streaming = true)
-        assertFalse(showPdfSelectionReply(streaming, closing = false, tooLong = false))
+        assertTrue(showPdfSelectionReply(streaming, closing = false, tooLong = false))
         val completed = streaming.copy(text = "Complete", streaming = false)
         assertTrue(showPdfSelectionReply(completed, closing = false, tooLong = false))
     }

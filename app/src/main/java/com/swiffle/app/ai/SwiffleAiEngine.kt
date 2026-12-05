@@ -3,6 +3,8 @@ package com.swiffle.app.ai
 import android.content.Context
 import com.swiffle.app.ai.client.GeminiApiClient
 import com.swiffle.app.ai.client.GroqApiClient
+import com.swiffle.app.ai.client.ManagedAiSession
+import com.swiffle.app.ai.client.ManagedSwiffleAiClient
 import com.swiffle.app.ai.client.OpenRouterApiClient
 import com.swiffle.app.ai.client.PollinationsApiClient
 import com.swiffle.app.ai.offline.GemmaEmbeddingEngine
@@ -39,6 +41,8 @@ class SwiffleAiEngine(
     val gemmaEmbeddingEngine: GemmaEmbeddingEngine = GemmaEmbeddingEngine(context)
 ) {
 
+    private val managedClient = ManagedSwiffleAiClient()
+
     /**
      * Public entry-point: Queries Swiffle AI with contextual document grounding.
      */
@@ -52,15 +56,22 @@ class SwiffleAiEngine(
         geminiDiscoveryBudgetMs: Long? = null,
         conversationHistory: String? = null
     ): Flow<SwiffleAiStreamEvent> = flow {
-        emit(
-            SwiffleAiStreamEvent.StatusUpdate(
-                if (!documentContext.isNullOrBlank()) {
-                    "Preparing your attached document context for analysis."
-                } else {
-                    "Connecting to the Swiffle AI streaming service."
-                }
-            )
-        )
+        val managedEndpoint = ManagedAiSession.endpoint(context)
+        if (managedEndpoint.isNotBlank()) {
+            val endpoint = ManagedAiSession.parseEndpoint(managedEndpoint)
+            val token = ManagedAiSession.token(context)
+            if (!networkMonitor.isCurrentlyOnline()) {
+                emit(SwiffleAiStreamEvent.Error(SwiffleAiException.NetworkUnavailable()))
+            } else if (endpoint == null || token.isBlank()) {
+                emit(SwiffleAiStreamEvent.Error(SwiffleAiException.InvalidApiKey("Swiffle AI service")))
+            } else {
+                emitAll(managedClient.stream(endpoint, token, userPrompt, documentContext, conversationHistory,
+                    task, reasoning = modelTier == SwiffleModelTier.ULTRA || !documentContext.isNullOrBlank()))
+            }
+            return@flow
+        }
+        // Never forward a document to an anonymous provider the reader did not configure.
+        val allowAnonymous = allowUnconfiguredFallback && documentContext.isNullOrBlank()
 
         val messages = mutableListOf<AiChatMessage>()
 
@@ -102,7 +113,7 @@ class SwiffleAiEngine(
             return@flow
         }
 
-        if (!allowUnconfiguredFallback) {
+        if (!allowAnonymous) {
             val hasConfiguredProvider = when (preferredProvider) {
                 SwiffleAiConfig.PROVIDER_GEMINI, SwiffleAiConfig.PROVIDER_FIREBASE_GEMINI -> geminiApiKey.isNotBlank()
                 SwiffleAiConfig.PROVIDER_OPENROUTER -> openRouterApiKey.isNotBlank() || geminiApiKey.isNotBlank()
@@ -187,7 +198,7 @@ class SwiffleAiEngine(
             }
         }
 
-        if (!customSuccess && (!allowUnconfiguredFallback || geminiApiKey.isNotBlank())) {
+        if (!customSuccess && (!allowAnonymous || geminiApiKey.isNotBlank())) {
             emit(SwiffleAiStreamEvent.Error(SwiffleAiException.Unknown(
                 "No configured AI provider could answer. Check Settings → AI Providers & Cloud Integrations, then try again."
             )))
@@ -195,7 +206,6 @@ class SwiffleAiEngine(
         }
 
         if (!customSuccess) {
-            emit(SwiffleAiStreamEvent.StatusUpdate("Routing your request to the Swiffle streaming service."))
             try {
                 val fallbackModel = modelTier?.pollinationsModelId ?: "openai-fast"
                 emitAll(
@@ -304,6 +314,7 @@ class SwiffleAiEngine(
                 continue
             }
 
+            var hasAnswer = false
             try {
                 emit(
                     SwiffleAiStreamEvent.StatusUpdate(
@@ -321,6 +332,7 @@ class SwiffleAiEngine(
                         messages = messages,
                         temperature = modelTier?.defaultTemperature ?: 0.2f
                     ).onEach { event ->
+                        if (event is SwiffleAiStreamEvent.Token && event.text.isNotBlank()) hasAnswer = true
                         if (event is SwiffleAiStreamEvent.Completed) {
                             SwiffleAiConfig.recordDetailedUsage(
                                 context = context,
@@ -336,43 +348,25 @@ class SwiffleAiEngine(
                     }
                 )
                 return true
-            } catch (rateLimitEx: SwiffleAiException.RateLimitExhausted) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Groq Cloud",
-                    retryAfterSec = rateLimitEx.retryAfterSec,
-                    detailMessage = "Groq free-tier rate limit hit on $modelId (retry in ${rateLimitEx.retryAfterSec}s)"
-                )
-                if (idx < candidateModels.lastIndex) {
-                    emit(
-                        SwiffleAiStreamEvent.EngineSwitched(
-                            fromEngine = "Groq ($modelId)",
-                            toEngine = "Groq (${candidateModels[idx + 1]})",
-                            reason = "Free-tier rate limit reached on $modelId."
-                        )
-                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (hasAnswer) {
+                    emit(SwiffleAiStreamEvent.Error(SwiffleAiException.StreamInterrupted("The response was interrupted.")))
+                    return true
                 }
-            } catch (_: SwiffleAiException.InvalidApiKey) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Groq Cloud",
-                    retryAfterSec = 10L,
-                    detailMessage = "Groq API key rejected (HTTP 401/403). Check GROQ_API_KEY."
-                )
-                break
-            } catch (_: SwiffleAiException.ModelUnavailable) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "Groq Cloud",
-                    retryAfterSec = 30L,
-                    detailMessage = "Groq model $modelId temporarily unavailable."
-                )
-            } catch (_: Exception) {
-                // Try next model in Groq free pool before leaving Groq
-                continue
+                when (e) {
+                    is SwiffleAiException.RateLimitExhausted -> {
+                        SwiffleAiConfig.recordRateLimitHit(context, modelId, "Groq Cloud",
+                            e.retryAfterSec, "The AI provider reached its rate limit.")
+                    }
+                    is SwiffleAiException.InvalidApiKey -> break
+                    is SwiffleAiException.ModelUnavailable -> {
+                        SwiffleAiConfig.recordRateLimitHit(context, modelId, "Groq Cloud",
+                            30L, "The AI model is temporarily unavailable.")
+                    }
+                    else -> Unit
+                }
             }
         }
         return false
@@ -389,10 +383,7 @@ class SwiffleAiEngine(
     ): Boolean {
         if (openRouterApiKey.isBlank()) return false
 
-        val primaryModel = modelTier?.openRouterModelId ?: openRouterClient.resolveFreeModelForTask(task)
-        val candidateModels = linkedSetOf(primaryModel).apply {
-            SwiffleAiConfig.OPENROUTER_FREE_MODELS.forEach { add(it.modelId) }
-        }.toList()
+        val candidateModels = listOf(SwiffleAiConfig.OPENROUTER_MODEL_AUTO_FREE)
 
         for ((idx, modelId) in candidateModels.withIndex()) {
             if (SwiffleAiConfig.isModelInCooldown(context, modelId) ||
@@ -401,6 +392,7 @@ class SwiffleAiEngine(
                 continue
             }
 
+            var hasAnswer = false
             try {
                 emit(
                     SwiffleAiStreamEvent.StatusUpdate(
@@ -418,6 +410,7 @@ class SwiffleAiEngine(
                         messages = messages,
                         temperature = modelTier?.defaultTemperature ?: 0.2f
                     ).onEach { event ->
+                        if (event is SwiffleAiStreamEvent.Token && event.text.isNotBlank()) hasAnswer = true
                         if (event is SwiffleAiStreamEvent.Completed) {
                             SwiffleAiConfig.recordDetailedUsage(
                                 context = context,
@@ -433,42 +426,25 @@ class SwiffleAiEngine(
                     }
                 )
                 return true
-            } catch (rateLimitEx: SwiffleAiException.RateLimitExhausted) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "OpenRouter",
-                    retryAfterSec = rateLimitEx.retryAfterSec,
-                    detailMessage = "OpenRouter free-tier limit hit on $modelId (retry in ${rateLimitEx.retryAfterSec}s)"
-                )
-                if (idx < candidateModels.lastIndex) {
-                    emit(
-                        SwiffleAiStreamEvent.EngineSwitched(
-                            fromEngine = "OpenRouter ($modelId)",
-                            toEngine = "OpenRouter (${candidateModels[idx + 1]})",
-                            reason = "Free-tier rate limit reached on $modelId."
-                        )
-                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (hasAnswer) {
+                    emit(SwiffleAiStreamEvent.Error(SwiffleAiException.StreamInterrupted("The response was interrupted.")))
+                    return true
                 }
-            } catch (_: SwiffleAiException.InvalidApiKey) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "OpenRouter",
-                    retryAfterSec = 10L,
-                    detailMessage = "OpenRouter API key rejected (HTTP 401/403). Check OPENROUTER_API_KEY."
-                )
-                break
-            } catch (_: SwiffleAiException.ModelUnavailable) {
-                SwiffleAiConfig.recordRateLimitHit(
-                    context = context,
-                    modelId = modelId,
-                    provider = "OpenRouter",
-                    retryAfterSec = 30L,
-                    detailMessage = "OpenRouter model $modelId temporarily unavailable."
-                )
-            } catch (_: Exception) {
-                continue
+                when (e) {
+                    is SwiffleAiException.RateLimitExhausted -> {
+                        SwiffleAiConfig.recordRateLimitHit(context, modelId, "OpenRouter",
+                            e.retryAfterSec, "The AI provider reached its rate limit.")
+                    }
+                    is SwiffleAiException.InvalidApiKey -> break
+                    is SwiffleAiException.ModelUnavailable -> {
+                        SwiffleAiConfig.recordRateLimitHit(context, modelId, "OpenRouter",
+                            30L, "The AI model is temporarily unavailable.")
+                    }
+                    else -> Unit
+                }
             }
         }
         return false

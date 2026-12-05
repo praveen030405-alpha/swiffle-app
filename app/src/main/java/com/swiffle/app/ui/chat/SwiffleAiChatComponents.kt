@@ -73,15 +73,12 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -109,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -126,6 +124,7 @@ import com.swiffle.app.R
 import com.swiffle.app.ui.components.SwiffleBrandedLoadingIndicator
 import com.swiffle.app.ai.SwiffleModelTier
 import com.swiffle.app.ai.UsageRateSnapshot
+import com.swiffle.app.ai.client.ManagedAiSession
 import com.swiffle.app.theme.ClaudeSans
 import com.swiffle.app.theme.ClaudeSerif
 import com.swiffle.app.theme.SwiffleMotion
@@ -133,6 +132,7 @@ import com.swiffle.app.theme.SwiffleMotion.FluentAccelerate
 import com.swiffle.app.theme.SwiffleMotion.FluentDecelerate
 import com.swiffle.app.theme.SwiffleMotion.FluentFastDuration
 import com.swiffle.app.theme.SwiffleMotion.FluentNormalDuration
+import com.swiffle.app.ui.canvas.ReaderUtilitySheet
 import com.swiffle.app.ui.canvas.RichMarkdownBody
 import com.swiffle.app.ui.canvas.SwiffleChatMessage
 import com.swiffle.app.ui.home.HomeThemeTokens
@@ -752,19 +752,9 @@ internal fun ObsidianAssistantMessageBubble(
     ) {
         if (message.isThinking) {
             FluentCopilotThinkingIndicator(
-                thoughtText = message.activePhaseText?.ifBlank { "Connecting to the Swiffle AI streaming service." }
-                    ?: "Connecting to the Swiffle AI streaming service.",
+                thoughtText = "Swiffle AI is thinking",
                 isDark = tokens.isDark
             )
-        } else if (!message.thinkingText.isNullOrBlank()) {
-            ObsidianReasoningExpander(
-                durationSec = message.thinkingDurationSec ?: 1,
-                thinkingText = message.thinkingText,
-                isExpanded = message.isThinkingExpanded,
-                onToggle = onToggleThinking,
-                tokens = tokens
-            )
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
         if (message.text.isNotEmpty()) {
@@ -1597,15 +1587,13 @@ internal data class ChatHistorySessionItem(
  * Obsidian Glass Modal Sheet displaying live Gemini Free Tier Rate Limits (RPM / TPM / RPD),
  * actual Input/Output/Thought token usage, and per-model quotas from OrigamiPrefs.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ObsidianUsageLimitsSheet(
     snapshot: UsageRateSnapshot,
     tokens: HomeThemeTokens,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val managed = ManagedAiSession.endpoint(LocalContext.current).isNotBlank()
     val numberFmt = remember { NumberFormat.getIntegerInstance() }
     val tokenProgress = (snapshot.totalTokensToday.toFloat() / snapshot.dailyTokenQuota.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
@@ -1617,55 +1605,43 @@ internal fun ObsidianUsageLimitsSheet(
     val statusGreen = if (tokens.isDark) Color(0xFF56C288) else Color(0xFF107C41)
     val warnAmber = if (tokens.isDark) Color(0xFFF5B041) else Color(0xFFD97706)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.swiffleLiquidGlass(sheetShape, tokens.isDark, tokens.accentRose, readableBackdrop = true),
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.34f else 0.21f),
-        tonalElevation = 0.dp,
-        shape = sheetShape,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(tokens.borderStrong)
-            )
-        }
+    ReaderUtilitySheet(
+        title = "Usage & limits",
+        subtitle = if (managed) "Managed usage is tracked by your server" else "Recorded requests and tokens on this device",
+        isDark = tokens.isDark,
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("ai_usage_sheet"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (managed) {
+                Text(
+                    text = "Your server enforces its own limits. The counters below show only direct requests made by this device.",
+                    fontFamily = ClaudeSans,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = tokens.textSecondary,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "LIVE RATE & TELEMETRY",
-                        fontFamily = ClaudeSans,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                        color = tokens.accentRose
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Usage & Limits",
-                        fontFamily = ClaudeSerif,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                }
+                Text(
+                    text = if (managed) "Direct activity" else "Live activity",
+                    fontFamily = ClaudeSans,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
 
                 Box(
                     modifier = Modifier
@@ -2033,7 +2009,6 @@ private fun SheetRateRow(
 /**
  * Obsidian Glass Modal Sheet listing saved Swiffle AI conversations.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ObsidianChatHistorySheet(
     sessions: List<ChatHistorySessionItem>,
@@ -2043,28 +2018,13 @@ internal fun ObsidianChatHistorySheet(
     onStartNewChat: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.swiffleLiquidGlass(sheetShape, tokens.isDark, tokens.accentRose, readableBackdrop = true),
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        scrimColor = Color.Black.copy(alpha = if (tokens.isDark) 0.34f else 0.21f),
-        tonalElevation = 0.dp,
-        shape = sheetShape,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(tokens.borderStrong)
-            )
-        }
-    ) {
+    ReaderUtilitySheet(
+        title = "Chat history",
+        isDark = tokens.isDark,
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("ai_history_sheet"),
+    ) { close ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2073,28 +2033,9 @@ internal fun ObsidianChatHistorySheet(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "CONVERSATIONS",
-                        fontFamily = ClaudeSans,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                        color = tokens.accentRose
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Chat History",
-                        fontFamily = ClaudeSerif,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                }
-
                 val pillShape = RoundedCornerShape(999.dp)
                 Row(
                     modifier = Modifier
@@ -2103,8 +2044,8 @@ internal fun ObsidianChatHistorySheet(
                         .background(tokens.accentRose.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
                         .border(0.8.dp, tokens.accentRose.copy(alpha = 0.34f), pillShape)
                         .clickable(onClick = {
-                            onDismiss()
                             onStartNewChat()
+                            close()
                         })
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -2184,7 +2125,7 @@ internal fun ObsidianChatHistorySheet(
                                 .border(0.8.dp, borderColor, itemShape)
                                 .clickable {
                                     onSelectSession(session.id)
-                                    onDismiss()
+                                    close()
                                 }
                                 .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
                                 .testTag("chat_history_item_${session.id}"),

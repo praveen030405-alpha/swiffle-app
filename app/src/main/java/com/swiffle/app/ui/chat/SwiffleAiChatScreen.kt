@@ -269,7 +269,6 @@ fun SwiffleAiChatScreen(
             }
 
             var accumulatedText = ""
-            var accumulatedThinking = ""
             var lastPaint = 0L
 
             fun finishReply(finalText: String) {
@@ -314,40 +313,10 @@ fun SwiffleAiChatScreen(
                 pendingBufferedResponse = ""
             }.collect { event ->
                 when (event) {
-                    is SwiffleAiStreamEvent.StatusUpdate -> {
-                        val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                        if (idx != -1 && messages[idx].isThinking) {
-                            messages[idx] = messages[idx].copy(
-                                activePhaseText = ensureCleanEnglishSentence(event.message)
-                            )
-                        }
-                    }
-
-                    is SwiffleAiStreamEvent.EngineSwitched -> {
-                        val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                        if (idx != -1 && messages[idx].isThinking) {
-                            messages[idx] = messages[idx].copy(
-                                activePhaseText = "Switching smoothly to ${event.toEngine} to keep your stream active."
-                            )
-                        }
-                    }
-
-                    is SwiffleAiStreamEvent.Thinking -> {
-                        accumulatedThinking += event.text
-                        val cleanSentence = extractCleanReasoningSentence(accumulatedThinking)
-                        val structuredTranscript = formatStructuredReasoning(accumulatedThinking)
-                        val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                        if (idx != -1) {
-                            val currentPhase = messages[idx].activePhaseText
-                            val nextPhase = cleanSentence
-                                ?: currentPhase?.takeIf { it.isNotBlank() }
-                                ?: "Analyzing your request step by step."
-                            messages[idx] = messages[idx].copy(
-                                thinkingText = structuredTranscript,
-                                activePhaseText = nextPhase
-                            )
-                        }
-                    }
+                    // Provider diagnostics and raw reasoning are not answer text.
+                    is SwiffleAiStreamEvent.StatusUpdate,
+                    is SwiffleAiStreamEvent.EngineSwitched,
+                    is SwiffleAiStreamEvent.Thinking -> Unit
 
                     is SwiffleAiStreamEvent.Token -> {
                         accumulatedText += event.text
@@ -488,7 +457,7 @@ fun SwiffleAiChatScreen(
                 isUser = false,
                 text = "",
                 thinkingText = null,
-                activePhaseText = "Connecting to the Swiffle AI streaming service.",
+                activePhaseText = null,
                 isThinking = true,
                 isStreaming = false
             )
@@ -519,7 +488,7 @@ fun SwiffleAiChatScreen(
             citedPages = emptyList(),
             sourcePdfUri = null,
             thinkingText = null,
-            activePhaseText = "Connecting to the Swiffle AI streaming service.",
+            activePhaseText = null,
             thinkingDurationSec = null,
             isThinkingExpanded = false,
             isThinking = true,
@@ -1343,7 +1312,7 @@ private fun ensureCleanEnglishSentence(raw: String): String {
         .replace(Regex("</?think>", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\s+"), " ")
         .trim()
-    if (cleaned.isEmpty()) return "Connecting to the Swiffle AI streaming service."
+    if (cleaned.isEmpty()) return "Swiffle AI couldn’t complete the response."
     val capitalized = cleaned.replaceFirstChar { ch ->
         if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
     }
@@ -1351,46 +1320,6 @@ private fun ensureCleanEnglishSentence(raw: String): String {
         capitalized
     } else {
         "$capitalized."
-    }
-}
-
-private fun extractCleanReasoningSentence(rawReasoning: String): String? {
-    val stripped = rawReasoning
-        .replace(Regex("</?think>", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("[*_`#>]+"), "")
-        .replace(Regex("^\\s*[-•]\\s*", RegexOption.MULTILINE), "")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-
-    if (stripped.length < 20) return null
-
-    val sentenceRegex = Regex("[^.!?]+[.!?]")
-    val completed = sentenceRegex.findAll(stripped)
-        .map { it.value.trim() }
-        .filter { it.length >= 20 && it.any(Char::isLetter) }
-        .toList()
-
-    val latest = completed.lastOrNull() ?: return null
-    val normalized = latest.replaceFirstChar { ch ->
-        if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
-    }
-    return if (normalized.length <= 108) {
-        normalized
-    } else {
-        val cut = normalized.take(105).substringBeforeLast(' ', normalized.take(105))
-        "$cut..."
-    }
-}
-
-private fun formatStructuredReasoning(rawReasoning: String): String {
-    val cleaned = rawReasoning
-        .replace(Regex("</?think>", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("[\\t ]+"), " ")
-        .replace(Regex("\\n{3,}"), "\n\n")
-        .trim()
-    if (cleaned.isBlank()) return ""
-    return cleaned.replaceFirstChar { ch ->
-        if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
     }
 }
 

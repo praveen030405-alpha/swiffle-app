@@ -30,6 +30,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -105,56 +107,6 @@ data class SwiffleChatMessage(
     val exportedPdfUri: String? = null,
     val pdfSourceQuotes: Map<Int, String> = emptyMap()
 )
-
-/**
- * Resolves dynamic, context-aware, crisp thinking phase text based on user query and accumulated reasoning tokens.
- * Mimics Claude 3.7 Sonnet / frontier thinking state transitions:
- * - Never returns a paragraph or sentence over 4 words.
- * - Progressively transitions: Initializing -> Scanning -> Evaluating -> Synthesizing.
- */
-internal fun computeCrispThinkingPhase(
-    query: String,
-    accumulatedThinking: String = "",
-    elapsedMs: Long = 0L
-): String {
-    val q = query.lowercase().trim()
-    val raw = accumulatedThinking.lowercase()
-    val tokenCount = if (accumulatedThinking.isBlank()) 0 else accumulatedThinking.split("\\s+".toRegex()).size
-
-    // 1. If we have accumulated deep thinking tokens from model reasoning, adapt dynamically to active analysis
-    if (tokenCount > 6) {
-        return when {
-            raw.contains("table") || raw.contains("column") || raw.contains("row") || raw.contains("grid") || raw.contains("data") ->
-                "Structuring tabular data..."
-            raw.contains("calc") || raw.contains("sum") || raw.contains("percent") || raw.contains("financ") || raw.contains("total") ->
-                "Verifying metrics & data..."
-            raw.contains("compar") || raw.contains("differ") || raw.contains("versus") ->
-                "Evaluating key comparisons..."
-            raw.contains("summar") || raw.contains("takeaway") || raw.contains("core") ->
-                "Synthesizing key insights..."
-            raw.contains("code") || raw.contains("syntax") || raw.contains("function") ->
-                "Analyzing technical logic..."
-            raw.contains("legal") || raw.contains("clause") || raw.contains("section") || raw.contains("article") ->
-                "Cross-referencing clauses..."
-            tokenCount > 40 ->
-                "Formulating precise response..."
-            else ->
-                "Evaluating document context..."
-        }
-    }
-
-    // 2. Initial phase based on time and query intent
-    return when {
-        q.contains("table") || q.contains("compare") || q.contains("metric") -> "Analyzing table structure..."
-        q.contains("quiz") || q.contains("test") -> "Formulating interactive quiz..."
-        q.contains("summar") -> "Extracting core insights..."
-        q.contains("code") || q.contains("python") || q.contains("kotlin") -> "Analyzing technical logic..."
-        q.startsWith("what is") || q.startsWith("who is") || q.startsWith("define") -> "Searching document context..."
-        q.contains("why") || q.contains("how") -> "Analyzing causal logic..."
-        elapsedMs > 2200L -> "Synthesizing insights..."
-        else -> "Analyzing document..."
-    }
-}
 
 /**
  * Ask Swiffle - Material 3 Expressive Conversational AI Bottom Sheet.
@@ -276,7 +228,6 @@ internal fun AskSwiffleBottomSheet(
 
             var hasReceivedTokens = false
             var accumulatedText = ""
-            var accumulatedThinking = ""
             aiEngine.queryWithRag(
                 docId = docId,
                 userPrompt = userPrompt,
@@ -285,18 +236,7 @@ internal fun AskSwiffleBottomSheet(
                 additionalSystemInstructions = PDF_ANSWER_FORMATTING_RULES + "\n" + PDF_SOURCE_RULES
             ).catch { showFailure(assistantMsgId, accumulatedText) }.collect { event ->
                 when (event) {
-                    is SwiffleAiStreamEvent.Thinking -> {
-                        accumulatedThinking += event.text
-                        val elapsed = System.currentTimeMillis() - thinkingStartMs
-                        val dynamicPhase = computeCrispThinkingPhase(userPrompt, accumulatedThinking, elapsed)
-                        val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                        if (idx != -1) {
-                            messages[idx] = messages[idx].copy(
-                                thinkingText = accumulatedThinking,
-                                activePhaseText = dynamicPhase
-                            )
-                        }
-                    }
+                    is SwiffleAiStreamEvent.Thinking -> Unit
                     is SwiffleAiStreamEvent.Token -> {
                         if (!hasReceivedTokens) {
                             hasReceivedTokens = true
@@ -308,7 +248,7 @@ internal fun AskSwiffleBottomSheet(
                                     isThinking = false,
                                     isStreaming = true,
                                     thinkingDurationSec = elapsedSec,
-                                    thinkingText = accumulatedThinking.ifBlank { messages[idx].thinkingText },
+                                    thinkingText = null,
                                     text = ""
                                 )
                             }
@@ -339,14 +279,7 @@ internal fun AskSwiffleBottomSheet(
                         }
                     }
                     is SwiffleAiStreamEvent.Error -> showFailure(assistantMsgId, accumulatedText)
-                    is SwiffleAiStreamEvent.StatusUpdate -> {
-                        if (event.message == "Ranked PDF passages on this device." ||
-                            event.message == "Using keyword search for this PDF."
-                        ) {
-                            val idx = messages.indexOfFirst { it.id == assistantMsgId }
-                            if (idx != -1) messages[idx] = messages[idx].copy(activePhaseText = event.message)
-                        }
-                    }
+                    is SwiffleAiStreamEvent.StatusUpdate -> Unit
                     is SwiffleAiStreamEvent.OfflineModelRequired -> {
                         isAnalyzingPage = false
                         val idx = messages.indexOfFirst { it.id == assistantMsgId }
@@ -375,7 +308,6 @@ internal fun AskSwiffleBottomSheet(
         val trimmed = query.trim()
         if (trimmed.isEmpty() || pageTextLoading || activeStreamingJob?.isActive == true) return
 
-        val initialPhase = computeCrispThinkingPhase(trimmed, "", 0L)
 
         inputQuery = ""
         val userMsg = SwiffleChatMessage(isUser = true, text = trimmed)
@@ -388,7 +320,7 @@ internal fun AskSwiffleBottomSheet(
                 isUser = false,
                 text = "",
                 thinkingText = "",
-                activePhaseText = initialPhase,
+                activePhaseText = null,
                 docTitle = docTitle,
                 firstPageBitmap = firstPageBitmap,
                 isThinking = true,
@@ -961,12 +893,7 @@ internal fun AssistantMessageBubble(
     }
 }
 
-/**
- * ChatGPT-Style Clean Collapsible Thinking Accordion:
- * - Active Reasoning: High-contrast subtle italic text "Reasoning..." with spinning micro-sparkle (no pill container!).
- * - Completed Reasoning: Clean, borderless clickable text "Thought for 3s" with animated chevron.
- * - Expanded State: Clean vertical accent line with italic reasoning text on natural background (0 pill clutter).
- */
+/** Only render an active state, never a provider transcript. */
 @Composable
 internal fun CollapsibleThinkingAccordion(
     message: SwiffleChatMessage,
@@ -974,88 +901,7 @@ internal fun CollapsibleThinkingAccordion(
     onToggle: () -> Unit
 ) {
     if (message.isThinking) {
-        // Material 3 Expressive Unique Mesmerizing Thinking Indicator (Strictly 1 Line, No Paragraphs)
-        val label = message.activePhaseText?.ifBlank { "Analyzing document..." } ?: "Analyzing document..."
-        MaterialExpressiveThinkingIndicator(
-            thoughtText = label,
-            isDark = isDark
-        )
-    } else if ((message.thinkingDurationSec != null && !message.thinkingText.isNullOrBlank()) || (!message.thinkingText.isNullOrBlank() && message.thinkingDurationSec != null)) {
-        val duration = message.thinkingDurationSec ?: 1
-        val rotationAngle by animateFloatAsState(
-            targetValue = if (message.isThinkingExpanded) 180f else 0f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "ChevronRotation"
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            // Completed Reasoning: Clean borderless left-aligned clickable toggle
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onToggle() }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start
-            ) {
-                Text(
-                    text = "Thought for ${duration}s",
-                    fontFamily = GoogleSans,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isDark) Color(0xFFBEA0AA) else Color(0xFF765762)
-                )
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (message.isThinkingExpanded) "Collapse" else "Expand",
-                    tint = if (isDark) Color(0xFFBEA0AA) else Color(0xFF765762),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .rotate(rotationAngle)
-                )
-            }
-
-            // Expanded Reasoning Thoughts: Clean minimal left-border quote
-            AnimatedVisibility(
-                visible = message.isThinkingExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 6.dp, top = 4.dp, bottom = 6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .defaultMinSize(minHeight = 20.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(Color(0xFFDE3163).copy(alpha = 0.5f))
-                    )
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Text(
-                        text = message.thinkingText?.ifBlank { "Analyzed query context and synthesized response." } ?: "Analyzed query context and synthesized response.",
-                        fontFamily = GoogleSans,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        fontStyle = FontStyle.Italic,
-                        color = if (isDark) Color(0xFFBEA0AA) else Color(0xFF735460),
-                        textAlign = TextAlign.Start
-                    )
-                }
-            }
-        }
+        MaterialExpressiveThinkingIndicator(thoughtText = "Swiffle AI is thinking", isDark = isDark)
     }
 }
 
@@ -1165,6 +1011,11 @@ internal fun MiniExpressiveSparkle(
     )
 }
 
+private val markdownBreak = Regex("""(?i)<br\s*/?>""")
+private val markdownParagraph = Regex("(?i)</?p>")
+private val markdownDiv = Regex("(?i)</?div>")
+private val aiMarkdownHeading = Regex("""^(#{1,6})\s+(.+?)(?:\s+#+)?$""")
+
 /**
  * Enterprise Markdown Renderer that eliminates raw formatting errors like ***, ####,
  * and formats headers, bold anchors, code fences, blockquotes, and native tabular matrix cards seamlessly.
@@ -1179,12 +1030,13 @@ internal fun RichMarkdownBody(
     lineRevealDelay: Int? = null
 ) {
     // 1. Sanitize raw HTML tags like <br>, <br/>, <p>, <div>
-    val sanitizedText = text
-        .replace(Regex("(?i)<br\\s*/?>"), "\n")
-        .replace(Regex("(?i)</?p>"), "\n\n")
-        .replace(Regex("(?i)</?div>"), "\n")
-
-    val lines = sanitizedText.lines()
+    val lines = text.lineSequence().flatMap { line ->
+        if (markdownTableRow(line) != null) sequenceOf(line)
+        else line.replace(markdownBreak, "\n")
+            .replace(markdownParagraph, "\n\n")
+            .replace(markdownDiv, "\n")
+            .lineSequence()
+    }.toList()
     val tableLines = mutableListOf<String>()
     var inTable = false
     var tableStart = 0
@@ -1239,22 +1091,24 @@ internal fun RichMarkdownBody(
                 continue
             }
 
-            // Robust Table Line detection: starts with pipe and has at least two pipes
-            val isTableCandidate = trimmed.startsWith("|") && (trimmed.endsWith("|") || trimmed.count { it == '|' } >= 2)
-            if (isTableCandidate) {
-                if (!inTable) tableStart = index
+            // A header becomes a table only when its GFM delimiter has arrived.
+            // A pipe in ordinary prose should never replace that prose with a partial grid.
+            val startsTable = lines.getOrNull(index + 1)?.let { hasAiMarkdownTableHeader(trimmed, it) } == true
+            val continuesTable = inTable && !startsTable && markdownTableRow(trimmed)?.let { row ->
+                trimmed.startsWith('|') || row.size == markdownTableRow(tableLines.first())?.size
+            } == true
+            if (inTable && !continuesTable) {
+                MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
+                    MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
+                }
+                tableLines.clear()
+                inTable = false
+            }
+            if (startsTable || continuesTable) {
+                if (startsTable) tableStart = index
                 inTable = true
                 tableLines.add(trimmed)
                 continue
-            } else if (inTable) {
-                // Render accumulated table
-                if (tableLines.isNotEmpty()) {
-                    MarkdownRevealBlock(tableStart, revealBlocks || lineRevealDelay != null) {
-                        MarkdownTableCard(tableLines = tableLines.toList(), isDark = isDark)
-                    }
-                    tableLines.clear()
-                }
-                inTable = false
             }
 
             if (trimmed.isBlank()) {
@@ -1301,16 +1155,11 @@ internal fun RichMarkdownBody(
                         )
                     }
                 } else {
-                    // Heading 1 / 2 / 3 (#, ##, ###)
-                    val isH3 = trimmed.startsWith("### ")
-                    val isH2 = trimmed.startsWith("## ")
-                    val isH1 = trimmed.startsWith("# ")
+                    val markedHeading = aiMarkdownHeading.matchEntire(trimmed)
 
-                    if (isH3 || isH2 || isH1) {
-                        val headerClean = trimmed
-                            .replace(Regex("^#+\\s*"), "")
-                            .replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u26FF\\u2700-\\u27BF\\uFE00-\\uFE0F]+\\s*"), "") // strip stray emojis in header if any
-                            .trim()
+                    if (markedHeading != null) {
+                        val level = markedHeading.groupValues[1].length
+                        val headerClean = markedHeading.groupValues[2].trim()
 
                         LiveMarkdownText(
                             reveal = revealBlocks,
@@ -1318,10 +1167,10 @@ internal fun RichMarkdownBody(
                             text = AnnotatedString(cleanMarkdownAsterisks(headerClean)),
                             fontFamily = GoogleSans,
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (isH1) 20.sp else if (isH2) 17.5.sp else 16.sp,
-                            lineHeight = if (isH1) 26.sp else if (isH2) 23.sp else 21.sp,
+                            fontSize = if (level == 1) 20.sp else if (level == 2) 17.5.sp else 16.sp,
+                            lineHeight = if (level == 1) 26.sp else if (level == 2) 23.sp else 21.sp,
                             color = textPrimary,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp).semantics { heading() }
                         )
                     } else {
                         val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
@@ -1629,247 +1478,6 @@ internal fun cleanMarkdownAsterisks(raw: String): String {
         .replace(Regex("###\\s*"), "")
         .replace(Regex("##\\s*"), "")
         .replace(Regex("#\\s*"), "")
-}
-
-/**
- * Enterprise Material 3 Data Table Card:
- * Formatted with Material Design 3 surface tokens, uniform calculated column bounds,
- * high-contrast header typography, subtle horizontal dividers, and smooth horizontal scrolling.
- */
-@Composable
-internal fun MarkdownTableCard(
-    tableLines: List<String>,
-    isDark: Boolean
-) {
-    // 1. Robust Markdown Table Extraction & Alignment Parser
-    val parsedData = remember(tableLines) {
-        val cleanRows = mutableListOf<List<String>>()
-        var detectedAlignments = listOf<TextAlign>()
-
-        for (rawLine in tableLines) {
-            val trimmed = rawLine.trim()
-            if (trimmed.isEmpty()) continue
-
-            // Strip outer pipes safely without removing internal content
-            val inner = trimmed
-                .removePrefix("|")
-                .removeSuffix("|")
-            val cells = inner.split("|").map { it.trim() }
-
-            // Detect if this line is the markdown alignment delimiter row (| :--- | :---: | ---: |)
-            val isSeparatorRow = cells.isNotEmpty() && cells.all { cell ->
-                val stripped = cell.replace(":", "").replace("-", "").trim()
-                stripped.isEmpty()
-            }
-
-            if (isSeparatorRow) {
-                detectedAlignments = cells.map { cell ->
-                    val startsWithColon = cell.startsWith(":")
-                    val endsWithColon = cell.endsWith(":")
-                    when {
-                        startsWithColon && endsWithColon -> TextAlign.Center
-                        endsWithColon -> TextAlign.End
-                        else -> TextAlign.Start
-                    }
-                }
-            } else if (cells.isNotEmpty() && cells.any { it.isNotBlank() }) {
-                cleanRows.add(cells)
-            }
-        }
-        Pair(cleanRows, detectedAlignments)
-    }
-
-    val rows = parsedData.first
-    val parsedAlignments = parsedData.second
-    if (rows.isEmpty()) return
-
-    val rawHeaders = rows.first()
-    val colCount = rawHeaders.size
-    val headers = rawHeaders
-
-    // Normalize all data rows to have exact colCount cells (pad missing with empty string)
-    val dataRows = remember(rows) {
-        rows.drop(1).map { r ->
-            if (r.size < colCount) {
-                r + List(colCount - r.size) { "" }
-            } else {
-                r.take(colCount)
-            }
-        }
-    }
-
-    val columnAlignments = remember(parsedAlignments, colCount) {
-        if (parsedAlignments.size >= colCount) parsedAlignments
-        else parsedAlignments + List(colCount - parsedAlignments.size) { TextAlign.Start }
-    }
-
-    val scrollState = rememberScrollState()
-
-    // Dynamically compute optimal min-width per column based on cell text lengths
-    val columnWidths = remember(rows, colCount) {
-        val widths = MutableList(colCount) { 110.dp }
-        for (c in 0 until colCount) {
-            var maxLen = headers.getOrNull(c)?.length ?: 0
-            for (r in dataRows) {
-                val cellLen = r.getOrNull(c)?.length ?: 0
-                if (cellLen > maxLen) maxLen = cellLen
-            }
-            val calculated = when {
-                maxLen <= 6 -> 85.dp
-                maxLen <= 14 -> 120.dp
-                maxLen <= 26 -> 155.dp
-                maxLen <= 40 -> 190.dp
-                else -> 230.dp
-            }
-            widths[c] = calculated
-        }
-
-        // Proportional expansion: if total table width is less than ~330dp (standard mobile card content width),
-        // distribute remaining width across columns so the table fills the card cleanly instead of leaving dead space
-        val totalCalculated = widths.sumOf { it.value.toDouble() }
-        val minTargetWidth = 330.0
-        if (totalCalculated < minTargetWidth && colCount > 0) {
-            val extraPerCol = ((minTargetWidth - totalCalculated) / colCount).toFloat()
-            for (i in 0 until colCount) {
-                widths[i] = (widths[i].value + extraPerCol).dp
-            }
-        }
-        widths
-    }
-
-    val cardBorder = if (isDark) Color(0xFF52313D) else Color(0xFFE8CCD8)
-    val headerBg = if (isDark) Color(0xFF2D1A22) else Color(0xFFF9E9EF)
-    val headerTextColor = if (isDark) Color(0xFFFAEDF2) else Color(0xFF301923)
-    val dividerColor = if (isDark) Color(0xFF41262F) else Color(0xFFF3DBE4)
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (isDark) Color(0xFF1B1216) else Color(0xFFFFFAFB),
-        border = BorderStroke(1.dp, cardBorder),
-        shadowElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp)
-    ) {
-        // Horizontally Scrollable Table Grid
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scrollState)
-        ) {
-            Column(
-                modifier = Modifier.width(IntrinsicSize.Max)
-            ) {
-                // Enterprise Header Row with continuous vertical dividers
-                Row(
-                    modifier = Modifier
-                        .background(headerBg)
-                        .height(IntrinsicSize.Min)
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    headers.forEachIndexed { i, header ->
-                        val colWidth = columnWidths.getOrElse(i) { 120.dp }
-                        val alignment = columnAlignments.getOrElse(i) { TextAlign.Start }
-                        Box(
-                            modifier = Modifier
-                                .width(colWidth)
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = when (alignment) {
-                                TextAlign.Center -> Alignment.Center
-                                TextAlign.End -> Alignment.CenterEnd
-                                else -> Alignment.CenterStart
-                            }
-                        ) {
-                            Text(
-                                text = cleanMarkdownAsterisks(header).uppercase(),
-                                fontFamily = GoogleSans,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
-                                letterSpacing = 0.5.sp,
-                                color = headerTextColor,
-                                textAlign = alignment,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (i < headers.size - 1) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(1.dp)
-                                    .background(dividerColor)
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    color = cardBorder,
-                    thickness = 1.2.dp
-                )
-
-                // Enterprise Data Rows with alternating zebra fills & vertical dividers
-                dataRows.forEachIndexed { rowIndex, rowCols ->
-                    val isEven = rowIndex % 2 == 0
-                    val rowBg = if (isDark) {
-                        if (isEven) Color(0xFF1B1216) else Color(0xFF23161B)
-                    } else {
-                        if (isEven) Color(0xFFFFFAFB) else Color(0xFFFBF0F4)
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .background(rowBg)
-                            .height(IntrinsicSize.Min)
-                            .padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        for (colIndex in 0 until colCount) {
-                            val col = rowCols.getOrElse(colIndex) { "" }
-                            val colWidth = columnWidths.getOrElse(colIndex) { 120.dp }
-                            val alignment = columnAlignments.getOrElse(colIndex) { TextAlign.Start }
-                            Box(
-                                modifier = Modifier
-                                    .width(colWidth)
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = when (alignment) {
-                                    TextAlign.Center -> Alignment.Center
-                                    TextAlign.End -> Alignment.CenterEnd
-                                    else -> Alignment.CenterStart
-                                }
-                            ) {
-                                Text(
-                                    text = parseMarkdownAnnotatedString(col, isDark),
-                                    fontFamily = GoogleSans,
-                                    fontWeight = if (colIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 17.sp,
-                                    textAlign = alignment,
-                                    color = if (isDark) Color(0xFFF4E0E8) else Color(0xFF3B242D)
-                                )
-                            }
-                            if (colIndex < colCount - 1) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .width(1.dp)
-                                        .background(dividerColor.copy(alpha = 0.5f))
-                                )
-                            }
-                        }
-                    }
-
-                    if (rowIndex < dataRows.size - 1) {
-                        HorizontalDivider(
-                            color = dividerColor.copy(alpha = 0.7f),
-                            thickness = 0.75.dp
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,27 +41,22 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,11 +75,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.ModelUsageStats
 import com.swiffle.app.ai.SwiffleAiConfig
+import com.swiffle.app.ai.client.ManagedAiSession
+import com.swiffle.app.ui.canvas.ReaderUtilitySheet
+import com.swiffle.app.ui.components.swifflePopupBackdrop
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.SwiffleMotion
 import com.swiffle.app.theme.ThemeManager
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import com.swiffle.app.theme.LocalSwiffleColors
 
@@ -96,14 +92,13 @@ private val usageFieldShape = RoundedCornerShape(14.dp)
  * Live Usage, Rate Limits (RPM / TPM / RPD), and Quota Telemetry Screen.
  * Reads real token, request, sliding-window rate, and cooldown metrics from SwiffleAiConfig.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageLimitsSubpage(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val managed = ManagedAiSession.endpoint(context).isNotBlank()
     val sharedPrefs = remember { context.getSharedPreferences(SwiffleAiConfig.SYNC_PREFS_NAME, Context.MODE_PRIVATE) }
-    val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val numberFmt = remember { NumberFormat.getIntegerInstance() }
 
@@ -150,8 +145,6 @@ fun UsageLimitsSubpage(
         label = "usage_progress_anim"
     )
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     val isDark = ThemeManager.isDarkThemeActive()
     val winUiCanvas = if (isDark) Color(0xFF000000) else Color(0xFFF3F3F3)
     val winUiBorder = if (isDark) Color(0x22FFFFFF) else Color(0x0F000000)
@@ -162,6 +155,7 @@ fun UsageLimitsSubpage(
     val warnAmber = if (isDark) Color(0xFFF5B041) else Color(0xFFD97706)
 
     Scaffold(
+        modifier = Modifier.swifflePopupBackdrop(showRechargeSheet),
         topBar = {
             Column(
                 modifier = Modifier
@@ -221,9 +215,19 @@ fun UsageLimitsSubpage(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
+                if (managed) {
+                    Text(
+                        text = "Your AI server enforces its own limits. The counters below cover only requests made directly by this device.",
+                        fontFamily = GoogleSans,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = textMuted,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),
+                    )
+                }
                 // ── SECTION 1: LIVE ROUTING LIMITS (RPM / TPM / RPD) ──────
                 Text(
-                    text = "LIVE RATE LIMITS",
+                    text = if (managed) "DIRECT CONNECTION LIMITS" else "LIVE RATE LIMITS",
                     fontFamily = GoogleSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
@@ -719,15 +723,12 @@ fun UsageLimitsSubpage(
     }
 
     if (showRechargeSheet) {
-        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        ModalBottomSheet(
-            onDismissRequest = { showRechargeSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 0.dp,
-            shape = sheetShape,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
-        ) {
+        ReaderUtilitySheet(
+            title = "Set up automatic recharge",
+            isDark = isDark,
+            onDismiss = { showRechargeSheet = false },
+            modifier = Modifier.testTag("ai_recharge_sheet"),
+        ) { close ->
             var tempMinBalance by remember { mutableStateOf(minBalance) }
             var tempTargetBalance by remember { mutableStateOf(targetBalance) }
             var tempMonthlyLimit by remember { mutableStateOf(monthlyLimit) }
@@ -735,20 +736,11 @@ fun UsageLimitsSubpage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp)
                     .padding(top = 8.dp, bottom = 24.dp)
             ) {
-                Text(
-                    text = "Set up automatic recharge",
-                    fontFamily = GoogleSans,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 21.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
                 RechargeInputField(
                     label = "Minimum balance",
                     value = tempMinBalance,
@@ -800,11 +792,8 @@ fun UsageLimitsSubpage(
                         monthlyLimit = tempMonthlyLimit
                         autoRechargeEnabled = true
 
-                        coroutineScope.launch {
-                            sheetState.hide()
-                            showRechargeSheet = false
-                            Toast.makeText(context, "Automatic recharge settings saved", Toast.LENGTH_SHORT).show()
-                        }
+                        close()
+                        Toast.makeText(context, "Automatic recharge settings saved", Toast.LENGTH_SHORT).show()
                     },
                     shape = CircleShape,
                     modifier = Modifier
@@ -822,12 +811,7 @@ fun UsageLimitsSubpage(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 TextButton(
-                    onClick = {
-                        coroutineScope.launch {
-                            sheetState.hide()
-                            showRechargeSheet = false
-                        }
-                    },
+                    onClick = close,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)

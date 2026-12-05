@@ -52,7 +52,7 @@ internal fun pdfAnswerBlocks(
         collection = false
     }
 
-    fun consume(line: String) {
+    fun consume(line: String, tableLine: Boolean = false) {
         val trimmed = line.trim()
         val marker = trimmed.firstOrNull()
         val run = if (marker == '`' || marker == '~') trimmed.takeWhile { it == marker }.length else 0
@@ -78,7 +78,7 @@ internal fun pdfAnswerBlocks(
             headerOnly = false
             return
         }
-        if (trimmed.startsWith("|") || pdfAnswerList.containsMatchIn(trimmed) || trimmed.startsWith("> ")) {
+        if (tableLine || trimmed.startsWith("|") || pdfAnswerList.containsMatchIn(trimmed) || trimmed.startsWith("> ")) {
             pending.add(line)
             collection = true
             headerOnly = false
@@ -120,13 +120,26 @@ internal fun pdfAnswerBlocks(
             while (start < source.length && (source[start] == ' ' || source[start] == '\t')) start++
         }
     }
+    var tableColumns = 0
     while (start < source.length) {
         val newline = source.indexOf('\n', start)
         if (newline == -1) {
-            if (finished) consume(source.substring(start))
+            if (finished) consume(source.substring(start), tableLine = tableColumns > 0)
             break
         }
-        consume(source.substring(start, newline))
+        val line = source.substring(start, newline)
+        val row = markdownTableRow(line)
+        if (tableColumns > 0 && row == null) tableColumns = 0
+        // Hold a possible borderless header until the next line can confirm it.
+        // Once published, completed reader blocks should not flash or be replaced.
+        if (fence == null && tableColumns == 0 && row != null && row.size >= 2 && !line.trimStart().startsWith("|")) {
+            val lookahead = source.indexOf('\n', newline + 1)
+            if (lookahead == -1 && !finished) break
+            if (hasAiMarkdownTableHeader(line, source.substring(newline + 1, if (lookahead == -1) source.length else lookahead))) {
+                tableColumns = row.size
+            }
+        }
+        consume(line, tableLine = tableColumns > 0 && row != null)
         start = newline + 1
     }
     if (finished) commit()
