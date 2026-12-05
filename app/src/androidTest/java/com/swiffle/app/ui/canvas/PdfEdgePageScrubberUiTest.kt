@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,36 @@ class PdfEdgePageScrubberUiTest {
         }
         thumb.performSemanticsAction(SemanticsActions.SetProgress) { set -> set(64f) }
         compose.runOnIdle { assertEquals(64, jumps.last()) }
+    }
+
+    @Test fun thumbTracksWithinOnePageAndSharesAnEdgeWithTheNumber() {
+        val progress = mutableFloatStateOf(.10f)
+        compose.setContent {
+            Box(Modifier.size(220.dp, 360.dp)) {
+                PdfEdgePageScrubber(
+                    currentPage = 3,
+                    pageCount = 10,
+                    visible = true,
+                    isDark = true,
+                    onJumpToPage = { error("Scrolling should not trigger a jump") },
+                    onOpenJumpSheet = {},
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    scrollProgress = { progress.floatValue }
+                )
+            }
+        }
+        val grip = compose.onNodeWithTag("pdf-edge-scrubber")
+        val number = compose.onNodeWithTag("pdf-edge-scrubber-label")
+        val start = grip.fetchSemanticsNode().boundsInRoot
+        val numberBounds = number.fetchSemanticsNode().boundsInRoot
+        assertEquals(numberBounds.right, start.left, 1f)
+        compose.runOnIdle { progress.floatValue = .14f }
+        val down = grip.fetchSemanticsNode().boundsInRoot.top
+        assertTrue(down > start.top)
+        number.assertTextEquals("3")
+        compose.runOnIdle { progress.floatValue = .11f }
+        assertTrue(grip.fetchSemanticsNode().boundsInRoot.top < down)
+        number.assertTextEquals("3")
     }
 
     @Test fun readerPageNumberShowsOnlyCurrentPageAndOpensTheExistingJumpSheet() {

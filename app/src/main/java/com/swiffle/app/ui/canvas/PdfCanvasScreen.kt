@@ -2748,7 +2748,7 @@ fun PdfCanvasScreen(
                 viewBottom = (-y + screenHeight) / zoom,
                 bufferTop = (-y - padding) / zoom,
                 bufferBottom = (-y + screenHeight + padding) / zoom,
-                focal = (screenHeight * 0.35f - y) / zoom,
+                focal = (pdfViewportFocalY(screenHeight.toFloat()) - y) / zoom,
             )
         }
     }
@@ -6102,6 +6102,17 @@ fun PdfCanvasScreen(
             isDark = isDark,
             onJumpToPage = { scrollToPage(it - 1) },
             onOpenJumpSheet = { showGoToPageDialog = true },
+            scrollProgress = {
+                pdfReaderScrollProgress(offsetY, -clampY(-Float.MAX_VALUE, scale))
+            },
+            pageAtScrollProgress = { progress ->
+                val zoom = scale
+                val layout = pageLayoutData
+                pdfPageAtScrollProgress(
+                    progress, -clampY(-Float.MAX_VALUE, zoom), screenHeight.toFloat(),
+                    zoom, layout.tops, layout.heights,
+                )
+            },
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(.64f).zIndex(4f),
         )
 

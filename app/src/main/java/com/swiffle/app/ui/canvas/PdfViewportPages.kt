@@ -8,6 +8,44 @@ internal data class PdfViewportPages(
     val currentPage: Int,
 )
 
+/** Converts the reader's signed Y translation into a physical document scroll fraction. */
+internal fun pdfReaderScrollProgress(offsetY: Float, maxScroll: Float): Float =
+    if (!offsetY.isFinite() || !maxScroll.isFinite() || maxScroll <= 0f) 0f
+    else (-offsetY / maxScroll).coerceIn(0f, 1f)
+
+internal fun pdfPageAtScrollProgress(
+    progress: Float,
+    maxScroll: Float,
+    viewportHeight: Float,
+    zoom: Float,
+    tops: FloatArray,
+    heights: FloatArray,
+): Int {
+    val count = minOf(tops.size, heights.size)
+    if (count <= 1 || !progress.isFinite() || progress <= 0f) return 1
+    if (progress >= 1f) return count
+    if (!maxScroll.isFinite() || maxScroll <= 0f || !zoom.isFinite() || zoom <= 0f) {
+        return ((count - 1) * progress + .5f).toInt() + 1
+    }
+    val focal = (pdfViewportFocalY(viewportHeight) + maxScroll * progress) / zoom
+    return nearestPdfPageIndex(tops, heights, count, focal) + 1
+}
+
+internal fun pdfViewportFocalY(viewportHeight: Float): Float = viewportHeight * .35f
+
+private fun nearestPdfPageIndex(tops: FloatArray, heights: FloatArray, count: Int, focal: Float): Int {
+    fun centre(i: Int): Float = tops[i] + heights[i] * 0.5f
+    val next = firstPageIndex(count) { centre(it) >= focal }
+    val closest = when {
+        next < 1 -> 0
+        next >= count -> count - 1
+        focal - centre(next - 1) <= centre(next) - focal -> next - 1
+        else -> next
+    }
+    // Preserve the earlier index when very distant coordinates have equal centres.
+    return firstPageIndex(count) { centre(it) >= centre(closest) }
+}
+
 /**
  * Page tops, bottoms and centres increase because the layout stacks all positive-height
  * pages without overlap. Look up the two visible bounds instead of scanning the whole
@@ -24,22 +62,13 @@ internal fun pdfViewportPages(
 ): PdfViewportPages {
     val count = minOf(tops.size, heights.size)
     if (count == 0) return PdfViewportPages(emptyList(), emptyList(), emptyList(), 1)
-    fun centre(i: Int): Float = tops[i] + heights[i] * 0.5f
     fun intersecting(top: Float, bottom: Float): IntRange {
         val first = firstPageIndex(count) { i -> tops[i] + heights[i] >= top }
         val after = firstPageIndex(count) { i -> tops[i] > bottom }
         return first until after
     }
 
-    val next = firstPageIndex(count) { centre(it) >= focal }
-    val closest = when {
-        next < 1 -> 0
-        next >= count -> count - 1
-        focal - centre(next - 1) <= centre(next) - focal -> next - 1
-        else -> next
-    }
-    // Preserve the earlier index when very distant coordinates have equal centres.
-    val best = firstPageIndex(count) { centre(it) >= centre(closest) }
+    val best = nearestPdfPageIndex(tops, heights, count, focal)
     val strictRange = intersecting(viewTop, viewBottom)
     val actual = if (strictRange.isEmpty()) listOf(best) else strictRange.toList()
     val buffer = intersecting(bufferTop, bufferBottom)
