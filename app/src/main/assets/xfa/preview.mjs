@@ -100,6 +100,7 @@ function note(message) {
 async function renderPage() {
   if (!doc) return;
   const ticket = ++generation;
+  delete paper.dataset.renderedPage;
   controls();
   try {
     const page = await doc.getPage(current);
@@ -124,8 +125,11 @@ async function renderPage() {
     paper.style.width = vp.width + 'px';
     paper.style.height = vp.height + 'px';
     paper.replaceChildren(layer);
-    paper.dataset.renderedPage = String(current);
     note('');
+    // Wait through layout and at least one paint before marking this page ready.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (ticket === generation) paper.dataset.renderedPage = String(current);
+    }));
   } catch {
     if (ticket !== generation) return;
     paper.replaceChildren();

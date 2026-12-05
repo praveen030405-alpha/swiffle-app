@@ -91,6 +91,7 @@ class PdfXfaOfflineViewerTest {
 
     private fun assertPaperPaintsBeyondTheToolbar() {
         val bounds = Rect()
+        val visualReady = CountDownLatch(1)
         onView(isAssignableFrom(WebView::class.java)).inRoot(isDialog()).perform(object : ViewAction {
             override fun getConstraints(): Matcher<View> = isAssignableFrom(WebView::class.java)
             override fun getDescription(): String = "Locate the native XFA drawing surface on screen"
@@ -98,29 +99,39 @@ class PdfXfaOfflineViewerTest {
                 val xy = IntArray(2)
                 view.getLocationOnScreen(xy)
                 bounds.set(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
-                uiController.loopMainThreadForAtLeast(160)
+                (view as WebView).postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) { visualReady.countDown() }
+                })
             }
         })
-        val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        try {
-            val y = bounds.top + (bounds.height() * .36f).toInt()
-            assertTrue("A real page should use the available native viewport", bounds.height() > 400)
-            assertTrue(y in 0 until screenshot.height)
-            val stride = (bounds.width() / 20).coerceAtLeast(1)
-            val whitePaperPixels = (4..16).count { step ->
-                val x = (bounds.left + step * stride).coerceIn(0, screenshot.width - 1)
-                val pixel = screenshot.getPixel(x, y)
-                Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
-            }
-            if (whitePaperPixels < 9) {
-                val context = InstrumentationRegistry.getInstrumentation().targetContext
-                File(context.cacheDir, "xfa-viewport-probe.png").outputStream().use { output ->
-                    screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+        assertTrue("WebView must acknowledge a rendered frame", visualReady.await(8, TimeUnit.SECONDS))
+        val y = bounds.top + (bounds.height() * .36f).toInt()
+        assertTrue("A real page should use the available native viewport", bounds.height() > 400)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = android.os.SystemClock.uptimeMillis() + 5000
+        var whitePaperPixels: Int
+        do {
+            val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+            try {
+                assertTrue(y in 0 until screenshot.height)
+                val stride = (bounds.width() / 20).coerceAtLeast(1)
+                whitePaperPixels = (4..16).count { step ->
+                    val x = (bounds.left + step * stride).coerceIn(0, screenshot.width - 1)
+                    val pixel = screenshot.getPixel(x, y)
+                    Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
                 }
-            }
-            assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar; white samples=$whitePaperPixels, bounds=$bounds",
-                whitePaperPixels >= 9)
-        } finally { screenshot.recycle() }
+                if (whitePaperPixels >= 9) return
+                if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                    File(instrumentation.targetContext.cacheDir, "xfa-viewport-probe.png").outputStream().use { output ->
+                        screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+                    }
+                    break
+                }
+            } finally { screenshot.recycle() }
+            Thread.sleep(200)
+        } while (true)
+        assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar; white samples=$whitePaperPixels, bounds=$bounds",
+            whitePaperPixels >= 9)
     }
 
     private fun awaitBrowserCondition(condition: String) {
