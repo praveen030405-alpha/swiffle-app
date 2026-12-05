@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -61,6 +62,7 @@ import com.swiffle.app.theme.GoogleSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 
@@ -79,6 +81,9 @@ internal fun PdfSearchOverlay(
     openSearch: () -> PdfFindSource?,
     onChromeBottom: (Float) -> Unit = {},
     openScanSearch: (() -> PdfScanFindSource?)? = null,
+    visiblePages: () -> List<Int> = { emptyList() },
+    visibleRegion: (Int) -> Rect? = { null },
+    renderedPage: (Int) -> PdfFindReaderRaster? = { null },
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -98,6 +103,10 @@ internal fun PdfSearchOverlay(
     val navigate by rememberUpdatedState(onNavigateToMatch)
     val openSource by rememberUpdatedState(openSearch)
     val openScanner by rememberUpdatedState(openScanSearch)
+    val viewportPage by rememberUpdatedState(currentPage)
+    val readVisiblePages by rememberUpdatedState(visiblePages)
+    val readVisibleRegion by rememberUpdatedState(visibleRegion)
+    val borrowRenderedPage by rememberUpdatedState(renderedPage)
     val query = searchQuery.trim()
 
     fun step(delta: Int): Boolean {
@@ -125,7 +134,12 @@ internal fun PdfSearchOverlay(
         if (!isSearching) return@LaunchedEffect
         delay(130)
 
-        val startPage = currentPage.coerceIn(1, pageCount)
+        // Snapshot the latest viewport after debounce, not the page on which
+        // Find opened. A hit can move the viewer without restarting this query.
+        val startPage = viewportPage.coerceIn(1, pageCount)
+        val visibleAtStart = readVisiblePages()
+        val activeRegion = readVisibleRegion(startPage)
+        val priority = visibleAtStart.toSet() + startPage
         withContext(Dispatchers.IO) {
             val matches = mutableListOf<PdfFindMatch>()
             var publishedCount = 0
@@ -137,9 +151,9 @@ internal fun PdfSearchOverlay(
             var scanIndicatorSent = false
             try {
                 if (!scanOnly) native = openSource()
-                for (offset in 0 until pageCount) {
+                for ((index, page) in pdfFindPageOrder(pageCount, startPage, visibleAtStart).withIndex()) {
                     if (!isActive || matches.size >= 10_000) break
-                    val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
+                    if (index > 0 && index % 4 == 0) yield()
                     val direct = try { native?.find(page, query) }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { null }
@@ -159,7 +173,10 @@ internal fun PdfSearchOverlay(
                             scanIndicatorSent = true
                             withContext(Dispatchers.Main) { scanningPage = true }
                         }
-                        scan?.find(page, query)?.also { searchedPages++ }.orEmpty()
+                        val raster = if (scan != null && page in priority) {
+                            withContext(Dispatchers.Main.immediate) { borrowRenderedPage(page) }
+                        } else null
+                        scan?.find(page, query, raster)?.also { searchedPages++ }.orEmpty()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -168,7 +185,8 @@ internal fun PdfSearchOverlay(
                         // A raster allocation failure does not take down the reader.
                         emptyList()
                     }
-                    matches += found.take(10_000 - matches.size)
+                    val ordered = if (page == startPage) found.prioritizeWithinViewport(activeRegion) else found
+                    matches += ordered.take(10_000 - matches.size)
                     if (matches.size > publishedCount &&
                         (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
                     ) {

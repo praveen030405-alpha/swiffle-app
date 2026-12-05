@@ -18,6 +18,7 @@ internal data class PdfSelectionAnswerState(
 /** Keep the same UI state machine for a real or test stream. Never substitute a made-up answer. */
 internal suspend fun collectPdfSelectionAnswer(
     events: Flow<SwiffleAiStreamEvent>,
+    publishAtReadableBoundaries: Boolean = false,
     onState: (PdfSelectionAnswerState) -> Unit
 ) {
     val tokens = StringBuilder()
@@ -38,9 +39,12 @@ internal suspend fun collectPdfSelectionAnswer(
                         onState(PdfSelectionAnswerState(hasModelActivity = true))
                     }
                     is SwiffleAiStreamEvent.Token -> if (event.text.isNotEmpty()) {
+                        val appendAt = tokens.length
                         tokens.append(event.text)
-                        hasVisibleAnswer = hasVisibleAnswer || event.text.isNotBlank()
-                        if (hasVisibleAnswer) {
+                        val firstVisible = !hasVisibleAnswer && event.text.isNotBlank()
+                        hasVisibleAnswer = hasVisibleAnswer || firstVisible
+                        if (hasVisibleAnswer && (firstVisible || !publishAtReadableBoundaries ||
+                                pdfAnswerDeltaMayReveal(tokens, appendAt))) {
                             onState(PdfSelectionAnswerState(text = tokens.toString(), thinking = false, streaming = true))
                         }
                     }

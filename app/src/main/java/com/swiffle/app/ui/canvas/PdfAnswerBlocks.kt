@@ -2,6 +2,27 @@ package com.swiffle.app.ui.canvas
 
 private val pdfAnswerList = Regex("""^(?:[-+*•]\s+|\d+[.)]\s+)""")
 private val pdfAnswerHeading = Regex("""^(?:#{1,6}\s+.+|\*\*.+:\*\*)$""")
+private val answerSentenceBoundary = Regex("""[.!?。！？]["'”’)]?(?=[ \t])""")
+private val sentenceAbbreviation = Regex(
+    """(?i)(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|e\.g|i\.e|no|fig|sec|para|approx|inc|ltd|rs)\.|\b[A-Z]\.|\.\.\.)$"""
+)
+private val proseLead = Regex("""^[\p{L}\p{N}][^*_`~|\[\]<>]+$""")
+private val newlineOrAnswerBoundary = Regex("""\n|[.!?。！？]["'”’)]?[ \t]""")
+
+/** Can the incoming text expose a newly readable unit? Only inspect the delta and its overlap. */
+internal fun pdfAnswerDeltaMayReveal(text: CharSequence, appendAt: Int): Boolean =
+    newlineOrAnswerBoundary.findAll(text, (appendAt - 2).coerceAtLeast(0))
+        .any { it.range.last >= appendAt }
+
+private fun firstProseSentenceEnd(line: String): Int? {
+    if (line.isEmpty() || pdfAnswerList.containsMatchIn(line)) return null
+    return answerSentenceBoundary.findAll(line).firstOrNull { match ->
+        val lead = line.substring(0, match.range.last + 1)
+        proseLead.matches(lead) &&
+            !sentenceAbbreviation.containsMatchIn(lead.trimEnd('"', '\'', '”', '’', ')'))
+    }?.let { it.range.last + 1 }
+}
+
 private val pdfInlinePair = Regex("""(?<!\\)(\*{2,3}|_{2,3}|`+|\]\()""")
 
 /**
@@ -9,7 +30,11 @@ private val pdfInlinePair = Regex("""(?<!\\)(\*{2,3}|_{2,3}|`+|\]\()""")
  * and headings with their first answer keep their structure and are published together.
  * Earlier published units are append-only, so later tokens never refade a prior line.
  */
-internal fun pdfAnswerBlocks(source: String, finished: Boolean): List<String> {
+internal fun pdfAnswerBlocks(
+    source: String,
+    finished: Boolean,
+    revealOpeningSentence: Boolean = false,
+): List<String> {
     val blocks = mutableListOf<String>()
     val pending = mutableListOf<String>()
     val inline = mutableSetOf<String>()
@@ -84,7 +109,17 @@ internal fun pdfAnswerBlocks(source: String, finished: Boolean): List<String> {
         if (inline.isEmpty()) commit()
     }
 
+    // A streaming model may emit a long paragraph without any newline. Reveal
+    // its opening sentence once, then keep the normal structured-line batching.
+    // Apply the same split to the completed response so the opening never refades.
     var start = 0
+    if (revealOpeningSentence) {
+        firstProseSentenceEnd(source.substringBefore('\n'))?.let { end ->
+            consume(source.substring(0, end))
+            start = end
+            while (start < source.length && (source[start] == ' ' || source[start] == '\t')) start++
+        }
+    }
     while (start < source.length) {
         val newline = source.indexOf('\n', start)
         if (newline == -1) {

@@ -79,13 +79,13 @@ class LiveMarkdownTextTest {
 
     @Test
     fun completedReplyParagraphsAppearTogetherWithoutCharacterFlashes() {
-        val reply = mutableStateOf("First paragraph.\n\n")
+        val reply = mutableStateOf("First paragraph. ")
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
                 androidx.compose.foundation.layout.Box(Modifier.background(Color.White)) {
                     PdfAnswerBlockContent(
-                        pdfAnswerBlocks(reply.value, finished = false),
+                        pdfAnswerBlocks(reply.value, finished = false, revealOpeningSentence = true),
                         isDark = false, textPrimary = Color.Black, accent = Color.Black
                     )
                 }
@@ -95,11 +95,11 @@ class LiveMarkdownTextTest {
         compose.mainClock.advanceTimeBy(240)
         val initial = compose.onNodeWithText("First paragraph.").captureToImage()
         val firstInk = initial.darkestInk(0, initial.width)
-        compose.runOnIdle { reply.value = "First paragraph.\n\nSecond par" }
+        compose.runOnIdle { reply.value = "First paragraph. Second par" }
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Second par").assertDoesNotExist()
 
-        compose.runOnIdle { reply.value = "First paragraph.\n\nSecond paragraph.\n\n" }
+        compose.runOnIdle { reply.value = "First paragraph. Second paragraph.\n\n" }
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         val early = compose.onNodeWithText("Second paragraph.").captureToImage()
         val retained = compose.onNodeWithText("First paragraph.").captureToImage()

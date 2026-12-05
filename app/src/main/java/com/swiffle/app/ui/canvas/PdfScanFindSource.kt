@@ -63,6 +63,15 @@ internal data class PdfScannedPage(val width: Float, val height: Float, val bloc
     }
 }
 
+/** A borrowed full-page raster already drawn by the reader, not a screenshot
+ * containing UI or a cropped tile. Published reader pages are not recycled
+ * when evicted; this strong reference keeps the pixels alive through ML Kit. */
+internal data class PdfFindReaderRaster(val bitmap: Bitmap, val pageWidth: Float, val pageHeight: Float) {
+    fun canRecognize(): Boolean = !bitmap.isRecycled && bitmap.config == Bitmap.Config.ARGB_8888 &&
+        pageWidth > 0f && pageHeight > 0f && maxOf(bitmap.width, bitmap.height) >= 1_400 &&
+        bitmap.width.toLong() * bitmap.height <= 4_800_000L
+}
+
 internal class PdfScanFindSource private constructor(
     private val renderer: PdfRenderer,
     private val cache: PdfScanFindCache,
@@ -70,12 +79,12 @@ internal class PdfScanFindSource private constructor(
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var started = false
 
-    suspend fun find(page: Int, query: String): List<PdfFindMatch> {
+    suspend fun find(page: Int, query: String, rendered: PdfFindReaderRaster? = null): List<PdfFindMatch> {
         cache.get(page)?.let { return it.find(page, query) }
         return scanFindRasterMutex.withLock {
             coroutineContext.ensureActive()
             cache.get(page)?.let { return@withLock it.find(page, query) }
-            val indexed = indexPage(page)
+            val indexed = indexPage(page, rendered)
             cache.put(page, indexed)
             coroutineContext.ensureActive()
             indexed.find(page, query)
@@ -83,8 +92,11 @@ internal class PdfScanFindSource private constructor(
     }
 
     @Suppress("NewApi")
-    private suspend fun indexPage(page: Int): PdfScannedPage {
-        val (bitmap, pageSize) = renderer.openPage(page - 1).use { source ->
+    private suspend fun indexPage(page: Int, rendered: PdfFindReaderRaster?): PdfScannedPage {
+        val borrowed = rendered?.takeIf { it.canRecognize() }
+        val (bitmap, pageSize) = if (borrowed != null) {
+            borrowed.bitmap to (borrowed.pageWidth to borrowed.pageHeight)
+        } else renderer.openPage(page - 1).use { source ->
             val w = source.width
             val h = source.height
             val scale = minOf(3.5f, 2600f / maxOf(w, h), sqrt(3_800_000f / (w.toFloat() * h)))
@@ -152,7 +164,7 @@ internal class PdfScanFindSource private constructor(
                 if (value.isEmpty()) null else ScannedBlock(value.toString(), glyphs)
             }
             return PdfScannedPage(w, h, blocks)
-        } finally { bitmap.recycle() }
+        } finally { if (borrowed == null) bitmap.recycle() }
     }
 
     override fun close() {

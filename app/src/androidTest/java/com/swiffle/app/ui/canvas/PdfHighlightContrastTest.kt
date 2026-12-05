@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -41,6 +42,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -120,6 +124,63 @@ class PdfHighlightContrastTest {
             compose.runOnIdle { assertTrue(hits.isEmpty()) }
             compose.onNodeWithTag("pdf_search_next").assertDoesNotExist()
         } finally { file.delete() }
+    }
+
+    @Test fun visibleFindPublishesTheOnScreenMatchBeforeBackgroundPagesFinish() {
+        val calls = Collections.synchronizedList(mutableListOf<Int>())
+        val releaseBackground = CountDownLatch(1)
+        val active = mutableIntStateOf(0)
+        var hits = emptyList<PdfFindMatch>()
+        val above = CharRect("", 30f, 60f, 60f, 15f)
+        val onScreen = CharRect("", 30f, 240f, 60f, 15f)
+        val firstHits = listOf(above, onScreen).map { PdfFindMatch(3, 300f, 500f, listOf(it)) }
+        try {
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfSearchOverlay(
+                        visible = true, documentKey = "viewport find", currentPage = 3,
+                        pageCount = 5, isDark = false, onClose = {},
+                        currentMatchIndex = active.intValue,
+                        onNavigateToMatch = { active.intValue = it },
+                        onMatchesUpdated = { hits = it },
+                        visiblePages = { listOf(2, 3) },
+                        visibleRegion = { Rect(0f, .35f, 1f, .70f) },
+                        openSearch = {
+                            object : PdfFindSource {
+                                override fun find(page: Int, query: String): List<PdfFindMatch> {
+                                    calls.add(page)
+                                    if (page == 4) releaseBackground.await(15, TimeUnit.SECONDS)
+                                    return if (page == 3) firstHits else emptyList()
+                                }
+                                override fun close() = Unit
+                            }
+                        },
+                    )
+                }
+            }
+            compose.onNodeWithTag("pdf_search_input").performTextReplacement("needle")
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("1 of 2+").fetchSemanticsNodes().size == 1
+            }
+            compose.runOnIdle { assertEquals(listOf(onScreen, above), hits.map { it.bounds.single() }) }
+            releaseBackground.countDown()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("1 of 2").fetchSemanticsNodes().size == 1
+            }
+            assertEquals(listOf(3, 2, 4, 5, 1), calls.toList())
+        } finally { releaseBackground.countDown() }
+    }
+
+    @Test fun highlightCoordinatesUseTheExactRasterLetterbox() {
+        val band = requireNotNull(pdfSearchBand(
+            CharRect("", 60f, 120f, 30f, 20f), 300f, 500f, 351f, 620f, PageCrop(),
+            rasterWidth = 701f, rasterHeight = 1170f,
+        ))
+        val fit = 351f / 701f
+        val letterbox = (620f - 1170f * fit) / 2f
+        assertEquals(60f / 300f * 351f, band.left, .01f)
+        assertEquals(letterbox + 100f / 500f * 1170f * fit, band.top, .01f)
+        assertEquals(letterbox + 120f / 500f * 1170f * fit, band.bottom, .01f)
     }
 
     @Test
@@ -252,6 +313,32 @@ class PdfHighlightContrastTest {
                 assertEquals(1, cache.snapshot().size)
             }
         } finally { file.delete() }
+    }
+
+    @Test fun mlKitCanBorrowTheVisibleRasterWithoutRerenderingOrRecyclingIt() = runBlocking(Dispatchers.IO) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // The file does not contain "visible raster"; only the borrowed pixels do.
+        val file = fixture()
+        val bitmap = Bitmap.createBitmap(900, 1_500, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = 88f
+            }
+            android.graphics.Canvas(bitmap).drawText("VISIBLE RASTER", 110f, 500f, paint)
+            val raster = PdfFindReaderRaster(bitmap, 300f, 500f)
+            requireNotNull(PdfScanFindSource.open(context, Uri.fromFile(file), null, PdfScanFindCache())).use { scan ->
+                val hit = scan.find(1, "visible raster", raster).single()
+                val bounds = hit.bounds.single()
+                assertTrue("Use ink coordinates from the already rendered page",
+                    bounds.x in 34f..41f && bounds.y in 160f..175f && bounds.w in 195f..252f)
+            }
+            assertTrue("Find must not recycle pixels still owned by the reader", !bitmap.isRecycled)
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
     }
 
     @Test

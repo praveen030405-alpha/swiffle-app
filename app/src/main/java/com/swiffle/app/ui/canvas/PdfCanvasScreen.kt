@@ -2013,7 +2013,11 @@ fun PdfCanvasScreen(
         val crop = if (detected.width < .99f || detected.height < .99f ||
             detected.left > .01f || detected.top > .01f
         ) detected else PageCrop()
-        return pdfSearchBand(rect, match.pageWidth, match.pageHeight, pageWidthAt1x, getPageHeightAt1x(index), crop)
+        val raster = pageBitmaps[index]?.takeUnless { it.isRecycled }
+        return pdfSearchBand(
+            rect, match.pageWidth, match.pageHeight, pageWidthAt1x, getPageHeightAt1x(index), crop,
+            raster?.width?.toFloat() ?: match.pageWidth, raster?.height?.toFloat() ?: match.pageHeight,
+        )
     }
 
     fun navigateToSearchMatch(index: Int) {
@@ -5823,6 +5827,41 @@ fun PdfCanvasScreen(
             openScanSearch = { PdfScanFindSource.open(context, pdfUri, submittedPassword, scanFindCache) },
 
             currentPage = visibilityStateState.value.currentPage,
+            visiblePages = { visibilityStateState.value.strictlyVisiblePages.map { it + 1 } },
+            visibleRegion = { page ->
+                val idx = page - 1
+                val zoom = scale
+                val left = (screenWidth - pageWidthAt1x * zoom) * .5f + offsetX + getPageLeftAt1x(idx) * zoom
+                val top = getPageTopAt1x(idx) * zoom + offsetY
+                val w = pageWidthAt1x * zoom
+                val h = getPageHeightAt1x(idx) * zoom
+                if (w <= 0f || h <= 0f) null else {
+                    val dimensions = pageDimensions.getOrNull(idx)
+                    val raster = pageBitmaps[idx]?.takeUnless { it.isRecycled }
+                    val rw = raster?.width?.toFloat() ?: dimensions?.first?.takeIf { it > 0f } ?: w
+                    val rh = raster?.height?.toFloat() ?: dimensions?.second?.takeIf { it > 0f } ?: h
+                    val fit = min(w / rw, h / rh)
+                    val drawnW = rw * fit
+                    val drawnH = rh * fit
+                    val originX = left + (w - drawnW) * .5f
+                    val originY = top + (h - drawnH) * .5f
+                    // Find suspends smart crop; the viewport maps to the full raster.
+                    androidx.compose.ui.geometry.Rect(
+                        ((0f - originX) / drawnW).coerceIn(0f, 1f),
+                        ((findReservedTop() - originY) / drawnH).coerceIn(0f, 1f),
+                        ((screenWidth - originX) / drawnW).coerceIn(0f, 1f),
+                        ((findViewportBottom() - originY) / drawnH).coerceIn(0f, 1f),
+                    ).takeUnless { it.isEmpty }
+                }
+            },
+            renderedPage = { page ->
+                val idx = page - 1
+                val size = pageDimensions.getOrNull(idx)
+                val bitmap = pageBitmaps[idx]?.takeUnless { it.isRecycled }
+                if (size != null && bitmap != null && idx in visibilityStateState.value.strictlyVisiblePages)
+                    PdfFindReaderRaster(bitmap, size.first, size.second)
+                else null
+            },
 
             pageCount = pageCount,
 

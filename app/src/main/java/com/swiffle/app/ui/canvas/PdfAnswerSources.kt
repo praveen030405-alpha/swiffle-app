@@ -21,7 +21,11 @@ private fun normalizedPdfText(text: String) = text
     .replace(normalizedWhitespace, " ").trim()
 
 /** A known page number is insufficient: the supplied page also has to contain the quote. */
-internal fun parsePdfAnswerSources(raw: String, evidence: Map<Int, List<String>>): ParsedPdfAnswer {
+internal fun parsePdfAnswerSources(
+    raw: String,
+    evidence: Map<Int, List<String>>,
+    preserveStreamingTail: Boolean = false,
+): ParsedPdfAnswer {
     val lines = raw.lines()
     val cut = lines.indexOfFirst {
         val line = it.trim()
@@ -32,7 +36,9 @@ internal fun parsePdfAnswerSources(raw: String, evidence: Map<Int, List<String>>
     val contentLines = if (cut >= 0) lines.take(cut) else lines.dropLastWhile {
         it.trim().startsWith("[[") && PDF_SOURCE_SECTION.startsWith(it.trim(), ignoreCase = true)
     }
-    val body = contentLines.joinToString("\n").replace(inlineReference, "").trim()
+    val content = contentLines.joinToString("\n").replace(inlineReference, "")
+    // A trailing space or newline can complete a readable unit before the next token arrives.
+    val body = if (preserveStreamingTail) content.trimStart() else content.trim()
     if (cut < 0) return ParsedPdfAnswer(body, emptyList())
 
     val sources = lines.asSequence().drop(cut + 1).take(10).mapNotNull { line ->

@@ -97,6 +97,42 @@ class PdfSelectionAskTest {
     }
 
     @Test
+    fun selectionPublishesEarlySentenceWithoutPublishingEveryToken() = runTest {
+        val states = mutableListOf<PdfSelectionAnswerState>()
+        val answer = "Revenue rose in May. Expenses were stable."
+        collectPdfSelectionAnswer(flow {
+            emit(SwiffleAiStreamEvent.Token("Revenue"))
+            emit(SwiffleAiStreamEvent.Token(" rose"))
+            emit(SwiffleAiStreamEvent.Token(" in May."))
+            assertEquals(1, states.size)
+            emit(SwiffleAiStreamEvent.Token(" "))
+            assertEquals(2, states.size)
+            val citeAware = parsePdfAnswerSources(states.last().text, emptyMap(), preserveStreamingTail = true)
+            assertEquals(listOf("Revenue rose in May."),
+                pdfAnswerBlocks(citeAware.answer, false, revealOpeningSentence = true))
+            emit(SwiffleAiStreamEvent.Token("Expenses"))
+            assertEquals(2, states.size)
+            delay(1_000)
+            emit(SwiffleAiStreamEvent.Completed(answer, "mock", 1_000))
+        }, publishAtReadableBoundaries = true) { states.add(it) }
+        assertEquals(answer, states.last().text)
+        assertEquals(listOf("Revenue rose in May.", "Expenses were stable."),
+            pdfAnswerBlocks(answer, true, revealOpeningSentence = true))
+    }
+
+    @Test
+    fun earlySentenceSkipsAbbreviationsAndKeepsStructuredMarkdownIntact() {
+        assertEquals(emptyList<String>(),
+            pdfAnswerBlocks("Dr. Rao argues", false, revealOpeningSentence = true))
+        assertEquals(listOf("Dr. Rao agrees."), pdfAnswerBlocks(
+            "Dr. Rao agrees. The explanation", false, revealOpeningSentence = true))
+        assertEquals(emptyList<String>(), pdfAnswerBlocks(
+            "1. First sentence. Unfinished list", false, revealOpeningSentence = true))
+        assertEquals(emptyList<String>(), pdfAnswerBlocks(
+            "### Why this matters\n\n", false, revealOpeningSentence = true))
+    }
+
+    @Test
     fun fadeOnlyAppliesToAppendedTextAndKeepsSurrogatePairsTogether() {
         assertEquals(0, appendedMarkdownStart("", "Answer"))
         assertEquals(6, appendedMarkdownStart("Answer", "Answer continues"))
