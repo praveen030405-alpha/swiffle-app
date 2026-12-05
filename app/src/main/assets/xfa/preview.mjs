@@ -1,35 +1,90 @@
 import { getDocument, GlobalWorkerOptions, XfaLayer } from './vendor/pdf.min.mjs';
 
 const vendor = new URL('./vendor/', import.meta.url);
-GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', vendor).href;
 const q = id => document.getElementById(id);
 const paper = q('paper'), scroller = q('scroll'), status = q('status');
 const tags = new Set('div span p br b i u s em strong sup sub a ul ol li table thead tbody tr th td label input textarea select option button svg g rect line circle ellipse polygon polyline path img'.split(' '));
-const blockedAttr = /^(on|action$|formaction$|srcdoc$|srcset$|ping$|xlink:href$|poster$|background$|data$|codebase$)/i;
+const blockedAttr = /^(on|action$|form|srcdoc$|srcset$|ping$|xlink:href$|poster$|background$|data$|codebase$|autofocus$|accesskey$|popover)/i;
 const localImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
-function readOnlyTree(tree) {
+function readOnlyTree(tree, budget = { nodes: 50_000 }, depth = 0) {
   if (!tree || (!tags.has(tree.name) && tree.name !== '#text')) return null;
-  const out = { name: tree.name, value: tree.value, children: (tree.children || []).map(readOnlyTree).filter(Boolean) };
+  if (depth >= 96 || --budget.nodes < 0) throw Error('Form page exceeds preview layout limits');
+  const out = { name: tree.name, value: tree.value, children: (tree.children || []).map(child => readOnlyTree(child, budget, depth + 1)).filter(Boolean) };
   if (!tree.attributes) return out;
   const attributes = Object.create(null);
   for (const [key, value] of Object.entries(tree.attributes)) {
-    if (blockedAttr.test(key) || key === 'href' || key === 'newWindow' ||
-        (key === 'xmlns' && value !== 'http://www.w3.org/2000/svg')) continue;
-    if (key === 'src' && (tree.name !== 'img' || !localImage.test(value))) continue;
-    if (key === 'style') {
+    const lower = key.toLowerCase();
+    if (blockedAttr.test(key) || lower === 'href' || lower === 'newwindow' ||
+        (lower === 'xmlns' && value !== 'http://www.w3.org/2000/svg')) continue;
+    if (lower === 'src' && (tree.name !== 'img' || !localImage.test(value))) continue;
+    if (lower === 'style') {
       attributes.style = Object.fromEntries(Object.entries(value || {}).filter(([prop, css]) =>
         /^[a-zA-Z][a-zA-Z0-9]*$/.test(prop) && typeof css === 'string' &&
         !/[\\@]|url\s*\(|(?:image-set|expression)\s*\(/i.test(css)));
       continue;
     }
-    if (['fill','stroke','filter','mask','clip-path'].includes(key) && /url\s*\(/i.test(value)) continue;
+    if (['fill','stroke','filter','mask','clip-path'].includes(lower) && /[\\@]|url\s*\(/i.test(value)) continue;
     attributes[key] = value;
   }
   out.attributes = attributes;
   return out;
 }
 
-let doc, current = 1, zoom = 1, generation = 0;
+let doc, loadingTask, workerObjectUrl, current = 1, zoom = 1, generation = 0;
+const maxBytes = 32 * 1024 * 1024;
+const workerModule = new URL('pdf.worker.min.mjs', vendor).href;
+
+function installPromiseCompatibility(scope) {
+  if (typeof scope.Promise.withResolvers === 'function') return;
+  Object.defineProperty(scope.Promise, 'withResolvers', {
+    configurable: true, writable: true,
+    value: function () {
+      let resolve, reject;
+      const promise = new this((yes, no) => { resolve = yes; reject = no; });
+      return { promise, resolve, reject };
+    }
+  });
+}
+installPromiseCompatibility(globalThis);
+
+// Fetch bundled sources in the owning WebView. Dedicated Worker network and URL
+// interception semantics differ between WebView versions. The worker starts
+// directly from already-verified APK bytes; it never has to reach a local host.
+async function bootBundledWorker() {
+  const response = await fetch(workerModule);
+  if (!response.ok) throw Error('Bundled worker unavailable');
+  const workerSource = await response.text();
+  workerObjectUrl = URL.createObjectURL(new Blob([
+    '(' + installPromiseCompatibility.toString() + ')(globalThis);\n',
+    workerSource
+  ], { type: 'text/javascript' }));
+  GlobalWorkerOptions.workerSrc = workerObjectUrl;
+}
+
+async function readOriginal(source) {
+  const response = await fetch(source);
+  if (!response.ok) throw Error('Original file unavailable');
+  const reader = response.body?.getReader();
+  if (!reader) throw Error('This Android System WebView cannot stream the original');
+  const parts = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw new RangeError('Form exceeds the 32 MB offline preview limit');
+      parts.push(value);
+    }
+  } catch (failure) {
+    await reader.cancel().catch(() => {});
+    throw failure;
+  }
+  const data = new Uint8Array(size);
+  let start = 0;
+  for (const part of parts) { data.set(part, start); start += part.byteLength; }
+  return data;
+}
 function controls() {
   q('prev').disabled = !doc || current <= 1;
   q('next').disabled = !doc || current >= doc.numPages;
@@ -66,6 +121,7 @@ async function renderPage() {
     paper.style.width = vp.width + 'px';
     paper.style.height = vp.height + 'px';
     paper.replaceChildren(layer);
+    paper.dataset.renderedPage = String(current);
     note('');
   } catch {
     if (ticket !== generation) return;
@@ -79,15 +135,25 @@ q('out').onclick = () => { zoom = Math.max(.75, zoom - .25); renderPage(); };
 q('in').onclick = () => { zoom = Math.min(2.5, zoom + .25); renderPage(); };
 q('fit').onclick = () => { zoom = 1; scroller.scrollLeft = 0; renderPage(); };
 window.addEventListener('resize', renderPage);
-window.addEventListener('pagehide', () => { generation++; doc?.destroy().catch(() => {}); });
+window.addEventListener('pagehide', () => {
+  generation++;
+  if (loadingTask) loadingTask.destroy().catch(() => {});
+  if (workerObjectUrl) URL.revokeObjectURL(workerObjectUrl);
+});
 try {
   const source = new URLSearchParams(location.search).get('source');
   if (!/^\/document\/[0-9a-f-]{36}$/.test(source || '')) throw Error('Invalid local source');
-  doc = await getDocument({
-    url: source, enableXfa: true, isEvalSupported: false, disableRange: true,
-    disableAutoFetch: true, cMapUrl: new URL('cmaps/', vendor).href, cMapPacked: true,
+  status.dataset.stage = 'loading';
+  await bootBundledWorker();
+  const data = await readOriginal(source);
+  note('Preparing the form layout offline…');
+  loadingTask = getDocument({
+    data, enableXfa: true, isEvalSupported: false, useWorkerFetch: false,
+    isOffscreenCanvasSupported: false, isImageDecoderSupported: false,
+    cMapUrl: new URL('cmaps/', vendor).href, cMapPacked: true,
     standardFontDataUrl: new URL('standard_fonts/', vendor).href
-  }).promise;
+  });
+  doc = await loadingTask.promise;
   if (!doc.isPureXfa) {
     await doc.destroy();
     doc = null;
@@ -95,6 +161,8 @@ try {
   } else {
     await renderPage();
   }
-} catch {
-  note('This form format could not be opened offline. Share the original to open it in a compatible desktop reader.');
+} catch (failure) {
+  note(failure instanceof RangeError
+    ? 'This form is too large for the 32 MB offline preview. Share the original to open it in a compatible desktop reader.'
+    : 'This form could not be opened offline. Update Android System WebView or share the original to open it in a compatible desktop reader.');
 }

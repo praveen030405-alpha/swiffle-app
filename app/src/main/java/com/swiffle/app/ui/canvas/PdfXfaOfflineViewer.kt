@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.webkit.WebResourceError
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -33,12 +34,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
-private const val XFA_HOST = "swiffle-xfa.invalid"
+private const val XFA_HOST = "appassets.androidplatform.net"
 private const val XFA_START = "https://$XFA_HOST/index.html"
 
 /** A separate web rendering surface, with no bridge or remote content. */
@@ -105,6 +107,10 @@ private fun createOfflineXfaView(context: Context, uri: Uri, onRendererFailed: (
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
                 interceptXfaRequest(context, request, uri, pdfPath)
 
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) onRendererFailed()
+            }
+
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 (view.parent as? android.view.ViewGroup)?.removeView(view)
                 onRendererFailed()
@@ -129,12 +135,12 @@ private fun interceptXfaRequest(
     return try {
         if (path == pdfPath) {
             if (source.scheme !in listOf("content", "file")) return blockedXfaResource()
-            val stream = context.contentResolver.openInputStream(source) ?: return blockedXfaResource()
+            val stream = openXfaOriginal(context, source) ?: return blockedXfaResource()
             WebResourceResponse("application/pdf", null, 200, "OK", mapOf("Cache-Control" to "no-store"), stream)
         } else {
             val mime = when {
                 path == "/index.html" -> "text/html"
-                path == "/preview.mjs" ||
+                path == "/preview.mjs" || path == "/bootstrap.js" ||
                     path == "/vendor/pdf.min.mjs" ||
                     path == "/vendor/pdf.worker.min.mjs" -> "text/javascript"
                 path == "/vendor/xfa-viewer.css" -> "text/css"
@@ -157,6 +163,22 @@ private fun interceptXfaRequest(
     } catch (_: SecurityException) {
         blockedXfaResource()
     }
+}
+
+/** The same private source precedence as the regular reader; never expose these paths to WebView. */
+private fun openXfaOriginal(context: Context, uri: Uri): InputStream? {
+    val key = uri.hashCode().toUInt()
+    val candidates = listOfNotNull(
+        File(context.filesDir, "recent_vault/vault_$key.pdf"),
+        if (uri.scheme == "file") uri.path?.let(::File) else null,
+        File(context.cacheDir, "swiffle_doc_$key.pdf")
+    )
+    for (file in candidates) {
+        if (file.isFile && file.canRead() && file.length() > 0) {
+            runCatching { file.inputStream() }.getOrNull()?.let { return it }
+        }
+    }
+    return context.contentResolver.openInputStream(uri)
 }
 
 /** Read one vetted bundled member; never unpack paths supplied by a document. */

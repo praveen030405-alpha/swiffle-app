@@ -1,0 +1,178 @@
+package com.swiffle.app.ui.canvas
+
+import android.content.Intent
+import android.view.View
+import android.webkit.WebView
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.core.content.FileProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDStream
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import org.hamcrest.Matcher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Rule
+import org.junit.Test
+
+class PdfXfaOfflineViewerTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun androidReaderOpensOfflineDynamicXfaPagesAndSavedValuesReadOnly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context)
+        val original = File.createTempFile("offline-xfa-test", ".pdf", context.cacheDir)
+        try {
+            writeSyntheticDynamicXfa(original)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", original)
+            val intent = Intent(Intent.ACTION_VIEW, uri, context, PdfViewerActivity::class.java)
+                .setDataAndType(uri, "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ActivityScenario.launch<PdfViewerActivity>(intent).use {
+                compose.waitUntil(timeoutMillis = 22000) {
+                    compose.onAllNodesWithText("Preview form").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Preview form").performClick()
+                expectRenderedPage(1, "SAVED-XFA-VALUE-139")
+                evaluateInReaderDialog("document.getElementById('next').click()")
+                expectRenderedPage(2, "SAVED-XFA-VALUE-607")
+                val oldWidth = evaluateInReaderDialog("document.getElementById('paper').clientWidth")!!.toInt()
+                evaluateInReaderDialog("document.getElementById('in').click()")
+                awaitBrowserCondition("document.getElementById('paper').clientWidth > $oldWidth")
+                compose.onNodeWithText("Close").performClick()
+            }
+        } finally {
+            original.delete()
+        }
+    }
+
+    private fun expectRenderedPage(page: Int, expected: String) {
+        awaitBrowserCondition(
+            """
+                document.getElementById('paper').dataset.renderedPage === '$page' &&
+                document.getElementById('count').textContent === '$page / 2' &&
+                [...document.querySelectorAll('.xfaLayer input')].some(
+                    field => field.value === '$expected' && field.readOnly
+                ) && !document.querySelector('.xfaLayer a[href]')
+            """.trimIndent()
+        )
+    }
+
+    private fun awaitBrowserCondition(condition: String) {
+        val deadline = android.os.SystemClock.uptimeMillis() + 35000
+        do {
+            if (evaluateInReaderDialog(condition) == "true") return
+            Thread.sleep(120)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        val status = evaluateInReaderDialog("document.getElementById('status').textContent")
+        assertEquals("Expected XFA page to become usable; viewer status: $status",
+            "true", evaluateInReaderDialog(condition))
+    }
+
+    private fun evaluateInReaderDialog(script: String): String? {
+        val result = AtomicReference<String>()
+        val complete = CountDownLatch(1)
+        onView(isAssignableFrom(WebView::class.java)).inRoot(isDialog()).perform(object : ViewAction {
+            override fun getConstraints(): Matcher<View> = isAssignableFrom(WebView::class.java)
+            override fun getDescription(): String = "Inspect the local XFA preview DOM"
+            override fun perform(uiController: UiController, view: View) {
+                (view as WebView).evaluateJavascript(script) {
+                    result.set(it)
+                    complete.countDown()
+                }
+            }
+        })
+        assertEquals(true, complete.await(5, TimeUnit.SECONDS))
+        val output = result.get()
+        assertNotNull(output)
+        return output
+    }
+
+    private fun writeSyntheticDynamicXfa(destination: File) {
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            PDPageContentStream(document, page).use { stream ->
+                stream.beginText()
+                stream.setFont(PDType1Font.HELVETICA, 11f)
+                stream.newLineAtOffset(35f, 735f)
+                stream.showText("Please wait...")
+                stream.newLineAtOffset(0f, -20f)
+                stream.showText("Your PDF viewer may not be able to display this type of document.")
+                stream.newLineAtOffset(0f, -20f)
+                stream.showText("You can upgrade Adobe Acrobat Reader.")
+                stream.endText()
+            }
+            val packets = COSArray()
+            fun packet(label: String, xml: String) {
+                val data = PDStream(document)
+                data.createOutputStream().use { it.write(xml.toByteArray(Charsets.UTF_8)) }
+                packets.add(COSString(label))
+                packets.add(data.cosObject)
+            }
+            packet("preamble", """<?xml version="1.0" encoding="UTF-8"?><xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">""")
+            packet("template", TEST_TEMPLATE)
+            packet(
+                "datasets",
+                """<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1>
+                    <First><field1>SAVED-XFA-VALUE-139</field1></First>
+                    <Second><field2>SAVED-XFA-VALUE-607</field2></Second>
+                    </form1></xfa:data></xfa:datasets>""".trimIndent()
+            )
+            packet("postamble", "</xdp:xdp>")
+            val form = COSDictionary().apply {
+                setItem(COSName.FIELDS, COSArray())
+                setItem(COSName.getPDFName("XFA"), packets)
+            }
+            document.documentCatalog.cosObject.apply {
+                setItem(COSName.ACRO_FORM, form)
+                setBoolean(COSName.getPDFName("NeedsRendering"), true)
+            }
+            document.save(destination)
+        }
+    }
+
+    private companion object {
+        val TEST_TEMPLATE = """
+            <template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+              <subform name="form1" layout="tb" locale="en_US">
+                <pageSet><pageArea name="Page1" id="Page1">
+                  <contentArea x="18pt" y="18pt" w="576pt" h="756pt"/>
+                  <medium stock="default" short="612pt" long="792pt"/>
+                </pageArea></pageSet>
+                <subform name="First" w="576pt" layout="tb">
+                  <draw name="FirstHeading" w="250pt" h="35pt"><font size="18pt"/><value><text>First form</text></value></draw>
+                  <field name="field1" w="300pt" h="40pt"><font typeface="Helvetica" size="14pt"/><ui><textEdit/></ui>
+                    <value><text>DEFAULT-XFA-VALUE-ONE</text></value></field>
+                </subform>
+                <subform name="Second" w="576pt" layout="tb">
+                  <breakBefore targetType="pageArea" target="#Page1" startNew="1"/>
+                  <draw name="SecondHeading" w="250pt" h="35pt"><font size="18pt"/><value><text>Second form</text></value></draw>
+                  <field name="field2" w="300pt" h="40pt"><font typeface="Helvetica" size="14pt"/><ui><textEdit/></ui>
+                    <value><text>DEFAULT-XFA-VALUE-TWO</text></value></field>
+                </subform>
+              </subform>
+            </template>
+        """.trimIndent()
+    }
+}

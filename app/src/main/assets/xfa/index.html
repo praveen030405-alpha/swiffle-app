@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src data: blob:; font-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src blob:; connect-src 'self'; img-src data: blob:; font-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Swiffle XFA preview</title>
 <link rel="stylesheet" href="./vendor/xfa-viewer.css">
 <style>
@@ -28,8 +28,9 @@ button:disabled { opacity: .48; }
   <button id="fit" disabled>Fit</button>
   <button id="in" disabled aria-label="Zoom in">+</button>
 </nav>
-<p id="status" role="status">Opening the form offline…</p>
+<p id="status" role="status" data-stage="boot">Opening the form offline…</p>
 <main id="scroll" aria-label="XFA form page"><div id="paper"></div></main>
+<script src="./bootstrap.js"></script>
 <script type="module" src="./preview.mjs"></script>
 </body>
 </html>
