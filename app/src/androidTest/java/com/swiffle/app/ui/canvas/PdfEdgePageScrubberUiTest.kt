@@ -65,12 +65,15 @@ class PdfEdgePageScrubberUiTest {
     @Test fun readerPageNumberShowsOnlyCurrentPageAndOpensTheExistingJumpSheet() {
         val pdf = File.createTempFile("scrubber", ".pdf", compose.activity.cacheDir)
         try {
-            PdfDocument().use { doc ->
+            val doc = PdfDocument()
+            try {
                 for (number in 1..10) {
                     val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, number).create())
                     doc.finishPage(page)
                 }
                 pdf.outputStream().use(doc::writeTo)
+            } finally {
+                doc.close()
             }
             compose.setContent {
                 OrigamiPDFTheme(darkTheme = false) {
