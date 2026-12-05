@@ -209,7 +209,7 @@ def verify_bookmarks(prefix):
     # First visible bookmark cap in the fixed fixture/device geometry.
     adb("shell", "input", "tap", "674", "239")
     time.sleep(0.35)
-    tap("Pages, show thumbnails")
+    tap("Page navigator")
     tap("Bookmarks")
     capture(prefix + "-saved-bookmark", "~Page 1, current page")
     tap("~Page 1, current page")
@@ -218,7 +218,7 @@ def verify_bookmarks(prefix):
 
 def review(prefix):
     capture(prefix + "-dock", "~Go to page, current page")
-    tap("Pages, show thumbnails")
+    tap("Page navigator")
     capture(prefix + "-pages", "Page navigator")
     find(("~Page 1, current page",))
     tap("Close Page navigator")

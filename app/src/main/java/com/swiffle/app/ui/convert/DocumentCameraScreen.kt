@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -46,8 +48,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -85,7 +85,10 @@ data class DetectedQuad(
     val isDetected: Boolean = false
 )
 
-private fun analyzeFrameForDocument(
+private data class FrameEdge(val along: Float, val across: Float, val strength: Int)
+private data class FrameLine(val slope: Float, val intercept: Float)
+
+internal fun analyzeFrameForDocument(
     buffer: java.nio.ByteBuffer,
     width: Int,
     height: Int,
@@ -93,143 +96,99 @@ private fun analyzeFrameForDocument(
     pixelStride: Int,
     rotationDegrees: Int
 ): DetectedQuad {
-    // High-resolution 96x96 sampling grid
-    val gridDim = 96
-    val lum = IntArray(gridDim * gridDim)
-
-    var minL = 255
-    var maxL = 0
-
-    for (gy in 0 until gridDim) {
-        val sy = (gy * height / gridDim).coerceIn(0, height - 1)
-        val rowOffset = sy * rowStride
-        for (gx in 0 until gridDim) {
-            val sx = (gx * width / gridDim).coerceIn(0, width - 1)
-            val index = rowOffset + sx * pixelStride
-            if (index < buffer.limit()) {
-                val v = buffer.get(index).toInt() and 0xFF
-                lum[gy * gridDim + gx] = v
-                if (v < minL) minL = v
-                if (v > maxL) maxL = v
-            }
-        }
+    if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride <= 0) return DetectedQuad()
+    val grid = 120
+    val high = grid - 1
+    val gray = IntArray(grid * grid)
+    var lowLuma = 255
+    var highLuma = 0
+    val start = buffer.position()
+    for (y in 0 until grid) for (x in 0 until grid) {
+        val i = start + (y * height / grid) * rowStride + (x * width / grid) * pixelStride
+        if (i !in start until buffer.limit()) return DetectedQuad()
+        val luma = buffer.get(i).toInt() and 255
+        gray[y * grid + x] = luma
+        lowLuma = minOf(lowLuma, luma)
+        highLuma = maxOf(highLuma, luma)
     }
-
-    // Dynamic contrast adaptation: adjusts to ambient indoor/desk lighting
-    val dynamicRange = maxL - minL
-    val edgeThreshold = (dynamicRange * 0.16f).toInt().coerceIn(12, 26)
-
-    fun getScreenLum(normX: Float, normY: Float): Int {
+    val dynamicRange = highLuma - lowLuma
+    if (dynamicRange < 40) return DetectedQuad()
+    val minimumEdge = (dynamicRange * 0.16f).toInt().coerceIn(17, 34)
+    fun lum(px: Float, py: Float): Int {
+        val x = (px * high).toInt().coerceIn(0, high)
+        val y = (py * high).toInt().coerceIn(0, high)
         return when (rotationDegrees) {
-            90 -> {
-                val rotX = (normY * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val rotY = ((1f - normX) * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[rotY * gridDim + rotX]
+            90 -> gray[(high - x) * grid + y]
+            180 -> gray[(high - y) * grid + (high - x)]
+            270 -> gray[x * grid + (high - y)]
+            else -> gray[y * grid + x]
+        }
+    }
+    val scanlines = floatArrayOf(.16f, .235f, .31f, .405f, .50f, .595f, .69f, .765f, .84f)
+    fun probe(verticalEdge: Boolean, fromFarEdge: Boolean): List<FrameEdge> = buildList {
+        for (along in scanlines) {
+            fun read(inward: Float): Int {
+                val across = if (fromFarEdge) 1f - inward else inward
+                return if (verticalEdge) lum(across, along) else lum(along, across)
             }
-            270 -> {
-                val rotX = ((1f - normY) * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val rotY = (normX * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[rotY * gridDim + rotX]
-            }
-            else -> {
-                val gx = (normX * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                val gy = (normY * (gridDim - 1)).toInt().coerceIn(0, gridDim - 1)
-                lum[gy * gridDim + gx]
+            for (step in 3..52) {
+                val before = (step - 1) / grid.toFloat()
+                val after = (step + 1) / grid.toFloat()
+                val strength = read(after) - read(before)
+                if (kotlin.math.abs(strength) < minimumEdge) continue
+                // Require a narrow, lasting transition, not a lone bright pixel.
+                val shoulder = read((step + 3) / grid.toFloat()) - read((step - 2) / grid.toFloat())
+                if (kotlin.math.abs(shoulder) < minimumEdge || shoulder * strength <= 0) continue
+                val position = step / grid.toFloat()
+                add(FrameEdge(along, if (fromFarEdge) 1f - position else position, strength))
+                break
             }
         }
     }
-
-    // Multi-scanline radial edge search (7 lines per side)
-    val testPoints = floatArrayOf(0.18f, 0.28f, 0.38f, 0.50f, 0.62f, 0.72f, 0.82f)
-    val leftEdges = mutableListOf<Float>()
-    val rightEdges = mutableListOf<Float>()
-    val topEdges = mutableListOf<Float>()
-    val bottomEdges = mutableListOf<Float>()
-
-    // Horizontal scanlines for Left and Right boundaries
-    for (y in testPoints) {
-        var prev = getScreenLum(0.04f, y)
-        for (step in 6..44) {
-            val x = step / 100f
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                leftEdges.add(x)
-                break
-            }
-            prev = curr
+    val sides = listOf(probe(true, false), probe(false, false), probe(true, true), probe(false, true))
+    val positive = sides.sumOf { side -> side.count { it.strength > 0 } }
+    val isLightPage = positive * 2 >= sides.sumOf { it.size }
+    fun fit(samples: List<FrameEdge>): FrameLine? {
+        val same = samples.filter { (it.strength > 0) == isLightPage }
+        if (same.size < 4) return null
+        var inliers = emptyList<FrameEdge>()
+        for (i in same.indices) for (j in i + 1 until same.size) {
+            val first = same[i]
+            val second = same[j]
+            if (second.along - first.along < .21f) continue
+            val gradient = (second.across - first.across) / (second.along - first.along)
+            if (kotlin.math.abs(gradient) > .60f) continue
+            val base = first.across - gradient * first.along
+            val candidate = same.filter { kotlin.math.abs(gradient * it.along + base - it.across) < .025f }
+            if (candidate.size > inliers.size) inliers = candidate
         }
-
-        prev = getScreenLum(0.96f, y)
-        for (step in 6..44) {
-            val x = 1f - (step / 100f)
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                rightEdges.add(x)
-                break
-            }
-            prev = curr
-        }
+        if (inliers.size < 4 || inliers.last().along - inliers.first().along < .26f) return null
+        val x = inliers.map { it.along }.average().toFloat()
+        val y = inliers.map { it.across }.average().toFloat()
+        val variance = inliers.sumOf { ((it.along - x) * (it.along - x)).toDouble() }.toFloat()
+        if (variance <= .0001f) return null
+        val slope = inliers.sumOf { ((it.along - x) * (it.across - y)).toDouble() }.toFloat() / variance
+        return FrameLine(slope, y - slope * x)
     }
-
-    // Vertical scanlines for Top and Bottom boundaries
-    for (x in testPoints) {
-        var prev = getScreenLum(x, 0.08f)
-        for (step in 8..44) {
-            val y = step / 100f
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                topEdges.add(y)
-                break
-            }
-            prev = curr
-        }
-
-        prev = getScreenLum(x, 0.92f)
-        for (step in 8..44) {
-            val y = 1f - (step / 100f)
-            val curr = getScreenLum(x, y)
-            if (kotlin.math.abs(curr - prev) >= edgeThreshold) {
-                bottomEdges.add(y)
-                break
-            }
-            prev = curr
-        }
+    val left = fit(sides[0]) ?: return DetectedQuad()
+    val top = fit(sides[1]) ?: return DetectedQuad()
+    val right = fit(sides[2]) ?: return DetectedQuad()
+    val bottom = fit(sides[3]) ?: return DetectedQuad()
+    fun intersection(vertical: FrameLine, horizontal: FrameLine): Offset {
+        val x = (vertical.slope * horizontal.intercept + vertical.intercept) /
+            (1f - vertical.slope * horizontal.slope)
+        return Offset(x, horizontal.slope * x + horizontal.intercept)
     }
-
-    // Robust multi-side boundary convergence (require at least 2 edges on each side)
-    if (leftEdges.size >= 2 && rightEdges.size >= 2 && topEdges.size >= 2 && bottomEdges.size >= 2) {
-        leftEdges.sort()
-        rightEdges.sort()
-        topEdges.sort()
-        bottomEdges.sort()
-
-        // Use median to reject corner shadows or finger clipping
-        val foundLeft = leftEdges[leftEdges.size / 2].coerceIn(0.05f, 0.40f)
-        val foundRight = rightEdges[rightEdges.size / 2].coerceIn(0.60f, 0.95f)
-        val foundTop = topEdges[topEdges.size / 2].coerceIn(0.08f, 0.42f)
-        val foundBottom = bottomEdges[bottomEdges.size / 2].coerceIn(0.58f, 0.92f)
-
-        val docWidth = foundRight - foundLeft
-        val docHeight = foundBottom - foundTop
-
-        if (docWidth >= 0.28f && docHeight >= 0.28f) {
-            // Perspective corner fitting: top width vs bottom width
-            val leftTop = leftEdges.first().coerceIn(foundLeft - 0.04f, foundLeft + 0.04f)
-            val leftBottom = leftEdges.last().coerceIn(foundLeft - 0.04f, foundLeft + 0.04f)
-            val rightTop = rightEdges.first().coerceIn(foundRight - 0.04f, foundRight + 0.04f)
-            val rightBottom = rightEdges.last().coerceIn(foundRight - 0.04f, foundRight + 0.04f)
-
-            return DetectedQuad(
-                pTL = Offset(leftTop, foundTop),
-                pTR = Offset(rightTop, foundTop),
-                pBR = Offset(rightBottom, foundBottom),
-                pBL = Offset(leftBottom, foundBottom),
-                isDetected = true
-            )
-        }
-    }
-
-    return DetectedQuad(isDetected = false)
+    val tl = intersection(left, top)
+    val tr = intersection(right, top)
+    val br = intersection(right, bottom)
+    val bl = intersection(left, bottom)
+    val points = listOf(tl, tr, br, bl)
+    if (!points.all { it.x in 0.018f..0.982f && it.y in 0.018f..0.982f } ||
+        minOf(tr.x - tl.x, br.x - bl.x, bl.y - tl.y, br.y - tr.y) < .29f ||
+        !ScanPerspective.valid(points)
+    ) return DetectedQuad()
+    return DetectedQuad(tl, tr, br, bl, true)
 }
 
 @Composable
@@ -262,7 +221,6 @@ fun FluentCameraScannerSheet(
     var cameraError by remember { mutableStateOf(false) }
     var cameraGeneration by remember { mutableIntStateOf(0) }
     var waitingForDifferentPage by remember { mutableStateOf(false) }
-    var lastCaptureQuad by remember { mutableStateOf<DetectedQuad?>(null) }
     var isAutoCapture by remember { mutableStateOf(false) }
     var capturedCount by remember { mutableIntStateOf(0) }
     var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
@@ -289,10 +247,9 @@ fun FluentCameraScannerSheet(
     // Dynamic Document Detection & Tracking
     var detectedQuad by remember { mutableStateOf(DetectedQuad()) }
     var consecutiveDetections by remember { mutableIntStateOf(0) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val scanGate = remember { ScanAutoCaptureGate() }
     var isDocStable by remember { mutableStateOf(false) }
-    var stableStartTime by remember { mutableLongStateOf(0L) }
-    var lastAutoCaptureTime by remember { mutableLongStateOf(0L) }
-    var previousQuad by remember { mutableStateOf<DetectedQuad?>(null) }
 
     // Subtle White Camera Shutter Flash Animation
     val flashAnim = remember { Animatable(0f) }
@@ -364,15 +321,15 @@ fun FluentCameraScannerSheet(
     fun triggerPhotoCapture() {
         val ic = imageCapture ?: return
         if (isCapturingNow || pendingScan != null || launchingAutoCrop || !active.get()) return
-        lastCaptureQuad = detectedQuad.takeIf { it.isDetected }
-        waitingForDifferentPage = lastCaptureQuad != null
+        scanGate.captured(detectedQuad, android.os.SystemClock.elapsedRealtime())
+        waitingForDifferentPage = detectedQuad.isDetected
         isCapturingNow = true
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
         // Shutter flash scrim (180ms)
         coroutineScope.launch {
-            flashAnim.snapTo(0.85f)
-            flashAnim.animateTo(0f, animationSpec = tween(180, easing = LinearOutSlowInEasing))
+            flashAnim.snapTo(0.36f)
+            flashAnim.animateTo(0f, animationSpec = tween(150, easing = LinearOutSlowInEasing))
         }
 
         val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -391,6 +348,7 @@ fun FluentCameraScannerSheet(
                     photoFile.delete()
                     isCapturingNow = false
                     waitingForDifferentPage = false
+                    scanGate.retake(android.os.SystemClock.elapsedRealtime())
                     Toast.makeText(context, "Could not open the captured image. Try again.", Toast.LENGTH_SHORT).show()
                     return
                 }
@@ -404,6 +362,7 @@ fun FluentCameraScannerSheet(
                 if (!active.get()) return
                 isCapturingNow = false
                 waitingForDifferentPage = false
+                scanGate.retake(android.os.SystemClock.elapsedRealtime())
                 Toast.makeText(context, "Could not capture the page. Try again.", Toast.LENGTH_SHORT).show()
             }
         })
@@ -418,76 +377,54 @@ fun FluentCameraScannerSheet(
         hasTorch = false
         isTorchOn = false
         detectedQuad = DetectedQuad()
+        consecutiveDetections = 0
+        waitingForDifferentPage = false
+        scanGate.retake(android.os.SystemClock.elapsedRealtime())
         cameraGeneration++
     }
 
-    // Auto-capture watcher
-    LaunchedEffect(detectedQuad, isAutoCapture, isCapturingNow, launchingAutoCrop, pendingScan) {
-        if (!isAutoCapture || isCapturingNow || launchingAutoCrop || pendingScan != null) {
-            isDocStable = false
-            stableStartTime = 0L
-            return@LaunchedEffect
+    fun onAnalysisFrame(raw: DetectedQuad?, frameWidth: Int, frameHeight: Int, timestamp: Long) {
+        if (isCapturingNow || pendingScan != null || launchingAutoCrop) {
+            scanGate.resetHold()
+            return
         }
-
-        if (waitingForDifferentPage) {
-            val prior = lastCaptureQuad
-            if (!detectedQuad.isDetected ||
-                (prior != null && (detectedQuad.pTL - prior.pTL).getDistance() +
-                    (detectedQuad.pBR - prior.pBR).getDistance() > 0.14f)
-            ) waitingForDifferentPage = false
-            isDocStable = false
-            stableStartTime = 0L
-            return@LaunchedEffect
-        }
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastAutoCaptureTime < 2400L) {
-            isDocStable = false
-            return@LaunchedEffect
-        }
-
-        if (detectedQuad.isDetected) {
-            val prior = previousQuad
-            previousQuad = detectedQuad
-            val change = prior?.let {
-                maxOf(
-                    (detectedQuad.pTL - it.pTL).getDistance(),
-                    (detectedQuad.pTR - it.pTR).getDistance(),
-                    (detectedQuad.pBR - it.pBR).getDistance(),
-                    (detectedQuad.pBL - it.pBL).getDistance()
-                )
-            } ?: Float.POSITIVE_INFINITY
-
-            if (change < 0.025f) {
-                if (stableStartTime == 0L) {
-                    stableStartTime = now
-                } else if (now - stableStartTime >= 700L) {
-                    isDocStable = true
-                    lastAutoCaptureTime = now
-                    stableStartTime = 0L
-                    triggerPhotoCapture()
-                } else {
-                    isDocStable = (now - stableStartTime >= 300L)
-                }
-            } else {
-                stableStartTime = now
-                isDocStable = false
+        val width = previewSize.width.toFloat()
+        val height = previewSize.height.toFloat()
+        // Project the rotated analysis image into the center-cropped preview.
+        val frame = if (raw?.isDetected == true && width > 0f && height > 0f && frameWidth > 0 && frameHeight > 0) {
+            val scale = maxOf(width / frameWidth, height / frameHeight)
+            val scaledWidth = frameWidth * scale
+            val scaledHeight = frameHeight * scale
+            fun project(p: Offset) = Offset(
+                (p.x * scaledWidth - (scaledWidth - width) / 2f) / width,
+                (p.y * scaledHeight - (scaledHeight - height) / 2f) / height
+            )
+            DetectedQuad(project(raw.pTL), project(raw.pTR), project(raw.pBR), project(raw.pBL), true)
+                .takeIf { quad -> quad.points().all { it.x in 0.018f..0.982f && it.y in 0.018f..0.982f } }
+        } else null
+        consecutiveDetections = if (frame != null) (consecutiveDetections + 1).coerceAtMost(2) else 0
+        val confirmed = frame?.takeIf { consecutiveDetections >= 2 }
+        val lastShown = detectedQuad
+        detectedQuad = when {
+            confirmed == null -> DetectedQuad()
+            !lastShown.isDetected -> confirmed
+            else -> {
+                fun follow(a: Offset, b: Offset) = a + (b - a) * .76f
+                DetectedQuad(follow(lastShown.pTL, confirmed.pTL), follow(lastShown.pTR, confirmed.pTR),
+                    follow(lastShown.pBR, confirmed.pBR), follow(lastShown.pBL, confirmed.pBL), true)
             }
-        } else {
-            previousQuad = null
-            isDocStable = false
-            stableStartTime = 0L
         }
+        val stale = android.os.SystemClock.elapsedRealtime() - timestamp > 230
+        if (!isAutoCapture || stale || imageCapture == null) {
+            isDocStable = false
+            scanGate.resetHold()
+            return
+        }
+        val readiness = scanGate.observe(confirmed, timestamp)
+        waitingForDifferentPage = readiness == ScanReadiness.CHANGE_PAGE
+        isDocStable = readiness == ScanReadiness.STEADY || readiness == ScanReadiness.CAPTURE
+        if (readiness == ScanReadiness.CAPTURE) triggerPhotoCapture()
     }
-
-    // Smooth physics springs for live corners
-    val animTLX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTL.x else 0.10f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "tlx")
-    val animTLY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTL.y else 0.18f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "tly")
-    val animTRX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTR.x else 0.90f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "trx")
-    val animTRY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pTR.y else 0.18f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "try")
-    val animBRX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBR.x else 0.90f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "brx")
-    val animBRY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBR.y else 0.82f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "bry")
-    val animBLX by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBL.x else 0.10f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "blx")
-    val animBLY by animateFloatAsState(if (detectedQuad.isDetected) detectedQuad.pBL.y else 0.82f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "bly")
 
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 500
@@ -500,7 +437,7 @@ fun FluentCameraScannerSheet(
         waitingForDifferentPage && isAutoCapture -> "Move to the next page"
         isDocStable && isAutoCapture -> "Hold steady"
         detectedQuad.isDetected -> "Edges detected"
-        else -> "Fit the page inside the guides"
+        else -> "Point the camera at a page"
     }
 
     Box(Modifier.fillMaxSize().background(chrome)) {
@@ -531,6 +468,7 @@ fun FluentCameraScannerSheet(
             TextButton(
                 onClick = {
                     isAutoCapture = !isAutoCapture
+                    scanGate.resetHold()
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 enabled = !isCapturingNow && imageCapture != null,
@@ -562,6 +500,7 @@ fun FluentCameraScannerSheet(
                 .weight(1f)
                 .fillMaxWidth()
                 .clipToBounds()
+                .onSizeChanged { previewSize = it }
                 .background(Color.Black)
         ) {
 
@@ -573,6 +512,7 @@ fun FluentCameraScannerSheet(
                         // TextureView lets the smooth Compose route transition keep the preview
                         // clipped and composited with guides instead of punching through it.
                         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
                     }
                     val camFuture = ProcessCameraProvider.getInstance(ctx)
                     camFuture.addListener({
@@ -592,31 +532,35 @@ fun FluentCameraScannerSheet(
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                             .build()
 
+                        val mainExecutor = ContextCompat.getMainExecutor(ctx)
+                        var lastAnalyzedAt = 0L  // Only accessed by the single analysis executor.
                         analysis.setAnalyzer(analysisExecutor) { imageProxy ->
                             try {
-                                if (scanUnderReview.get()) return@setAnalyzer
-                                val img = imageProxy.image
-                                if (img != null && img.planes.isNotEmpty()) {
-                                    val plane = img.planes[0]
-                                    val quad = analyzeFrameForDocument(
-                                        plane.buffer,
-                                        imageProxy.width,
-                                        imageProxy.height,
-                                        plane.rowStride,
-                                        plane.pixelStride,
-                                        imageProxy.imageInfo.rotationDegrees
-                                    )
-                                    if (quad.isDetected) {
-                                        consecutiveDetections++
-                                        if (consecutiveDetections >= 2) {
-                                            detectedQuad = quad
-                                        }
-                                    } else {
-                                        consecutiveDetections = 0
-                                        detectedQuad = DetectedQuad(isDetected = false)
+                                if (scanUnderReview.get() || !active.get()) return@setAnalyzer
+                                val plane = imageProxy.planes.firstOrNull() ?: return@setAnalyzer
+                                val rotation = imageProxy.imageInfo.rotationDegrees
+                                val rotated = rotation == 90 || rotation == 270
+                                val frameWidth = if (rotated) imageProxy.height else imageProxy.width
+                                val frameHeight = if (rotated) imageProxy.width else imageProxy.height
+                                val whenMs = android.os.SystemClock.elapsedRealtime()
+                                if (whenMs - lastAnalyzedAt < 60) return@setAnalyzer
+                                lastAnalyzedAt = whenMs
+                                val observation = analyzeFrameForDocument(
+                                    plane.buffer, imageProxy.width, imageProxy.height,
+                                    plane.rowStride, plane.pixelStride, rotation
+                                )
+                                mainExecutor.execute {
+                                    if (active.get() && generation == cameraGeneration && !scanUnderReview.get()) {
+                                        onAnalysisFrame(observation, frameWidth, frameHeight, whenMs)
                                     }
                                 }
-                            } catch (_: Exception) {} finally {
+                            } catch (_: Exception) {
+                                mainExecutor.execute {
+                                    if (active.get() && generation == cameraGeneration && !scanUnderReview.get()) {
+                                        onAnalysisFrame(null, 0, 0, android.os.SystemClock.elapsedRealtime())
+                                    }
+                                }
+                            } finally {
                                 imageProxy.close()
                             }
                         }
@@ -642,67 +586,23 @@ fun FluentCameraScannerSheet(
                 modifier = Modifier.fillMaxSize()
             ) }
 
-            // Live Dynamic Document Contour Overlay
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                val pTL = Offset(animTLX * w, animTLY * h)
-                val pTR = Offset(animTRX * w, animTRY * h)
-                val pBR = Offset(animBRX * w, animBRY * h)
-                val pBL = Offset(animBLX * w, animBLY * h)
-
-                val docPath = Path().apply {
-                    moveTo(pTL.x, pTL.y)
-                    lineTo(pTR.x, pTR.y)
-                    lineTo(pBR.x, pBR.y)
-                    lineTo(pBL.x, pBL.y)
-                    close()
-                }
-
-                val activeColor = if (isDocStable) Color(0xFF93E3B6) else brandAccent
-
-                if (detectedQuad.isDetected) {
-                    drawPath(docPath, color = activeColor.copy(alpha = if (isDocStable) 0.11f else 0.05f))
-                    drawPath(
-                        docPath,
-                        color = activeColor,
-                        style = Stroke(width = if (isDocStable) 3.5.dp.toPx() else 2.5.dp.toPx())
-                    )
-
-                    val bracketLen = 26.dp.toPx()
-                    val sw = 3.5.dp.toPx()
-                    val bColor = activeColor
-
-                    // 4 Anchor Brackets
-                    drawLine(bColor, pTL, pTL + Offset(bracketLen, 0f), sw)
-                    drawLine(bColor, pTL, pTL + Offset(0f, bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pTL)
-                    drawCircle(bColor, 2.5.dp.toPx(), pTL)
-
-                    drawLine(bColor, pTR, pTR + Offset(-bracketLen, 0f), sw)
-                    drawLine(bColor, pTR, pTR + Offset(0f, bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pTR)
-                    drawCircle(bColor, 2.5.dp.toPx(), pTR)
-
-                    drawLine(bColor, pBR, pBR + Offset(-bracketLen, 0f), sw)
-                    drawLine(bColor, pBR, pBR + Offset(0f, -bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pBR)
-                    drawCircle(bColor, 2.5.dp.toPx(), pBR)
-
-                    drawLine(bColor, pBL, pBL + Offset(bracketLen, 0f), sw)
-                    drawLine(bColor, pBL, pBL + Offset(0f, -bracketLen), sw)
-                    drawCircle(Color.White, 4.dp.toPx(), pBL)
-                    drawCircle(bColor, 2.5.dp.toPx(), pBL)
-                } else if (!cameraError) {
-                    val corner = 20.dp.toPx()
-                    val width = 2.dp.toPx()
-                    listOf(
-                        Triple(pTL, 1f, 1f), Triple(pTR, -1f, 1f),
-                        Triple(pBR, -1f, -1f), Triple(pBL, 1f, -1f)
-                    ).forEach { (point, x, y) ->
-                        drawLine(Color.White.copy(alpha = 0.76f), point, point + Offset(x * corner, 0f), width, StrokeCap.Round)
-                        drawLine(Color.White.copy(alpha = 0.76f), point, point + Offset(0f, y * corner), width, StrokeCap.Round)
+            if (detectedQuad.isDetected && !isCapturingNow) {
+                val corners = detectedQuad.points()
+                val color = if (isDocStable) Color(0xFF93E3B6) else brandAccent
+                Canvas(Modifier.fillMaxSize()) {
+                    val pixels = corners.map { Offset(it.x * size.width, it.y * size.height) }
+                    val maxLength = 24.dp.toPx()
+                    val stroke = 2.75.dp.toPx()
+                    pixels.forEachIndexed { i, corner ->
+                        listOf(pixels[(i + 3) % 4], pixels[(i + 1) % 4]).forEach { neighbor ->
+                            val vector = neighbor - corner
+                            val length = vector.getDistance()
+                            if (length > 0.01f) {
+                                val end = corner + vector * (minOf(maxLength, length * 0.25f) / length)
+                                drawLine(Color.Black.copy(alpha = 0.82f), corner, end, stroke + 2.dp.toPx(), StrokeCap.Round)
+                                drawLine(color, corner, end, stroke, StrokeCap.Round)
+                            }
+                        }
                     }
                 }
             }
@@ -823,9 +723,7 @@ fun FluentCameraScannerSheet(
             scanUnderReview.set(false)
             candidate.file.delete()
             waitingForDifferentPage = false
-            previousQuad = null
-            stableStartTime = 0L
-            lastAutoCaptureTime = android.os.SystemClock.elapsedRealtime()
+            scanGate.retake(android.os.SystemClock.elapsedRealtime())
         }
         ScanPageReview(
             uri = candidate.uri,
@@ -844,7 +742,6 @@ fun FluentCameraScannerSheet(
                         onClose()
                     } else if (scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.FRONT) {
                         currentIdSide = IdCardSide.BACK
-                        waitingForDifferentPage = lastCaptureQuad != null
                     } else if (scannerMode == ScannerMode.ID_CARD) {
                         isAutoCapture = false
                         onClose()

@@ -1165,7 +1165,6 @@ fun PdfCanvasScreen(
     var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
     var closeAskSwiffleRequested by remember(pdfUri) { mutableStateOf(false) }
     var headerOverflowVisible by remember { mutableStateOf(false) }
-    val askSwiffleBackdrop = rememberPdfPillBackdrop(askSwiffleCloudRequest != null || headerOverflowVisible)
 
     fun dismissAskSwiffleCloud() {
         askSwiffleCloudRequest = null
@@ -1876,6 +1875,17 @@ fun PdfCanvasScreen(
     }
 
     var isUserInteracting by remember { mutableStateOf(false) }
+    var isEdgeScrubbing by remember(pdfUri) { mutableStateOf(false) }
+    var isDockZooming by remember(pdfUri) { mutableStateOf(false) }
+    // Reuse one source layer. During gestures the dock switches to tinted glass with
+    // no extra offscreen blur work; only the navigation pill is sampled when idle.
+    val dockCanSampleBackdrop = showUiBars && !isClosing && !isUserInteracting && !isEdgeScrubbing &&
+        !isDockZooming && !navigatorOpen && !showGoToPageDialog && !showDetailsDialog &&
+        !showAskSwiffleSheet && !isSearchExpanded && selectedEditableObject == null
+    val askSwiffleBackdrop = rememberPdfPillBackdrop(
+        dockCanSampleBackdrop || askSwiffleCloudRequest != null || headerOverflowVisible
+    )
+
 
 
 
@@ -1927,8 +1937,7 @@ fun PdfCanvasScreen(
 
     
 
-    fun clampY(y: Float, s: Float): Float {
-        if (!y.isFinite()) return 0f
+    fun maxDocumentScroll(s: Float): Float {
         val curPageCount = pageCount
         if (curPageCount <= 0) return 0f
 
@@ -1949,15 +1958,11 @@ fun PdfCanvasScreen(
         val currentScale = if (s.isFinite() && s > 0f) s else 1.0f
         val totalScaledHeight = lastPageBottom * currentScale
 
-        // If whole document fits on screen at current scale, lock cleanly to 0f without bounce or void
-        if (totalScaledHeight + endMargin <= screenHeight) {
-            return 0f
-        }
-
-        val maxScrollDist = (totalScaledHeight + endMargin - screenHeight).coerceAtLeast(0f)
-        return y.coerceIn(-maxScrollDist, 0f)
+        return (totalScaledHeight + endMargin - screenHeight).coerceAtLeast(0f)
     }
 
+    fun clampY(y: Float, s: Float): Float =
+        if (y.isFinite()) y.coerceIn(-maxDocumentScroll(s), 0f) else 0f
 
 
     fun scrollToPage(targetPageIdx: Int, passageY: Float? = null) {
@@ -2050,6 +2055,7 @@ fun PdfCanvasScreen(
     }
 
     suspend fun animatedZoom(targetScale: Float, pivot: Offset) {
+        if (isEdgeScrubbing) return
 
         val startScale = scale
 
@@ -2057,6 +2063,7 @@ fun PdfCanvasScreen(
 
         val startY = offsetY
 
+        isDockZooming = true
         isUserInteracting = true
 
         try {
@@ -2098,6 +2105,7 @@ fun PdfCanvasScreen(
         } finally {
 
             isUserInteracting = false
+            isDockZooming = false
 
         }
 
@@ -2757,8 +2765,8 @@ fun PdfCanvasScreen(
 
     val readingPage = visibilityStateState.value.currentPage
     // Save only the latest stable page, not every intermediate page during a fling.
-    LaunchedEffect(readingPositionKey, sourcePageOpened, pageCount, readingPage) {
-        if (sourcePageOpened && readingPage in 1..pageCount) {
+    LaunchedEffect(readingPositionKey, sourcePageOpened, pageCount, readingPage, isEdgeScrubbing) {
+        if (sourcePageOpened && readingPage in 1..pageCount && !isEdgeScrubbing) {
             delay(350)
             readingPositions.save(readingPositionKey, readingPage, pageCount)
         }
@@ -2961,7 +2969,7 @@ fun PdfCanvasScreen(
 
                 val centerPage = (latestReaderVisibility.currentPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
-                val isMoving = isUserInteracting
+                val isMoving = isUserInteracting || isEdgeScrubbing
 
                 val scrollDown = isScrollingDownwards
 
@@ -6094,7 +6102,7 @@ fun PdfCanvasScreen(
         PdfEdgePageScrubber(
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
-            visible = showUiBars && !isClosing && allowReaderScrub &&
+            visible = showUiBars && !isClosing && allowReaderScrub && !isDockZooming &&
                 !isSearchExpanded && !isEditModeActive && !navigatorOpen &&
                 !showGoToPageDialog && !showDetailsDialog && !showRadialToolkit &&
                 !headerOverflowVisible && !showAskSwiffleSheet && askSwiffleCloudRequest == null &&
@@ -6103,15 +6111,33 @@ fun PdfCanvasScreen(
             onJumpToPage = { scrollToPage(it - 1) },
             onOpenJumpSheet = { showGoToPageDialog = true },
             scrollProgress = {
-                pdfReaderScrollProgress(offsetY, -clampY(-Float.MAX_VALUE, scale))
+                pdfReaderScrollProgress(offsetY, maxDocumentScroll(scale))
             },
             pageAtScrollProgress = { progress ->
                 val zoom = scale
                 val layout = pageLayoutData
                 pdfPageAtScrollProgress(
-                    progress, -clampY(-Float.MAX_VALUE, zoom), screenHeight.toFloat(),
+                    progress, maxDocumentScroll(zoom), screenHeight,
                     zoom, layout.tops, layout.heights,
                 )
+            },
+            onScrubProgress = { progress ->
+                if (progress.isFinite()) {
+                    if (!isEdgeScrubbing) {
+                        isEdgeScrubbing = true
+                        activeFlingJob?.cancel()
+                        activeFlingJob = null
+                    }
+                    offsetY = pdfReaderOffsetAtScrollProgress(progress, maxDocumentScroll(scale))
+                }
+            },
+            onScrubFinished = {
+                if (isEdgeScrubbing) {
+                    // The live offset is already exact. Settle without snapping, zooming,
+                    // clearing tiles or interrupting the existing crisp-page renderer.
+                    settledOffsetY = offsetY
+                    isEdgeScrubbing = false
+                }
             },
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(.64f).zIndex(4f),
         )
@@ -6126,6 +6152,14 @@ fun PdfCanvasScreen(
             isDark = isDark,
             canZoomOut = readerZoomControls.first,
             canZoomIn = readerZoomControls.second,
+            onPreviousPage = {
+                val previousPageIndex = visibilityStateState.value.currentPage - 2
+                if (!isEdgeScrubbing && !isDockZooming && previousPageIndex >= 0) scrollToPage(previousPageIndex)
+            },
+            onNextPage = {
+                val nextPageIndex = visibilityStateState.value.currentPage
+                if (!isEdgeScrubbing && !isDockZooming && nextPageIndex < pageCount) scrollToPage(nextPageIndex)
+            },
             onZoomOut = {
                 scope.launch {
                     if (!isUserInteracting && screenWidth > 0 && screenHeight > 0) {
@@ -6143,7 +6177,7 @@ fun PdfCanvasScreen(
                 }
             },
             onOpenThumbnails = { pageNavigator = PdfNavigatorTab.PAGES },
-            onOpenJumpSheet = { showGoToPageDialog = true },
+            backdrop = askSwiffleBackdrop.takeIf { dockCanSampleBackdrop },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
         )
 

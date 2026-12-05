@@ -242,7 +242,7 @@ def inspect_image_and_camera():
         tap("While using the app", retries=1)
     except RuntimeError:
         pass
-    find(("Edges detected", "Fit the page inside the guides"), retries=12)
+    find(("Edges detected", "Point the camera at a page"), retries=12)
     capture("08-camera", "Capture page")
     tap("Capture page")
     find(("Captured page",), retries=10)
@@ -314,7 +314,7 @@ def inspect_light_camera():
     tap("Image to PDF")
     capture("15-light-image-to-pdf", "Choose images")
     tap("Scan with camera")
-    find(("Edges detected", "Fit the page inside the guides"), retries=12)
+    find(("Edges detected", "Point the camera at a page"), retries=12)
     capture("16-light-camera", "Capture page")
     tap("Capture page")
     find(("Captured page",), retries=10)

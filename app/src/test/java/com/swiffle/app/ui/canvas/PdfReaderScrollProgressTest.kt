@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PdfReaderScrollProgressTest {
+    @Test fun livePositionIsContinuousAndRoundTripsWithoutPageSnapping() {
+        val maxScroll = 12_844f
+        for (step in 0..1_000) {
+            val progress = step / 1_000f
+            val offset = pdfReaderOffsetAtScrollProgress(progress, maxScroll)
+            assertEquals(progress, pdfReaderScrollProgress(offset, maxScroll), .000001f)
+        }
+        assertEquals(0f, pdfReaderOffsetAtScrollProgress(-.25f, maxScroll), 0f)
+        assertEquals(-maxScroll, pdfReaderOffsetAtScrollProgress(1.25f, maxScroll), 0f)
+        assertEquals(0f, pdfReaderOffsetAtScrollProgress(.5f, 0f), 0f)
+    }
+
     @Test fun movesBetweenPageChangesInBothDirections() {
         val maxScroll = 1420f
         val descending = listOf(-335f, -440f, -600f, -800f).map {

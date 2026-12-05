@@ -1,12 +1,18 @@
 package com.swiffle.app.ui.home
 
 import android.content.ClipData
-import android.content.Context
 import android.content.Intent
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,12 +41,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,14 +61,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.swiffle.app.theme.LocalSwiffleColors
 import com.swiffle.app.theme.Maroon700
-import com.swiffle.app.ui.canvas.PdfSavedHighlights
 import com.swiffle.app.ui.components.PdfThumbnailImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class LibraryFilter(val label: String) {
-    Recent("Recent"), Starred("Starred"), Annotated("Annotated")
+    Recent("Recent"), Starred("Starred")
 }
 
 private val groupShape = RoundedCornerShape(18.dp)
@@ -81,33 +89,26 @@ internal fun QuietHomeWorkspace(
     onRemove: (RecentFile) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.Recent) }
     var query by rememberSaveable { mutableStateOf("") }
-    var annotatedUris by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(filter, files) {
-        if (filter != LibraryFilter.Annotated) return@LaunchedEffect
-        annotatedUris = null
-        annotatedUris = withContext(Dispatchers.IO) {
-            val bookmarks = context.getSharedPreferences("OrigamiBookmarks", Context.MODE_PRIVATE)
-            files.mapNotNull { document ->
-                val id = document.uri.toString()
-                if (PdfSavedHighlights.read(context, id).isNotEmpty() ||
-                    bookmarks.getStringSet("bookmarks_${document.uri.hashCode()}", null)?.isNotEmpty() == true
-                ) id else null
-            }.toSet()
-        }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    fun closeSearch() {
+        focus.clearFocus()
+        keyboard?.hide()
+        query = ""
+        searchOpen = false
     }
-    val results = remember(files, filter, query, starredUris, showRecentDocs, annotatedUris) {
+    BackHandler(enabled = searchOpen) { closeSearch() }
+    val results = remember(files, filter, query, starredUris, showRecentDocs) {
         val term = query.trim()
         files.filter { document ->
             val id = document.uri.toString()
             val includesGroup = when (filter) {
                 LibraryFilter.Recent -> showRecentDocs || term.isNotEmpty()
                 LibraryFilter.Starred -> id in starredUris
-                LibraryFilter.Annotated -> annotatedUris?.contains(id) == true
             }
             includesGroup && (term.isEmpty() || document.name.contains(term, ignoreCase = true))
         }
@@ -119,9 +120,21 @@ internal fun QuietHomeWorkspace(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Workspace", modifier = Modifier.semantics { heading() }) },
+                    title = {
+                        Text("Swiffle Workplace", style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() })
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
                     actions = {
+                        IconButton(
+                            onClick = { if (searchOpen) closeSearch() else searchOpen = true },
+                            modifier = Modifier.testTag("home_search_button")
+                        ) {
+                            Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = if (searchOpen) "Close search" else "Search documents",
+                                tint = colors.onSurfaceVariant)
+                        }
                         IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
                             Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                         }
@@ -129,6 +142,31 @@ internal fun QuietHomeWorkspace(
                         Spacer(Modifier.width(6.dp))
                     }
                 )
+                AnimatedVisibility(visible = searchOpen, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    LaunchedEffect(searchOpen) { if (searchOpen) searchFocus.requestFocus() }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            .focusRequester(searchFocus).testTag("home_search_input"),
+                        label = { Text("Search documents") },
+                        shape = RoundedCornerShape(14.dp),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = ""; searchFocus.requestFocus(); keyboard?.show() }, modifier = Modifier.testTag("home_search_clear")) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                        })
+                    )
+                }
                 HorizontalDivider(color = colors.outlineVariant)
             }
         }
@@ -147,7 +185,7 @@ internal fun QuietHomeWorkspace(
                         onClick = onOpenPdf,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("home_open_pdf"),
                         shape = groupShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = colors.onPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = Maroon700, contentColor = Color.White)
                     ) {
                         Icon(Icons.Outlined.FolderOpen, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
@@ -174,57 +212,24 @@ internal fun QuietHomeWorkspace(
                 item(key = "library_heading") {
                     HomeHeading("Documents", Modifier.padding(top = 12.dp))
                 }
-                item(key = "search") {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
-                        label = { Text("Search documents") },
-                        shape = RoundedCornerShape(14.dp),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }, modifier = Modifier.testTag("home_search_clear")) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            focus.clearFocus()
-                            keyboard?.hide()
-                        })
-                    )
-                }
                 item(key = "filters") {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        LibraryFilter.entries.forEachIndexed { index, candidate ->
-                            SegmentedButton(
-                                selected = candidate == filter,
-                                onClick = { filter = candidate; focus.clearFocus(); keyboard?.hide() },
-                                shape = SegmentedButtonDefaults.itemShape(index, LibraryFilter.entries.size),
-                                icon = {},
-                                label = { Text(candidate.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            )
-                        }
+                    WorkplaceFilterPill(filter) {
+                        filter = it
+                        focus.clearFocus()
+                        keyboard?.hide()
                     }
                 }
                 if (results.isEmpty()) {
                     item(key = "empty") {
                         val headline = when {
-                            filter == LibraryFilter.Annotated && annotatedUris == null -> "Checking annotations…"
                             query.isNotBlank() -> "No matching documents"
                             filter == LibraryFilter.Starred -> "No starred documents"
-                            filter == LibraryFilter.Annotated -> "No annotated documents"
                             !showRecentDocs -> "Recent documents are hidden"
                             else -> "No recent documents"
                         }
                         val detail = when {
-                            filter == LibraryFilter.Annotated && annotatedUris == null -> null
                             query.isNotBlank() -> "Try another filename or a different filter."
                             filter == LibraryFilter.Starred -> "Star a document to keep it handy."
-                            filter == LibraryFilter.Annotated -> "Saved highlights and bookmarks appear here."
                             !showRecentDocs -> "Change this in Settings → Reading & files."
                             else -> "Files you open will appear here."
                         }
@@ -245,6 +250,39 @@ internal fun QuietHomeWorkspace(
                             modifier = Modifier.animateItem()
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** One track and one animated thumb; the two choices retain independent tab semantics. */
+@Composable
+private fun WorkplaceFilterPill(filter: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.surfaceContainerLow)))
+            .border(1.dp, colors.outlineVariant, CircleShape)
+            .padding(4.dp)
+            .selectableGroup()
+    ) {
+        val lane = maxWidth / LibraryFilter.entries.size
+        val edge by animateDpAsState(lane * filter.ordinal, animationSpec = spring(), label = "workplace filter")
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.fillMaxHeight().width(lane).offset(x = edge).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.secondaryContainer))))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            LibraryFilter.entries.forEach { candidate ->
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                        .selectable(selected = candidate == filter, role = Role.Tab, onClick = { onSelect(candidate) })
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(candidate.label, style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

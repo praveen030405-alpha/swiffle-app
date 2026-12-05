@@ -13,6 +13,10 @@ internal fun pdfReaderScrollProgress(offsetY: Float, maxScroll: Float): Float =
     if (!offsetY.isFinite() || !maxScroll.isFinite() || maxScroll <= 0f) 0f
     else (-offsetY / maxScroll).coerceIn(0f, 1f)
 
+internal fun pdfReaderOffsetAtScrollProgress(progress: Float, maxScroll: Float): Float =
+    if (!progress.isFinite() || !maxScroll.isFinite() || maxScroll <= 0f) 0f
+    else -maxScroll * progress.coerceIn(0f, 1f)
+
 internal fun pdfPageAtScrollProgress(
     progress: Float,
     maxScroll: Float,

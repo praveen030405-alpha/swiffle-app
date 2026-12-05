@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
@@ -44,9 +45,9 @@ internal class PdfPillBackdrop(private val source: GraphicsLayer) {
         }
 
     @Composable
-    fun cropBehind(onScreen: Boolean = false): Modifier {
+    fun cropBehind(onScreen: Boolean = false, blurRadius: Dp = 14.dp): Modifier {
         val filteredCrop = rememberGraphicsLayer()
-        val radius = with(LocalDensity.current) { 14.dp.toPx() }
+        val radius = with(LocalDensity.current) { blurRadius.toPx() }
         val renderEffect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
         var cropOrigin by remember { mutableStateOf(Offset.Unspecified) }
         return Modifier

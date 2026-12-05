@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,23 +44,35 @@ class ReaderUtilitySheetTest {
     @Test
     fun dockKeepsPageAndZoomControlsReachableAndRoutesActions() {
         var action = ""
+        val page = mutableStateOf(12)
         compose.setContent {
             OrigamiPDFTheme(darkTheme = true) {
-                PdfBottomDock(true, 12, 250, true,
+                PdfBottomDock(true, page.value, 250, true,
                     onOpenThumbnails = { action = "pages" },
-                    onOpenJumpSheet = { action = "jump" },
+                    onPreviousPage = { action = "previous" },
+                    onNextPage = { action = "next" },
                     onZoomIn = { action = "in" },
                     onZoomOut = { action = "out" })
             }
         }
+        compose.onNodeWithTag("pdf_reader_page_controls").assertIsDisplayed()
+        compose.onNodeWithTag("pdf_reader_zoom_controls").assertIsDisplayed()
+        compose.onNodeWithText("12 / 250").assertDoesNotExist()
+        compose.onNodeWithTag("pdf_reader_goto").assertDoesNotExist()
+        compose.onNodeWithTag("pdf_reader_previous").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("previous", action) }
         compose.onNodeWithTag("pdf_reader_pages").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("pages", action) }
-        compose.onNodeWithTag("pdf_reader_goto").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals("jump", action) }
+        compose.onNodeWithTag("pdf_reader_next").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("next", action) }
         compose.onNodeWithTag("pdf_reader_zoom_in").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("in", action) }
         compose.onNodeWithTag("pdf_reader_zoom_out").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("out", action) }
+        compose.runOnIdle { page.value = 1 }
+        compose.onNodeWithTag("pdf_reader_previous").assertIsNotEnabled()
+        compose.runOnIdle { page.value = 250 }
+        compose.onNodeWithTag("pdf_reader_next").assertIsNotEnabled()
     }
 
     @Test

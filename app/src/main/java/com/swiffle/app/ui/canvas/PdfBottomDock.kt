@@ -11,89 +11,97 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.SwiffleMotion
 
 @Composable
-fun PdfBottomDock(
+internal fun PdfBottomDock(
     visible: Boolean,
     currentPage: Int,
     pageCount: Int,
     isDark: Boolean,
     canZoomOut: Boolean = true,
     canZoomIn: Boolean = true,
+    onPreviousPage: () -> Unit = {},
+    onNextPage: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onZoomIn: () -> Unit = {},
     onOpenThumbnails: () -> Unit = {},
-    onOpenJumpSheet: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: PdfPillBackdrop? = null
 ) {
     val colors = ReaderPanelColors(isDark)
-    val pageText = if (pageCount > 0) "$currentPage / $pageCount" else "–"
-    val pageDescription = if (pageCount > 0) "Go to page, current page $currentPage of $pageCount" else "Go to page"
 
     AnimatedVisibility(
         visible, modifier,
         enter = fadeIn(tween(140)) + slideInVertically(tween(195, easing = SwiffleMotion.Standard)) { it },
         exit = fadeOut(tween(125)) + slideOutVertically(tween(170, easing = SwiffleMotion.Standard)) { it }
     ) {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center) {
-            Surface(
-                modifier = Modifier.widthIn(max = 304.dp).fillMaxWidth().testTag("pdf_reader_dock"),
-                shape = RoundedCornerShape(30.dp), color = colors.surface, contentColor = colors.ink,
-                border = BorderStroke(1.dp, colors.line), shadowElevation = 3.dp
-            ) {
-                Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onOpenThumbnails,
-                        modifier = Modifier.size(48.dp).testTag("pdf_reader_pages")
-                    ) { Icon(Icons.Outlined.GridView, "Pages, show thumbnails", Modifier.size(20.dp)) }
-                    VerticalDivider(Modifier.height(18.dp), color = colors.line)
-                    Surface(
-                        onClick = onOpenJumpSheet,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            .testTag("pdf_reader_goto").semantics { contentDescription = pageDescription },
-                        shape = RoundedCornerShape(24.dp), color = Color.Transparent
-                    ) {
-                        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(pageText, modifier = Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = colors.muted)
-                        }
-                    }
-                    VerticalDivider(Modifier.height(18.dp), color = colors.line)
-                    IconButton(
-                        enabled = canZoomOut,
-                        onClick = onZoomOut,
-                        modifier = Modifier.size(48.dp).testTag("pdf_reader_zoom_out")
-                    ) {
-                        Icon(Icons.Rounded.ZoomOut, "Zoom out", Modifier.size(22.dp))
-                    }
-                    IconButton(
-                        enabled = canZoomIn,
-                        onClick = onZoomIn,
-                        modifier = Modifier.size(48.dp).testTag("pdf_reader_zoom_in")
-                    ) {
-                        Icon(Icons.Rounded.ZoomIn, "Zoom in", Modifier.size(22.dp))
-                    }
-                }
+        Row(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("pdf_reader_dock"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ReaderDockPill(colors, "pdf_reader_page_controls", backdrop) {
+                ReaderDockButton(Icons.AutoMirrored.Rounded.ArrowBack, "Previous page",
+                    "pdf_reader_previous", currentPage > 1, onPreviousPage)
+                ReaderDockButton(Icons.Outlined.GridView, "Page navigator",
+                    "pdf_reader_pages", pageCount > 0, onOpenThumbnails)
+                ReaderDockButton(Icons.AutoMirrored.Rounded.ArrowForward, "Next page",
+                    "pdf_reader_next", currentPage < pageCount, onNextPage)
+            }
+            ReaderDockPill(colors, "pdf_reader_zoom_controls") {
+                ReaderDockButton(Icons.Rounded.ZoomOut, "Zoom out",
+                    "pdf_reader_zoom_out", canZoomOut, onZoomOut)
+                ReaderDockButton(Icons.Rounded.ZoomIn, "Zoom in",
+                    "pdf_reader_zoom_in", canZoomIn, onZoomIn)
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderDockPill(
+    colors: ReaderPanelColors,
+    tag: String,
+    backdrop: PdfPillBackdrop? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    val glass = if (backdrop == null) Modifier else Modifier.clip(shape).then(backdrop.cropBehind(blurRadius = 8.dp))
+    Surface(
+        modifier = Modifier.testTag(tag).then(glass),
+        shape = shape,
+        color = colors.surface.copy(alpha = if (backdrop == null) .94f else .82f),
+        contentColor = colors.ink,
+        border = BorderStroke(1.dp, colors.line),
+        shadowElevation = 2.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun ReaderDockButton(icon: ImageVector, description: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).testTag(tag)) {
+        Icon(icon, description, Modifier.size(21.dp))
     }
 }

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.swiffle.app.theme.OrigamiPDFTheme
@@ -41,5 +43,32 @@ class QuietHomeWorkspaceTest {
         compose.onNodeWithText("Draft.docx").assertDoesNotExist()
         compose.onNodeWithTag("document_row_Notes.docx").performClick()
         compose.runOnIdle { assertEquals(listOf("picker", "tools", "Notes.docx"), opened) }
+    }
+
+    @Test fun darkWorkplaceSearchExpandsFromHeaderAndCanBeClearedAndClosed() {
+        val notes = RecentFile(Uri.parse("content://test/notes.docx"), "Notes.docx", 0, 0L)
+        val draft = RecentFile(Uri.parse("content://test/draft.docx"), "Draft.docx", 0, 0L)
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = true) {
+                QuietHomeWorkspace(listOf(notes, draft), setOf(notes.uri.toString()), true,
+                    "Test", null, null, {}, {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+        val list = compose.onNodeWithTag("home_document_list")
+        val search = compose.onNodeWithTag("home_search_input")
+        compose.onNodeWithText("Swiffle Workplace").assertIsDisplayed()
+        compose.onNodeWithTag("home_open_pdf").assertIsDisplayed()
+        search.assertDoesNotExist()
+        compose.onNodeWithTag("home_search_button").performClick()
+        search.assertIsDisplayed().performTextInput("draft")
+        search.performImeAction()
+        list.performScrollToNode(hasText("Draft.docx"))
+        compose.onNodeWithText("Notes.docx").assertDoesNotExist()
+        compose.onNodeWithTag("home_search_clear").performClick()
+        search.performImeAction()
+        list.performScrollToNode(hasText("Notes.docx"))
+        compose.onNodeWithTag("home_search_button").performClick()
+        search.assertDoesNotExist()
+        compose.onNodeWithText("Annotated").assertDoesNotExist()
     }
 }

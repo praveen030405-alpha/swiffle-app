@@ -63,7 +63,7 @@ class PdfEdgePageScrubberUiTest {
         compose.runOnIdle { assertEquals(64, jumps.last()) }
     }
 
-    @Test fun thumbTracksWithinOnePageAndSharesAnEdgeWithTheNumber() {
+    @Test fun thumbTracksWithinOnePageWhileNumberStaysTheSame() {
         val progress = mutableFloatStateOf(.10f)
         compose.setContent {
             Box(Modifier.size(220.dp, 360.dp)) {
@@ -79,18 +79,15 @@ class PdfEdgePageScrubberUiTest {
                 )
             }
         }
-        val grip = compose.onNodeWithTag("pdf-edge-scrubber")
-        val number = compose.onNodeWithTag("pdf-edge-scrubber-label")
-        val start = grip.fetchSemanticsNode().boundsInRoot
-        val numberBounds = number.fetchSemanticsNode().boundsInRoot
-        assertEquals(numberBounds.right, start.left, 1f)
+        val pill = compose.onNodeWithTag("pdf-edge-scrubber")
+        val start = pill.fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { progress.floatValue = .14f }
-        val down = grip.fetchSemanticsNode().boundsInRoot.top
+        val down = pill.fetchSemanticsNode().boundsInRoot.top
         assertTrue(down > start.top)
-        number.assertTextEquals("3")
+        pill.assertTextEquals("3")
         compose.runOnIdle { progress.floatValue = .11f }
-        assertTrue(grip.fetchSemanticsNode().boundsInRoot.top < down)
-        number.assertTextEquals("3")
+        assertTrue(pill.fetchSemanticsNode().boundsInRoot.top < down)
+        pill.assertTextEquals("3")
     }
 
     @Test fun readerPageNumberShowsOnlyCurrentPageAndOpensTheExistingJumpSheet() {
@@ -112,17 +109,53 @@ class PdfEdgePageScrubberUiTest {
                 }
             }
             compose.waitUntil(20_000) {
-                compose.onAllNodesWithTag("pdf-edge-scrubber-label").fetchSemanticsNodes().size == 1
+                compose.onAllNodesWithTag("pdf-edge-scrubber").fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithTag("pdf-edge-scrubber-label").assertTextEquals("1")
+            compose.onNodeWithTag("pdf-edge-scrubber").assertTextEquals("1")
                 .performTouchInput { click(center) }
             compose.onNodeWithTag("pdf_jump_page_input").assertIsDisplayed().performTextReplacement("6")
             compose.onNodeWithTag("pdf_jump_submit").performSemanticsAction(SemanticsActions.OnClick)
             compose.waitUntil(10_000) {
-                runCatching { compose.onNodeWithTag("pdf-edge-scrubber-label").assertTextEquals("6") }.isSuccess
+                runCatching { compose.onNodeWithTag("pdf-edge-scrubber").assertTextEquals("6") }.isSuccess
             }
         } finally {
             pdf.delete()
+        }
+    }
+
+    @Test fun dragAcrossTheNumberUpdatesTheDocumentBeforeRelease() {
+        val progress = mutableFloatStateOf(.20f)
+        val delivered = mutableListOf<Float>()
+        var settles = 0
+        var taps = 0
+        compose.setContent {
+            Box(Modifier.size(220.dp, 360.dp)) {
+                PdfEdgePageScrubber(
+                    currentPage = 4, pageCount = 12, visible = true, isDark = true,
+                    onJumpToPage = { error("Live drag must not run the discrete jump") },
+                    onOpenJumpSheet = { taps++ },
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    scrollProgress = { progress.floatValue },
+                    onScrubProgress = { delivered += it; progress.floatValue = it },
+                    onScrubFinished = { settles++ },
+                )
+            }
+        }
+        val pill = compose.onNodeWithTag("pdf-edge-scrubber")
+        pill.performTouchInput {
+            val numberArea = Offset(center.x * .62f, center.y)
+            down(numberArea)
+            moveTo(numberArea + Offset(0f, 2f * height))
+        }
+        compose.runOnIdle {
+            assertTrue(delivered.any { it > .20f })
+            assertEquals(0, settles)
+            assertEquals(0, taps)
+        }
+        pill.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(1, settles)
+            assertEquals(0, taps)
         }
     }
 

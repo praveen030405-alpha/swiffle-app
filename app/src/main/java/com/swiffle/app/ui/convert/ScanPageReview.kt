@@ -6,6 +6,11 @@ import com.swiffle.app.theme.LocalSwiffleColors
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val CropHandleInk = Color(0xFFF6F2F3)
 private val CropOverlayAccent = Color(0xFFFFACC4)
@@ -67,6 +73,7 @@ internal fun ScanPageReview(
     var startingCorners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
     var corners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
     var busy by remember(uri) { mutableStateOf(false) }
+    var showCaptureMark by remember(uri) { mutableStateOf(false) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(uri) {
@@ -87,6 +94,14 @@ internal fun ScanPageReview(
             throw e
         } catch (_: Exception) {
             error = "Couldn’t open the preview. You can retake or keep the original."
+        }
+    }
+
+    LaunchedEffect(bitmap) {
+        if (bitmap != null) {
+            showCaptureMark = true
+            delay(650)
+            showCaptureMark = false
         }
     }
 
@@ -151,12 +166,21 @@ internal fun ScanPageReview(
                 }
             }
             HorizontalDivider(color = brand.borderDefault)
-            Text(
-                if (replacing) "Adjust the corners. Your current page stays until you confirm."
-                else "Drag the corners to frame the page.",
-                Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-                style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (replacing) "Adjust the corners. Your current page stays until you confirm."
+                    else "Drag the corners to frame the page.",
+                    Modifier.weight(1f).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary
+                )
+                TextButton(
+                    onClick = { corners = ScanPerspective.fullFrame; error = null },
+                    enabled = bitmap != null && !busy && corners != ScanPerspective.fullFrame,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("scan_crop_full_page"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = brand.primaryAccent)
+                ) { Text("Full page") }
+            }
 
             Box(
                 Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp),
@@ -167,6 +191,18 @@ internal fun ScanPageReview(
                 } ?: if (error == null) {
                     SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = brand.primaryAccent)
                 } else Unit
+                AnimatedVisibility(
+                    visible = showCaptureMark,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 14.dp),
+                    enter = fadeIn(tween(100)) + scaleIn(tween(170), initialScale = .76f),
+                    exit = fadeOut(tween(150))
+                ) {
+                    Surface(shape = CircleShape, color = Color(0xFF193C2B), contentColor = Color(0xFFCDF4DE)) {
+                        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Photo captured", Modifier.size(22.dp))
+                        }
+                    }
+                }
             }
 
             error?.let {

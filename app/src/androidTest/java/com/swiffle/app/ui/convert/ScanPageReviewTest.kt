@@ -20,12 +20,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.OrigamiPDFTheme
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +69,29 @@ class ScanPageReviewTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun fullPageExpandsBeyondTheSuggestionAndKeepsTheOriginalImage() {
+        val photo = File.createTempFile("scan_review_full", ".jpg", compose.activity.cacheDir)
+        val image = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
+        photo.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        image.recycle()
+        val source = Uri.fromFile(photo)
+        var accepted: Uri? = null
+        try {
+            compose.setContent {
+                OrigamiPDFTheme {
+                    ScanPageReview(source, onRetake = {}, onAddPage = { accepted = it },
+                        initialCorners = listOf(Offset(.15f, .15f), Offset(.85f, .15f), Offset(.85f, .85f), Offset(.15f, .85f)))
+                }
+            }
+            val full = compose.onNodeWithTag("scan_crop_full_page")
+            compose.waitUntil(5_000) { runCatching { full.assertIsEnabled() }.isSuccess }
+            full.performClick()
+            compose.onNodeWithTag("scan_review_add").performClick()
+            compose.runOnIdle { assertEquals(source, accepted) }
+        } finally { photo.delete() }
     }
 
     @Test
