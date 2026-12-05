@@ -48,23 +48,22 @@ import com.swiffle.app.theme.GoogleSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun PdfSearchOverlay(
     visible: Boolean,
-    pdfNativePtr: Long,
+    documentKey: Any?,
     currentPage: Int,
     pageCount: Int,
     isDark: Boolean,
     onClose: () -> Unit,
     currentMatchIndex: Int,
     onNavigateToMatch: (matchIndex: Int) -> Unit,
-    onMatchesUpdated: (List<Pair<Int, CharRect>>) -> Unit,
+    onMatchesUpdated: (List<PdfFindMatch>) -> Unit,
     modifier: Modifier = Modifier,
-    searchPage: (Long, Int, String) -> String = com.swiffle.app.NativeEngine::searchPage,
+    openSearch: () -> PdfFindSource?,
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -72,60 +71,73 @@ internal fun PdfSearchOverlay(
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
-    var searchMatchesList by remember { mutableStateOf<List<Pair<Int, CharRect>>>(emptyList()) }
+    var searchMatchesList by remember { mutableStateOf<List<PdfFindMatch>>(emptyList()) }
+    var searchUnavailable by remember { mutableStateOf(false) }
 
     val accentRed = ReaderChromeColors.foreground(isDark)
     val pillText = if (isDark) Color.White else Color.Black
 
     val publishResults by rememberUpdatedState(onMatchesUpdated)
     val navigate by rememberUpdatedState(onNavigateToMatch)
-    val findOnPage by rememberUpdatedState(searchPage)
+    val openSource by rememberUpdatedState(openSearch)
     val query = searchQuery.trim()
 
     LaunchedEffect(visible) {
         if (visible) focusRequester.requestFocus() else searchQuery = ""
     }
 
-    // Search serially on IO; the shared JNI bridge already serializes document access.
-    // Only this query/session may publish; withContext observes cancellation before
-    // the next update, even when one JNI page search could not be interrupted.
-    LaunchedEffect(query, visible, pdfNativePtr, pageCount) {
+    // Scope a separate descriptor to each debounced search; nothing can publish
+    // after the query, document, password, or search visibility changes.
+    LaunchedEffect(query, visible, documentKey, pageCount) {
         searchMatchesList = emptyList()
         publishResults(emptyList())
-        isSearching = visible && query.isNotEmpty() && pdfNativePtr != 0L && pageCount > 0
+        searchUnavailable = false
+        isSearching = visible && query.isNotEmpty() && documentKey != null && pageCount > 0
         if (!isSearching) return@LaunchedEffect
-        delay(100)
+        delay(130)
 
         val startPage = currentPage.coerceIn(1, pageCount)
         withContext(Dispatchers.IO) {
-            val matches = mutableListOf<Pair<Int, CharRect>>()
+            val matches = mutableListOf<PdfFindMatch>()
             var publishedCount = 0
             var lastPublish = 0L
-            for (offset in 0 until pageCount) {
-                if (!isActive) break
-                val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
-                val native = findOnPage(pdfNativePtr, page, query)
-                matches += parseSearchPage(native, page)
-                if (matches.size > publishedCount &&
-                    (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
-                ) {
-                    val firstBatch = publishedCount == 0
-                    val batch = matches.toList()
-                    withContext(Dispatchers.Main) {
-                        searchMatchesList = batch
-                        publishResults(batch)
-                        if (firstBatch) navigate(0)
+            var searchedPages = 0
+            try {
+                openSource()?.use { source ->
+                    for (offset in 0 until pageCount) {
+                        if (!isActive || matches.size >= 10_000) break
+                        val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
+                        val found = try {
+                            source.find(page, query).also { searchedPages++ }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) { emptyList() }
+                        matches += found.take(10_000 - matches.size)
+                        if (matches.size > publishedCount &&
+                            (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
+                        ) {
+                            val firstBatch = publishedCount == 0
+                            val batch = matches.toList()
+                            withContext(Dispatchers.Main) {
+                                searchMatchesList = batch
+                                publishResults(batch)
+                                if (firstBatch) navigate(0)
+                            }
+                            publishedCount = batch.size
+                            lastPublish = SystemClock.uptimeMillis()
+                        }
                     }
-                    publishedCount = batch.size
-                    lastPublish = SystemClock.uptimeMillis()
                 }
-            }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { /* Keep any results already found. */ }
             withContext(Dispatchers.Main) {
                 if (matches.size > publishedCount) {
                     val batch = matches.toList()
                     searchMatchesList = batch
                     publishResults(batch)
                 }
+                searchUnavailable = searchedPages == 0
                 isSearching = false
             }
         }
@@ -219,7 +231,10 @@ internal fun PdfSearchOverlay(
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboardController?.hide()
+                        if (searchMatchesList.isNotEmpty()) navigate(currentMatchIndex.coerceIn(searchMatchesList.indices))
+                    }),
                     decorationBox = { innerTextField ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
@@ -241,7 +256,7 @@ internal fun PdfSearchOverlay(
                             val count = searchMatchesList.size
                             val active = currentMatchIndex.coerceIn(0, count - 1)
                             Text(
-                                "${active + 1} of $count${if (isSearching) "+" else ""}",
+                                "${active + 1} of $count${if (isSearching || count >= 10_000) "+" else ""}",
                                 color = accentRed,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -275,7 +290,7 @@ internal fun PdfSearchOverlay(
                             size = 20.dp, strokeWidth = 2.5.dp, useGoogleColors = true
                         )
                         else -> Text(
-                            if (pdfNativePtr == 0L) "Text search unavailable" else "No matches",
+                            if (searchUnavailable || documentKey == null) "Text search unavailable" else "No matches",
                             color = Color.Gray, fontSize = 13.sp, fontFamily = GoogleSans,
                             modifier = Modifier.testTag("pdf_search_count"),
                         )
@@ -290,15 +305,15 @@ internal fun PdfSearchOverlay(
  * Vertical Document Heatmap Strip on right edge showing search match distribution
  */
 @Composable
-fun SearchHeatmapStrip(
-    matches: List<Pair<Int, CharRect>>,
+internal fun SearchHeatmapStrip(
+    matches: List<PdfFindMatch>,
     pageCount: Int,
     onPageSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (matches.isEmpty() || pageCount <= 0) return
 
-    val matchPages = remember(matches) { matches.map { it.first }.toSet() }
+    val matchPages = remember(matches) { matches.map { it.page }.toSet() }
 
     val density = LocalDensity.current
     val cutoutEnd = with(density) { WindowInsets.displayCutout.asPaddingValues().calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) }
@@ -323,23 +338,6 @@ fun SearchHeatmapStrip(
                     .background(Color(0xFFFFC107).copy(alpha = 0.85f), RoundedCornerShape(2.dp))
                     .clickable { onPageSelected(p) }
             )
-        }
-    }
-}
-
-private fun parseSearchPage(result: String, page: Int): List<Pair<Int, CharRect>> {
-    if (result.isBlank() || result == "[]") return emptyList()
-    val entries = runCatching { JSONArray(result) }.getOrNull() ?: return emptyList()
-    return buildList {
-        for (index in 0 until entries.length()) {
-            val hit = entries.optJSONObject(index) ?: continue
-            val x = hit.optDouble("x").toFloat()
-            val y = hit.optDouble("y").toFloat()
-            val width = hit.optDouble("w").toFloat()
-            val height = hit.optDouble("h").toFloat()
-            if (x.isFinite() && y.isFinite() && width.isFinite() && height.isFinite() && width > 0f && height > 0f) {
-                add(page to CharRect("", x, y, width, height))
-            }
         }
     }
 }

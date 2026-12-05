@@ -1,6 +1,10 @@
 package com.swiffle.app.ui.canvas
 
 import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
@@ -8,10 +12,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -19,19 +28,17 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.swiffle.app.NativeEngine
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import java.io.File
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,42 +77,39 @@ class PdfHighlightContrastTest {
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun searchesFromCurrentPageAndKeepsSteppingInSyncWhenQueryChanges() {
-        val active = mutableIntStateOf(0)
-        var hits = emptyList<Pair<Int, CharRect>>()
-        val box = """{"x":28,"y":60,"w":24,"h":10}"""
-        compose.setContent {
-            OrigamiPDFTheme(darkTheme = false) {
-                PdfSearchOverlay(
-                    visible = true, pdfNativePtr = 1L, currentPage = 2, pageCount = 3, isDark = false,
-                    onClose = {},
-                    currentMatchIndex = active.intValue,
-                    onNavigateToMatch = { active.intValue = it },
-                    onMatchesUpdated = { hits = it; if (it.isEmpty()) active.intValue = 0 },
-                    searchPage = { _, page, query ->
-                        when {
-                            query != "valid" -> "[]"
-                            page == 2 -> "[$box,$box]"
-                            page == 1 -> "[$box]"
-                            else -> "[]"
-                        }
-                    },
-                )
+    @Test fun realPdfSearchStepsAcrossPagesAndClearsThePreviousQuery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = fixture()
+        try {
+            val active = mutableIntStateOf(0)
+            var hits = emptyList<PdfFindMatch>()
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfSearchOverlay(
+                        visible = true, documentKey = file, currentPage = 2, pageCount = 2, isDark = false,
+                        onClose = {},
+                        currentMatchIndex = active.intValue,
+                        onNavigateToMatch = { active.intValue = it },
+                        onMatchesUpdated = { hits = it; if (it.isEmpty()) active.intValue = 0 },
+                        openSearch = { openPdfFindSource(context, Uri.fromFile(file), null) },
+                    )
+                }
             }
-        }
-        val field = compose.onNodeWithTag("pdf_search_input").assertIsDisplayed()
-        field.performTextReplacement(" valid ")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 of 3").fetchSemanticsNodes().size == 1 }
-        compose.runOnIdle { assertEquals(listOf(2, 2, 1), hits.map { it.first }) }
-        compose.onNodeWithTag("pdf_search_next").performClick()
-        compose.runOnIdle { assertEquals(1, active.intValue) }
-        compose.onNodeWithTag("pdf_search_previous").performClick()
-        compose.runOnIdle { assertEquals(0, active.intValue) }
-        field.performTextReplacement("missing")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("No matches").fetchSemanticsNodes().size == 1 }
-        compose.runOnIdle { assertEquals(emptyList<Pair<Int, CharRect>>(), hits) }
-        compose.onNodeWithTag("pdf_search_next").assertDoesNotExist()
+            val field = compose.onNodeWithTag("pdf_search_input").assertIsDisplayed()
+            field.performTextReplacement(" needle ")
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("1 of 3").fetchSemanticsNodes().size == 1 }
+            compose.runOnIdle { assertEquals(listOf(2, 1, 1), hits.map { it.page }) }
+            compose.onNodeWithTag("pdf_search_next").performClick()
+            compose.runOnIdle { assertEquals(1, active.intValue) }
+            compose.onNodeWithTag("pdf_search_previous").performClick()
+            compose.runOnIdle { assertEquals(0, active.intValue) }
+            field.performTextReplacement("missing")
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("No matches").fetchSemanticsNodes().size == 1 }
+            compose.runOnIdle { assertTrue(hits.isEmpty()) }
+            compose.onNodeWithTag("pdf_search_next").assertDoesNotExist()
+        } finally { file.delete() }
     }
+
     @Test
     fun searchHighlightColorsTheBandWithoutTintingTheEntirePageOrItsBlackInk() {
         val page = Bitmap.createBitmap(80, 60, Bitmap.Config.ARGB_8888)
@@ -126,42 +130,108 @@ class PdfHighlightContrastTest {
     }
 
     @Test
-    fun nativeSearchReturnsSeparateBoundsInReadingOrderOnSupportedAbi() {
-        assumeTrue(NativeEngine.load())
+    fun actualPdfHitBoundsContainInkInNormalAndRotatedCropBoxes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = fixture()
+        try {
+            // Android 14 runs the compatibility engine; Android 15 also runs platform search.
+            for (usePlatform in if (Build.VERSION.SDK_INT >= 35) listOf(false, true) else listOf(false)) {
+                val source = requireNotNull(
+                    if (usePlatform && Build.VERSION.SDK_INT >= 35) openPlatformFind(context, Uri.fromFile(file), null)
+                    else openPdfFindSource(context, Uri.fromFile(file), null, preferPlatform = false)
+                )
+                source.use {
+                    PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
+                        for (page in 1..2) {
+                            val hits = source.find(page, "needle")
+                            assertEquals(if (page == 1) 2 else 1, hits.size)
+                            renderer.openPage(page - 1).use { rendered ->
+                                val bitmap = Bitmap.createBitmap(rendered.width, rendered.height, Bitmap.Config.ARGB_8888)
+                                try {
+                                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                                    rendered.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    for (match in hits) {
+                                        assertEquals(rendered.width.toFloat(), match.pageWidth, 1f)
+                                        assertEquals(rendered.height.toFloat(), match.pageHeight, 1f)
+                                        val bounds = match.bounds.single()
+                                        val x = bounds.x.toInt().coerceIn(0, bitmap.width - 1)
+                                        val y = (bounds.y - bounds.h).toInt().coerceIn(0, bitmap.height - 1)
+                                        val right = (bounds.x + bounds.w).toInt().coerceIn(x + 1, bitmap.width)
+                                        val bottom = bounds.y.toInt().coerceIn(y + 1, bitmap.height)
+                                        var ink = 0
+                                        for (j in y until bottom) for (i in x until right) {
+                                            if (android.graphics.Color.red(bitmap.getPixel(i, j)) < 100) ink++
+                                        }
+                                        assertTrue("Hit on page $page must cover rendered glyphs, platform=$usePlatform", ink > 20)
+                                        assertTrue("Highlight must not cover a wide region", (right - x) * (bottom - y) < 2_000)
+                                    }
+                                } finally { bitmap.recycle() }
+                            }
+                        }
+                    }
+                    if (!usePlatform) {
+                        val phrases = source.find(1, "SWIFFLE   ENGINE")
+                        assertEquals(1, phrases.size)
+                        assertEquals(2, phrases.single().bounds.size)
+                    }
+                }
+            }
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun readerPaintsTheActiveFindOutlineOnTheActualPdfCanvas() {
+        val file = fixture()
+        try {
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfCanvasScreen(Uri.fromFile(file), "Search fixture.pdf", onBack = {})
+                }
+            }
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("Search Document").fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithContentDescription("Search Document").performClick()
+            compose.onNodeWithTag("pdf_search_input").performTextReplacement("needle")
+            compose.waitUntil(12_000) { compose.onAllNodesWithText("1 of 3").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("pdf_search_next").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertIsDisplayed()
+            val image = compose.onRoot().captureToImage().toPixelMap()
+            val start = image.height / 7
+            val end = image.height * 5 / 6
+            val xEnd = image.width * 9 / 10
+            var outlinePixels = 0
+            for (y in start until end) for (x in 0 until xEnd) {
+                val pixel = image[x, y]
+                if (pixel.red in .77f..0.86f && pixel.green in .48f..0.58f && pixel.blue < .15f) outlinePixels++
+            }
+            assertTrue("An active match must paint its outline in the document, not just increment the count", outlinePixels > 15)
+        } finally { file.delete() }
+    }
+
+    private fun fixture(): File {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         PDFBoxResourceLoader.init(context)
-        val file = File.createTempFile("search-hits", ".pdf", context.cacheDir)
-        try {
-            PDDocument().use { doc ->
-                val page = PDPage()
+        val file = File.createTempFile("reader-find", ".pdf", context.cacheDir)
+        PDDocument().use { doc ->
+            for (index in 0..1) {
+                val page = PDPage(PDRectangle(360f, 500f))
+                page.cropBox = PDRectangle(24f, 36f, 320f, 420f)
+                if (index == 1) page.rotation = 90
                 doc.addPage(page)
                 PDPageContentStream(doc, page).use { stream ->
-                    for (baseline in listOf(690f, 520f)) {
+                    val rows = if (index == 0) listOf("Swiffle needle", "Another needle", "Swiffle", "Engine") else listOf("Rotated needle")
+                    for ((row, text) in rows.withIndex()) {
                         stream.beginText()
                         stream.setFont(PDType1Font.HELVETICA, 18f)
-                        stream.newLineAtOffset(60f, baseline)
-                        stream.showText("Swiffle needle")
+                        stream.newLineAtOffset(50f, 411f - row * 48f)
+                        stream.showText(text)
                         stream.endText()
                     }
                 }
-                doc.save(file)
             }
-            val session = NativeEngine.openPdfIfAvailable(file.absolutePath)
-            assertTrue(session != 0L)
-            try {
-                val hits = JSONArray(NativeEngine.searchPage(session, 1, "needle"))
-                assertEquals(2, hits.length())
-                val first = hits.getJSONObject(0)
-                val second = hits.getJSONObject(1)
-                assertTrue(first.getDouble("x") > 100.0)
-                assertTrue(first.getDouble("w") > 12.0)
-                assertTrue(first.getDouble("h") > 1.0)
-                assertTrue(second.getDouble("y") - first.getDouble("y") > 150.0)
-            } finally {
-                NativeEngine.closePdfSafely(session)
-            }
-        } finally {
-            file.delete()
+            doc.save(file)
         }
+        return file
     }
 }

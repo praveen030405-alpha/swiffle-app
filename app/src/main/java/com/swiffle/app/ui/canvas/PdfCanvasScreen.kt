@@ -1648,9 +1648,9 @@ fun PdfCanvasScreen(
     var isSearchExpanded by remember { mutableStateOf(false) }
 
     var currentSearchIndex by remember { mutableIntStateOf(0) }
-    var searchMatchesList by remember { mutableStateOf<List<Pair<Int, CharRect>>>(emptyList()) }
+    var searchMatchesList by remember { mutableStateOf<List<PdfFindMatch>>(emptyList()) }
     val searchMatchesByPage = remember(searchMatchesList) {
-        searchMatchesList.withIndex().groupBy { it.value.first }
+        searchMatchesList.withIndex().groupBy { it.value.page }
     }
 
     
@@ -2005,22 +2005,28 @@ fun PdfCanvasScreen(
 
 
 
-    fun searchBandForPage(index: Int, rect: CharRect): SearchBand? {
-        val dimensions = pageDimensions.getOrNull(index)
-        val width = dimensions?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-        val height = dimensions?.second?.takeIf { it > 0f } ?: pdfPointsHeight
+    fun searchBandForPage(match: PdfFindMatch, rect: CharRect): SearchBand? {
+        val index = match.page - 1
         val detected = if (!isLandscape && isSmartCropEnabled) getEffectiveCrop(index) else PageCrop()
         val crop = if (detected.width < .99f || detected.height < .99f ||
             detected.left > .01f || detected.top > .01f
         ) detected else PageCrop()
-        return pdfSearchBand(rect, width, height, pageWidthAt1x, getPageHeightAt1x(index), crop)
+        return pdfSearchBand(rect, match.pageWidth, match.pageHeight, pageWidthAt1x, getPageHeightAt1x(index), crop)
     }
 
     fun navigateToSearchMatch(index: Int) {
-        val (targetPage, rect) = searchMatchesList.getOrNull(index) ?: return
+        val match = searchMatchesList.getOrNull(index) ?: return
         currentSearchIndex = index
-        val page = targetPage - 1
-        val band = searchBandForPage(page, rect)
+        val page = match.page - 1
+        val actual = match.pageWidth to match.pageHeight
+        val previous = pageDimensions.getOrNull(page)
+        if (previous != null && (kotlin.math.abs(previous.first - actual.first) > 1f ||
+                kotlin.math.abs(previous.second - actual.second) > 1f)
+        ) {
+            // The renderer may still have the first page's placeholder size for a distant page.
+            pageDimensions = pageDimensions.toMutableList().also { it[page] = actual }
+        }
+        val band = match.bounds.firstNotNullOfOrNull { searchBandForPage(match, it) }
         // Keep every rendered layer cached. Search navigation is positioning, not a zoom reset.
         activeFlingJob?.cancel()
         activeFlingJob = null
@@ -4709,7 +4715,7 @@ fun PdfCanvasScreen(
 
                             // Native match bands share the raster's page fit and crop.
                             if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
-                                searchBandForPage(i, match.value.second)?.let { band ->
+                                for (rect in match.value.bounds) searchBandForPage(match.value, rect)?.let { band ->
                                     drawPdfSearchBand(band, pageLeftAt1x, pageTopAt1x, scale, match.index == currentSearchIndex)
                                 }
                             }
@@ -5191,7 +5197,7 @@ fun PdfCanvasScreen(
 
                             // Native match bands share the raster's page fit and crop.
                             if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
-                                searchBandForPage(i, match.value.second)?.let { band ->
+                                for (rect in match.value.bounds) searchBandForPage(match.value, rect)?.let { band ->
                                     drawPdfSearchBand(band, 0f, 0f, scale, match.index == currentSearchIndex)
                                 }
                             }
@@ -5804,7 +5810,8 @@ fun PdfCanvasScreen(
 
             visible = isSearchExpanded,
 
-            pdfNativePtr = pdfNativePtr,
+            documentKey = Triple(pdfUri, pdfReloadGeneration, passwordRetryTrigger),
+            openSearch = { openPdfFindSource(context, pdfUri, submittedPassword) },
 
             currentPage = visibilityStateState.value.currentPage,
 
