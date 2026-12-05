@@ -1,5 +1,10 @@
 package com.swiffle.app.ui.canvas
 
+import android.animation.ValueAnimator
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,6 +85,12 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 private data class SelectionTurn(val id: Int = 0, val followUp: String? = null)
+
+internal fun showPdfSelectionReply(
+    response: PdfSelectionAnswerState,
+    closing: Boolean,
+    tooLong: Boolean,
+): Boolean = !response.thinking && !response.streaming && !closing && !tooLong
 
 /** One glass surface grows into the reply card. Closing it cancels the in-flight request. */
 @Composable
@@ -207,8 +219,15 @@ internal fun PdfAskSwiffleCloud(
     val maxAnswerHeight = (LocalConfiguration.current.screenHeightDp *
         if (keyboardVisible) 0.17f else 0.29f).dp.coerceIn(54.dp, 245.dp)
     val shape = RoundedCornerShape(26.dp)
-    val thinkingRim = if (!expanded || rimAlpha > 0f) thinkingAuroraRim(rimAlpha) else Modifier
+    val motionEnabled = rememberAskSwiffleMotionEnabled()
+    val thinkingRim = if (!expanded || rimAlpha > 0f) {
+        thinkingAuroraRim(rimAlpha, motionEnabled)
+    } else Modifier
     val busy = response.thinking || response.streaming || closing
+    val responseAurora = if (expanded && busy && !closing) {
+        responseAuroraFill(isDark, motionEnabled)
+    } else Modifier
+    val showReply = showPdfSelectionReply(response, closing, tooLong)
     val onSend: () -> Unit = {
         val clean = draft.trim()
         if (!busy && !tooLong && clean.isNotEmpty()) {
@@ -240,6 +259,7 @@ internal fun PdfAskSwiffleCloud(
                     .clip(shape)
                     .then(sampledBackdrop)
                     .background(glassFill)
+                    .then(responseAurora)
                     .border(1.dp, glassRim, shape)
                     .then(thinkingRim)
                     .animateContentSize(
@@ -267,7 +287,7 @@ internal fun PdfAskSwiffleCloud(
                         )
                     }
                     if (!expanded || response.thinking) {
-                        SwiffleThinkingWave(isDark = isDark)
+                        SwiffleThinkingWave(isDark = isDark, motionEnabled = motionEnabled)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Thinking…", color = if (expanded) textMuted else textPrimary, fontFamily = GoogleSans,
@@ -321,11 +341,11 @@ internal fun PdfAskSwiffleCloud(
                             }) { Text("Retry", color = accent) }
                             else -> Spacer(Modifier.height(6.dp))
                         }
-                        if (!tooLong) {
+                        if (showReply) {
                             ReplySwifflePill(
                                 draft = draft,
                                 onDraftChange = { draft = boundedPdfReply(it) },
-                                sendEnabled = !busy && draft.isNotBlank(),
+                                sendEnabled = draft.isNotBlank(),
                                 onSend = onSend,
                                 isDark = isDark,
                                 textPrimary = textPrimary,
@@ -342,13 +362,15 @@ internal fun PdfAskSwiffleCloud(
 
 /** A moving gradient inside an even-odd one-pixel ring, never over the text. */
 @Composable
-private fun thinkingAuroraRim(alpha: Float): Modifier {
-    val rotation by rememberInfiniteTransition(label = "thinking_aurora").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2900, easing = LinearEasing)),
-        label = "aurora_phase"
-    )
+private fun thinkingAuroraRim(alpha: Float, motionEnabled: Boolean): Modifier {
+    val rotation = if (motionEnabled) {
+        rememberInfiniteTransition(label = "thinking_aurora").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(2900, easing = LinearEasing)),
+            label = "aurora_phase"
+        )
+    } else null
     return Modifier.drawWithCache {
         val stroke = 1.dp.toPx()
         val radius = minOf(26.dp.toPx(), size.minDimension / 2f)
@@ -372,11 +394,80 @@ private fun thinkingAuroraRim(alpha: Float): Modifier {
             drawContent()
             if (alpha > 0f) {
                 clipPath(outline) {
-                    rotate(rotation) { drawCircle(aurora, radius = fieldRadius, alpha = alpha * 0.88f) }
+                    rotate(rotation?.value ?: 0f) { drawCircle(aurora, radius = fieldRadius, alpha = alpha * 0.88f) }
                 }
             }
         }
     }
+}
+
+/** Soft bands travel inside the glass and are always drawn underneath the answer. */
+@Composable
+private fun responseAuroraFill(isDark: Boolean, motionEnabled: Boolean): Modifier {
+    val phase = if (motionEnabled) {
+        rememberInfiniteTransition(label = "ask_response_aurora").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+            label = "response_aurora_phase"
+        )
+    } else null
+    return Modifier.drawWithCache {
+        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
+        val span = size.width
+        val depth = size.height
+        val intensity = if (isDark) 0.19f else 0.24f
+        val radius = maxOf(span * 0.57f, depth * 0.70f)
+        val glow = Brush.radialGradient(
+            0f to Color(0xFFFF5E9D).copy(alpha = intensity),
+            0.42f to Color(0xFF9B72F6).copy(alpha = intensity * 0.79f),
+            0.72f to Color(0xFF3BC9DB).copy(alpha = intensity * 0.58f),
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = radius
+        )
+        val reflectedRadius = radius * 0.88f
+        val reflection = Brush.radialGradient(
+            0f to Color(0xFF52DDB8).copy(alpha = intensity * 0.64f),
+            0.46f to Color(0xFF597DF3).copy(alpha = intensity * 0.43f),
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = reflectedRadius
+        )
+        onDrawBehind {
+            // Read animation state only during drawing; answer text does not recompose per frame.
+            val angle = (phase?.value ?: 0.24f) * 2f * PI
+            val wave = sin(angle).toFloat()
+            val drift = sin(angle + PI / 2).toFloat()
+            translate(left = span * (0.34f + 0.26f * wave), top = depth * (0.10f + 0.22f * drift)) {
+                drawCircle(glow, radius = radius, center = Offset.Zero)
+            }
+            translate(left = span * (0.76f - 0.27f * wave), top = depth * (0.85f - 0.18f * drift)) {
+                drawCircle(reflection, radius = reflectedRadius, center = Offset.Zero)
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberAskSwiffleMotionEnabled(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    var enabled by remember(resolver) { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                enabled = ValueAnimator.areAnimatorsEnabled()
+            }
+        }
+        val registered = runCatching {
+            resolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
+            )
+        }.isSuccess
+        enabled = ValueAnimator.areAnimatorsEnabled()
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
+    return enabled
 }
 
 @Composable
@@ -437,24 +528,26 @@ private fun ReplySwifflePill(
 
 /** Draw the phase in the canvas, not in composition, so only the three dots redraw per frame. */
 @Composable
-private fun SwiffleThinkingWave(isDark: Boolean) {
+private fun SwiffleThinkingWave(isDark: Boolean, motionEnabled: Boolean) {
     val colors = remember(isDark) {
         if (isDark) listOf(Color(0xFFFFAEC7), Color(0xFFFF759D), Color(0xFFF35B82))
         else listOf(Color(0xFF941635), Color(0xFFBC2350), Color(0xFFC8295A))
     }
-    val phase = rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(980, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave_phase"
-    )
+    val phase = if (motionEnabled) {
+        rememberInfiniteTransition(label = "swiffle_thinking_wave").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(980, easing = LinearEasing), RepeatMode.Restart),
+            label = "wave_phase"
+        )
+    } else null
     Canvas(Modifier.size(width = 25.dp, height = 15.dp).testTag("ask_swiffle_thinking_wave")) {
-        val now = phase.value
+        val now = phase?.value ?: 0f
         val radius = 2.25.dp.toPx()
         val pitch = 8.dp.toPx()
         for (index in 0..2) {
             val offsetPhase = (now - index * 0.13f + 1f) % 1f
-            val wave = if (offsetPhase < 0.55f) {
+            val wave = if (phase != null && offsetPhase < 0.55f) {
                 val pulse = sin(PI * offsetPhase / 0.55f).toFloat()
                 pulse * pulse
             } else 0f

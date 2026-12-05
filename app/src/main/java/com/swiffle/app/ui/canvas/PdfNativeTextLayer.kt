@@ -27,6 +27,7 @@ import android.widget.TextView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import com.swiffle.app.R
 import kotlin.math.roundToInt
 
 internal class PdfNativeTextLayer private constructor(
@@ -188,11 +189,13 @@ internal class PdfNativeSelectionView(
     internal var selectionMode: ActionMode? = null
         private set
     private var closed = false
+    private val askMenu = PdfNativeAskMenu(context)
     private var paintedStart = -1
     private var paintedEnd = -1
     private var paintedBounds = emptyList<Rect>()
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = SelectionTheme.SelectionFill.toArgb()
+        // Match the XFA viewer’s cool text shade without painting PDF margins.
+        color = 0xDBA6D9EF.toInt()
         if (Build.VERSION.SDK_INT >= 29) {
             blendMode = BlendMode.MULTIPLY
         } else {
@@ -215,17 +218,29 @@ internal class PdfNativeSelectionView(
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
         setPadding(0, layer.top, 0, 0)
         setTextIsSelectable(true)
+        if (Build.VERSION.SDK_INT >= 29) {
+            // Change only the end markers; TextView still owns both native drag gestures.
+            val tint = ReaderChromeColors.Accent.toArgb()
+            context.getDrawable(R.drawable.ic_pdf_selection_start)?.mutate()?.let {
+                it.setTint(tint)
+                setTextSelectHandleLeft(it)
+            }
+            context.getDrawable(R.drawable.ic_pdf_selection_end)?.mutate()?.let {
+                it.setTint(tint)
+                setTextSelectHandleRight(it)
+            }
+        }
         setText(layer.text, BufferType.SPANNABLE)
         customSelectionActionModeCallback = object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                menu.add(Menu.NONE, ASK_SWIFFLE_SELECTION_ID, 1, "Ask Swiffle")
-                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                askMenu.apply(menu)
                 menu.add(Menu.NONE, 0x535702, 5, "Highlight")
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
                 selectionMode = mode
                 started = true
                 return true
             }
-            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = askMenu.apply(menu)
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 val span = layer.range(selectionStart, selectionEnd) ?: return false
                 when (item.itemId) {

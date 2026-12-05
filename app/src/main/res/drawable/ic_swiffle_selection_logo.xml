@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Swiffle liquid-red glass surface with soft pearl facets. -->
+    <path android:pathData="M24,4h60q20,0 20,20v60q0,20 -20,20H24q-20,0 -20,-20V24q0,-20 20,-20z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="8"
+                android:startY="4"
+                android:endX="100"
+                android:endY="104"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#DE3163" />
+                <item android:offset="0.55" android:color="#9E1D45" />
+                <item android:offset="1.0" android:color="#70112F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFF3F7"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.4"
+        android:strokeAlpha="0.28"
+        android:strokeLineJoin="round"
+        android:pathData="M 18,45 L 58,37 L 46,55 L 22,51 Z" />
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.4"
+        android:strokeAlpha="0.28"
+        android:strokeLineJoin="round"
+        android:pathData="M 18,45 L 86,21 L 58,37 Z" />
+
+    <path
+        android:fillColor="#FCE0E8"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.4"
+        android:strokeAlpha="0.28"
+        android:strokeLineJoin="round"
+        android:pathData="M 86,21 L 66,61 L 46,55 L 58,37 Z" />
+
+    <path
+        android:fillColor="#FAC0D1"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.4"
+        android:strokeAlpha="0.28"
+        android:strokeLineJoin="round"
+        android:pathData="M 66,61 L 82,69 L 62,78 L 55,69 Z" />
+
+    <path
+        android:fillColor="#FAC0D1"
+        android:pathData="M 46,55 L 66,61 L 55,69 Z" />
+
+    <path
+        android:fillColor="#FFF3F7"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.4"
+        android:strokeAlpha="0.28"
+        android:strokeLineJoin="round"
+        android:pathData="M 46,55 L 55,69 L 31,87 Z" />
+</vector>

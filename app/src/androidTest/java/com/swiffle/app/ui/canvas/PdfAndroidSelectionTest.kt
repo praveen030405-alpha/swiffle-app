@@ -13,10 +13,12 @@ import android.os.SystemClock
 import android.text.Selection
 import android.text.Spannable
 import android.view.InputDevice
+import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.PopupMenu
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
@@ -42,6 +44,24 @@ import org.junit.Test
 
 class PdfAndroidSelectionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun bothPdfSurfacesShareBrandedAskWithoutRemovingNativeActions() {
+        compose.runOnUiThread {
+            val context = compose.activity
+            val menu = PopupMenu(context, View(context)).menu
+            val ask = PdfNativeAskMenu(context)
+            assertTrue("XFA must not add Ask to an insertion-only menu", !ask.apply(menu, requireCopy = true))
+            val copy = menu.add(Menu.NONE, android.R.id.copy, 0, android.R.string.copy)
+            val writer = menu.add(Menu.NONE, 1331, 4, "AI Writer")
+            assertTrue(ask.apply(menu, requireCopy = true))
+            val askItem = requireNotNull(menu.findItem(ASK_SWIFFLE_SELECTION_ID))
+            assertEquals("Ask Swiffle", askItem.title.toString())
+            assertNotNull("Ask Swiffle carries the Swiffle brand mark", askItem.icon)
+            assertEquals("Copy remains a first-class native action", copy, menu.findItem(android.R.id.copy))
+            assertEquals("AI Writer is retained for overflow", writer, menu.findItem(writer.itemId))
+            assertTrue("Do not duplicate app actions when WebView invalidates the menu", !ask.apply(menu, requireCopy = true))
+        }
+    }
 
     @Test fun androidPdfEngineSelectsPrintedWordOnAndroid15() {
         if (Build.VERSION.SDK_INT < 35) return

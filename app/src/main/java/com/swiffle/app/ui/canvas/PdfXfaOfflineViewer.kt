@@ -189,17 +189,18 @@ internal class XfaSelectionWebView(
 
     private inner class SelectionActions(private val browser: ActionMode.Callback) : ActionMode.Callback2() {
         private var readingSelection = false
+        private val askMenu = PdfNativeAskMenu(context)
 
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val created = browser.onCreateActionMode(mode, menu)
-            if (created) addAskAction(menu)
+            if (created) askMenu.apply(menu, requireCopy = true)
             return created
         }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val prepared = browser.onPrepareActionMode(mode, menu)
             // Chromium may rebuild the menu as its smart selection actions arrive.
-            val added = addAskAction(menu)
+            val added = askMenu.apply(menu, requireCopy = true)
             return prepared || added
         }
 
@@ -226,18 +227,6 @@ internal class XfaSelectionWebView(
             if (browser is ActionMode.Callback2) browser.onGetContentRect(mode, view, outRect)
             else super.onGetContentRect(mode, view, outRect)
         }
-    }
-
-    private fun addAskAction(menu: Menu): Boolean {
-        if (menu.findItem(ASK_SWIFFLE_SELECTION_ID) != null) return false
-        // WebView uses its own resource IDs on some devices. Also recognize its localized Copy label.
-        val copyLabel = context.getText(android.R.string.copy).toString()
-        val copy = (0 until menu.size()).asSequence().map { menu.getItem(it) }.firstOrNull {
-            it.itemId == android.R.id.copy || it.title?.toString() == copyLabel
-        } ?: return false
-        menu.add(Menu.NONE, ASK_SWIFFLE_SELECTION_ID, copy.order + 1, "Ask Swiffle")
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        return true
     }
 
     private fun isLocalPreview(): Boolean = url?.let(Uri::parse)?.let {
