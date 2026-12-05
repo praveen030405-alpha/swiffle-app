@@ -219,10 +219,10 @@ internal fun AskSwiffleBottomSheet(
                     append("\n")
                 }
                 if (evidence.isNotEmpty()) {
-                    append("Active PDF excerpt, physical page $excerptPage:\n")
+                    append("Active PDF text, physical page $excerptPage:\n")
                     append(contextExcerpt)
                 } else {
-                    append("No readable PDF excerpt is available. Do not claim facts from this PDF or cite it.")
+                    append("No readable PDF text is available. Do not claim facts from this PDF or cite it.")
                 }
             }
 
@@ -256,7 +256,7 @@ internal fun AskSwiffleBottomSheet(
                         accumulatedText += event.text
                         val idx = messages.indexOfFirst { it.id == assistantMsgId }
                         if (idx != -1) {
-                            messages[idx] = messages[idx].copy(text = parsePdfAnswerSources(accumulatedText, emptyMap()).answer)
+                            messages[idx] = messages[idx].copy(text = naturalSelectionWording(parsePdfAnswerSources(accumulatedText, emptyMap()).answer))
                         }
                     }
                     is SwiffleAiStreamEvent.Completed -> {
@@ -269,7 +269,7 @@ internal fun AskSwiffleBottomSheet(
                             }
                             val parsed = parsePdfAnswerSources(accumulatedText.ifBlank { event.fullText }, evidence)
                             messages[idx] = messages[idx].copy(
-                                text = parsed.answer.ifBlank { "No displayable answer was returned." },
+                                text = naturalSelectionWording(parsed.answer).ifBlank { "No displayable answer was returned." },
                                 citedPages = parsed.sources.map { it.page },
                                 pdfSourceQuotes = parsed.sources.associate { it.page to it.quote },
                                 isStreaming = false,
@@ -2141,7 +2141,7 @@ internal suspend fun generateLiveIntelligentResponse(
     val resp = buildString {
         append("### 💡 Analytical Reasoning\n\n")
         if (excerpt.isNotBlank()) {
-            append("• **Document Grounding**: Grounded in active excerpt (*\"${excerpt.take(65)}...\"*):\n\n")
+            append("• **Document Grounding**: Based on the active page (*\"${excerpt.take(65)}...\"*):\n\n")
             val sentences = excerpt.split(Regex("[.!?\\n]+")).map { it.trim() }.filter { it.length > 15 }
             sentences.take(2).forEach { s ->
                 append("  - \"$s\"\n")

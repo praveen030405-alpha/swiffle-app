@@ -26,6 +26,42 @@ class ReaderUtilitySheetTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun selectingASentenceOffersActionsBeforeAskingAnyProvider() {
+        val request = requireNotNull(PdfSelectionAsk.from("The updated policy applies to all staff."))
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                PdfAskSwiffleCloud(
+                    request, backdrop = null, dismissRequested = false, onDismiss = {},
+                    onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
+                )
+            }
+        }
+        compose.onNodeWithText("What would you like to do with this text?").assertIsDisplayed()
+        compose.onNodeWithText("Explain").assertIsDisplayed()
+        compose.onNodeWithText("Summarize").assertIsDisplayed()
+        compose.onNodeWithText("Swiffle AI is thinking").assertDoesNotExist()
+    }
+
+    @Test
+    fun checkingCurrentRulesShowsTheEditableQueryBeforeSending() {
+        val text = "Calculate the GST payable on ₹20,000."
+        val request = requireNotNull(PdfSelectionAsk.from(text))
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                PdfAskSwiffleCloud(
+                    request, backdrop = null, dismissRequested = false, onDismiss = {},
+                    onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
+                )
+            }
+        }
+        compose.onNodeWithText("Check current rules").performClick()
+        compose.onNodeWithTag("ask_swiffle_provision_query").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithTag("ask_swiffle_provision_query").assertDoesNotExist()
+        compose.onNodeWithText("Use given rules").assertIsDisplayed()
+    }
+
+    @Test
     fun replyAuroraHoldsFiveSecondsAndFadesOverTheNextFive() {
         val request = mutableStateOf(PdfResponseAuroraPhase.Streaming)
         lateinit var opacity: androidx.compose.runtime.State<Float>

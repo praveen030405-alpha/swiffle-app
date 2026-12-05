@@ -11,6 +11,32 @@ import org.junit.Test
 
 class PdfSelectionAskTest {
     @Test
+    fun simpleArithmeticIsExactOrExplicitlyRounded() {
+        assertEquals("Multiply 98 × 47.\n\n**Answer:** 98 × 47 = 4606.", exactSelectedCalculation("98 × 47"))
+        assertTrue(exactSelectedCalculation("1 ÷ 3")!!.contains("rounded"))
+        assertTrue(exactSelectedCalculation("1 ÷ 0")!!.contains("Undefined"))
+        assertEquals(null, exactSelectedCalculation("1 + 2 × 3"))
+    }
+
+    @Test
+    fun selectsDictionaryGuidedOrProblemFlowWithoutSendingExtraContext() {
+        val word = requireNotNull(PdfSelectionAsk.from("Amortization"))
+        assertEquals("Amortization", word.dictionaryWord)
+        assertFalse(word.asksBeforeSending)
+        val sentence = requireNotNull(PdfSelectionAsk.from("The company records revenue on delivery."))
+        assertNull(sentence.dictionaryWord)
+        assertTrue(sentence.asksBeforeSending)
+        val sum = requireNotNull(PdfSelectionAsk.from("100 + 48"))
+        assertEquals(PdfSelectionIntent.SOLVE, sum.intent)
+        assertFalse(sum.asksBeforeSending)
+        val law = requireNotNull(PdfSelectionAsk.from("Calculate the GST payable on ₹20,000 under the Finance Act."))
+        assertTrue(law.requiresRuleCheck)
+        assertTrue(law.asksBeforeSending)
+        assertEquals("The passage says yes. The Passages differ.", naturalSelectionWording(
+            "The excerpt says yes. The Excerpts differ."))
+    }
+
+    @Test
     fun termProducesQuestionWithoutTouchingSelectedText() {
         val request = PdfSelectionAsk.from("  working capital  ")!!
         assertEquals(PdfSelectionIntent.DEFINE, request.intent)
