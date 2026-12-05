@@ -1647,15 +1647,11 @@ fun PdfCanvasScreen(
 
     var isSearchExpanded by remember { mutableStateOf(false) }
 
-    var searchQuery by remember { mutableStateOf("") }
-
-    var isSearching by remember { mutableStateOf(false) }
-
-    var searchFoundCount by remember { mutableIntStateOf(0) }
-
     var currentSearchIndex by remember { mutableIntStateOf(0) }
-
     var searchMatchesList by remember { mutableStateOf<List<Pair<Int, CharRect>>>(emptyList()) }
+    val searchMatchesByPage = remember(searchMatchesList) {
+        searchMatchesList.withIndex().groupBy { it.value.first }
+    }
 
     
 
@@ -1777,7 +1773,7 @@ fun PdfCanvasScreen(
 
             isSearchExpanded = false
 
-            searchQuery = ""
+            searchMatchesList = emptyList()
 
         } else if (showAskSwiffleSheet) {
 
@@ -2008,6 +2004,39 @@ fun PdfCanvasScreen(
     }
 
 
+
+    fun searchBandForPage(index: Int, rect: CharRect): SearchBand? {
+        val dimensions = pageDimensions.getOrNull(index)
+        val width = dimensions?.first?.takeIf { it > 0f } ?: pdfPointsWidth
+        val height = dimensions?.second?.takeIf { it > 0f } ?: pdfPointsHeight
+        val detected = if (!isLandscape && isSmartCropEnabled) getEffectiveCrop(index) else PageCrop()
+        val crop = if (detected.width < .99f || detected.height < .99f ||
+            detected.left > .01f || detected.top > .01f
+        ) detected else PageCrop()
+        return pdfSearchBand(rect, width, height, pageWidthAt1x, getPageHeightAt1x(index), crop)
+    }
+
+    fun navigateToSearchMatch(index: Int) {
+        val (targetPage, rect) = searchMatchesList.getOrNull(index) ?: return
+        currentSearchIndex = index
+        val page = targetPage - 1
+        val band = searchBandForPage(page, rect)
+        // Keep every rendered layer cached. Search navigation is positioning, not a zoom reset.
+        activeFlingJob?.cancel()
+        activeFlingJob = null
+        isUserInteracting = false
+        val zoom = scale
+        val localY = band?.centerY ?: 0f
+        val preferredY = maxOf(screenHeight * .42f, minOf(topPaddingPx, screenHeight * .55f))
+        offsetY = clampY(preferredY - (getPageTopAt1x(page) + localY) * zoom, zoom)
+        if (band != null) {
+            val onPageX = getPageLeftAt1x(page) + band.centerX
+            val baseLeft = (screenWidth - pageWidthAt1x * zoom) * .5f
+            offsetX = clampX(screenWidth * .5f - baseLeft - onPageX * zoom, zoom)
+        }
+        settledOffsetX = offsetX
+        settledOffsetY = offsetY
+    }
 
     var pdfNativePtr by remember { mutableLongStateOf(0L) }
 
@@ -3458,109 +3487,71 @@ fun PdfCanvasScreen(
         }
     }
 
-    LaunchedEffect(pdfRenderer) {
-
-        if (pdfRenderer == null) return@LaunchedEffect
-
-        withContext(Dispatchers.IO) {
-
-            while (true) {
-
-                // LIFO polling: visible items requested last get processed FIRST!
-
-                val nextThumb = pendingThumbnailQueue.pollLast()
-
-                if (nextThumb != null) {
-
-                    queuedThumbnailSet.remove(nextThumb)
-
-                    if (!thumbBitmaps.containsKey(nextThumb)) {
-
-                        renderMutex.withLock {
-
-                            val safeRenderer = pdfRenderer ?: return@withLock
-
-                            try {
-
-                                val page = safeRenderer.openPage(nextThumb)
-
-                                try {
-
-                                    val targetPageRatio = if (page.height > 0) page.width.toFloat() / page.height.toFloat() else pageAspectRatio
-
-                                    val tw = 180
-
-                                    val th = (tw / targetPageRatio).toInt().coerceIn(120, 260)
-
-                                    val thumb = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-
-                                    thumb.eraseColor(android.graphics.Color.WHITE)
-
-                                    val m = android.graphics.Matrix()
-
-                                    m.postScale(thumb.width.toFloat() / page.width, thumb.height.toFloat() / page.height)
-
-                                    page.render(thumb, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                                    val detectedCrop = detectPageCrop(thumb)
-
-                                    // Google Principle: RGB_565 for thumbnails cuts RAM by 50%
-
-                                    val rgbThumb = try {
-
-                                        thumb.copy(Bitmap.Config.RGB_565, false)
-
-                                    } catch (_: Throwable) { null }
-
-                                    val finalThumb = if (rgbThumb != null) {
-
-                                        thumb.recycle()
-
-                                        rgbThumb
-
-                                    } else {
-
-                                        thumb
-
-                                    }
-
-                                    withContext(Dispatchers.Main) {
-
-                                        if (!pageCrops.containsKey(nextThumb)) {
-
-                                            pageCrops[nextThumb] = detectedCrop
-
-                                        }
-
-                                        cacheThumbnail(nextThumb, finalThumb)
-
-                                    }
-
-                                } finally {
-
-                                    page.close()
-
-                                }
-
-                            } catch (_: Throwable) {}
-
-                        }
-
-                    }
-
-                } else {
-
-                    delay(20)
-
-                }
-
-            }
-
+    LaunchedEffect(pdfRenderer, navigatorOpen) {
+        val renderer = pdfRenderer
+        if (!navigatorOpen || renderer == null) {
+            pendingThumbnailQueue.clear()
+            queuedThumbnailSet.clear()
+            return@LaunchedEffect
         }
+        while (true) {
+            // Requests are viewport-driven. Prefer the latest visible targets after a fling.
+            val index = pendingThumbnailQueue.pollLast()
+            if (index == null) {
+                delay(24)
+                continue
+            }
+            var prepared: Bitmap? = null
+            try {
+                if (thumbBitmaps.containsKey(index)) continue
+                val crop = withContext(Dispatchers.IO) {
+                    val raw = renderMutex.withLock {
+                        if (pdfRenderer !== renderer || index !in 0 until renderer.pageCount) return@withLock null
+                        renderer.openPage(index).use { page ->
+                            val ratio = page.width.toFloat() / page.height.coerceAtLeast(1)
+                            val width = minOf(180f, 260f * ratio).roundToInt().coerceAtLeast(1)
+                            val height = (width / ratio.coerceAtLeast(.001f)).roundToInt().coerceIn(1, 260)
+                            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                                // Retain ownership until publishing, including on cancellation.
+                                prepared = bmp
+                                bmp.eraseColor(android.graphics.Color.WHITE)
+                                val matrix = android.graphics.Matrix().apply {
+                                    postScale(width.toFloat() / page.width, height.toFloat() / page.height)
+                                }
+                                page.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            }
+                        }
+                    } ?: return@withContext null
 
+                    // Crop analysis and conversion don't need the shared PDF renderer.
+                    val detected = detectPageCrop(raw)
+                    val compact = raw.copy(Bitmap.Config.RGB_565, false)
+                    if (compact != null) {
+                        prepared = compact
+                        raw.recycle()
+                    }
+                    detected
+                }
+                val thumbnail = prepared
+                if (thumbnail != null && crop != null && pdfRenderer === renderer && pageNavigator != null) {
+                    if (!pageCrops.containsKey(index)) pageCrops[index] = crop
+                    cacheThumbnail(index, thumbnail)
+                    prepared = null
+                    // Allow UI placement/scrolling to progress before adding another image.
+                    kotlinx.coroutines.yield()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A bad page or a closing renderer should not take down the navigator.
+            } catch (_: OutOfMemoryError) {
+                delay(80)
+            } finally {
+                prepared?.recycle()
+                queuedThumbnailSet.remove(index)
+            }
+        }
     }
-
-
 
     // Overscroll edge glow state (smooth spring animation without recursive LaunchedEffect)
 
@@ -3626,7 +3617,7 @@ fun PdfCanvasScreen(
                 .fillMaxSize()
                 .then(
                     if (supportsBlur && isClosing && pageCount > 0) Modifier.blur(20.dp)
-                    else if (supportsBlur && (showGoToPageDialog || showDetailsDialog || navigatorOpen)) {
+                    else if (supportsBlur && (showGoToPageDialog || showDetailsDialog)) {
                         // Blur the background document layer only while a utility sheet is open.
                         Modifier.blur(10.dp)
                     } else Modifier.swifflePopupBackdrop(godVoiceState == 2)
@@ -4716,89 +4707,12 @@ fun PdfCanvasScreen(
                                 }
                             }
 
-                            // Geometric Search Result Page Highlight
-
-                            if (searchMatchesList.isNotEmpty() && currentSearchIndex < searchMatchesList.size) {
-
-                                val currentMatch = searchMatchesList[currentSearchIndex]
-
-                                if (currentMatch.first == i + 1) {
-
-                                    drawRect(
-
-                                        color = Color(0x11FFEB3B),
-
-                                        topLeft = Offset(pageLeftAt1x, pageTopAt1x),
-
-                                        size = Size(pageWidthAt1x, curPageHeight)
-
-                                    )
-
-                                    drawRect(
-
-                                        color = Color(0xAAFFEB3B),
-
-                                        topLeft = Offset(pageLeftAt1x, pageTopAt1x),
-
-                                        size = Size(pageWidthAt1x, curPageHeight),
-
-                                        style = Stroke(width = 4f / scale)
-
-                                    )
-
-                                    
-
-                                    val curPtsWidth = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-
-                                    val curPtsHeight = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-
-                                    if (curPtsWidth > 0f && curPtsHeight > 0f) {
-
-                                        val scaleX = pageWidthAt1x / curPtsWidth
-
-                                        val scaleY = curPageHeight / curPtsHeight
-
-                                        
-
-                                        val rect = currentMatch.second
-
-                                        val rx = pageLeftAt1x + (rect.x * scaleX)
-
-                                        val ry = pageTopAt1x + (rect.y * scaleY)
-
-                                        val rw = rect.w * scaleX
-
-                                        val rh = rect.h * scaleY
-
-                                        
-
-                                        val highlightRect = androidx.compose.ui.geometry.Rect(rx, ry - rh, rx + rw, ry)
-
-                                        val corner = androidx.compose.ui.geometry.CornerRadius(2f, 2f)
-
-                                        
-
-                                        drawRoundRect(
-
-                                            color = ReaderChromeColors.Accent.copy(alpha = 0.26f),
-
-                                            topLeft = highlightRect.topLeft,
-
-                                            size = highlightRect.size,
-
-                                            blendMode = BlendMode.Multiply,
-
-                                            cornerRadius = corner
-
-                                        )
-
-                                    }
-
+                            // Native match bands share the raster's page fit and crop.
+                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
+                                searchBandForPage(i, match.value.second)?.let { band ->
+                                    drawPdfSearchBand(band, pageLeftAt1x, pageTopAt1x, scale, match.index == currentSearchIndex)
                                 }
-
                             }
-
-
 
                             // TTS Word & Sentence Highlight via PageTextModel + HighlightRenderer
                             if (isTtsPlaying && currentSpokenWord.isNotBlank() && i == currentPage - 1) {
@@ -5275,79 +5189,12 @@ fun PdfCanvasScreen(
                                 }
                             }
 
-                            // Geometric Search Result Page Highlight
-
-                            if (searchMatchesList.isNotEmpty() && currentSearchIndex < searchMatchesList.size) {
-
-                                val currentMatch = searchMatchesList[currentSearchIndex]
-
-                                if (currentMatch.first == i + 1) {
-
-                                    drawRect(
-
-                                        color = Color(0x11FFEB3B),
-
-                                        topLeft = Offset.Zero,
-
-                                        size = Size(pageWidthAt1x, curPageHeight)
-
-                                    )
-
-                                    drawRect(
-
-                                        color = Color(0xAAFFEB3B),
-
-                                        topLeft = Offset.Zero,
-
-                                        size = Size(pageWidthAt1x, curPageHeight),
-
-                                        style = Stroke(width = 4f / scale)
-
-                                    )
-
-                                    val curPtsWidth = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-
-                                    val curPtsHeight = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-
-                                    if (curPtsWidth > 0f && curPtsHeight > 0f) {
-
-                                        val scaleX = pageWidthAt1x / curPtsWidth
-
-                                        val scaleY = curPageHeight / curPtsHeight
-
-                                        val rect = currentMatch.second
-
-                                        val rx = rect.x * scaleX
-
-                                        val ry = rect.y * scaleY
-
-                                        val rw = rect.w * scaleX
-
-                                        val rh = rect.h * scaleY
-
-                                        val highlightRect = androidx.compose.ui.geometry.Rect(rx, ry - rh, rx + rw, ry)
-
-                                        drawRoundRect(
-
-                                            color = ReaderChromeColors.Accent.copy(alpha = 0.26f),
-
-                                            topLeft = highlightRect.topLeft,
-
-                                            size = highlightRect.size,
-
-                                            blendMode = BlendMode.Multiply,
-
-                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f, 2f)
-
-                                        )
-
-                                    }
-
+                            // Native match bands share the raster's page fit and crop.
+                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
+                                searchBandForPage(i, match.value.second)?.let { band ->
+                                    drawPdfSearchBand(band, 0f, 0f, scale, match.index == currentSearchIndex)
                                 }
-
                             }
-
-
 
                             // TTS Word & Sentence Highlight via PageTextModel + HighlightRenderer (Landscape)
                             if (isTtsPlaying && currentSpokenWord.isNotBlank() && i == currentPage - 1) {
@@ -5973,20 +5820,13 @@ fun PdfCanvasScreen(
 
             },
 
-            onNavigateToMatch = { targetPage, matchIdx ->
+            currentMatchIndex = currentSearchIndex,
 
-                currentSearchIndex = matchIdx
-
-                scrollToPage(targetPage - 1)
-
-            },
+            onNavigateToMatch = ::navigateToSearchMatch,
 
             onMatchesUpdated = { matches ->
-
                 searchMatchesList = matches
-
-                searchFoundCount = matches.size
-
+                if (matches.isEmpty()) currentSearchIndex = 0
             },
 
             modifier = Modifier.align(Alignment.TopCenter).zIndex(6f)
@@ -6003,7 +5843,7 @@ fun PdfCanvasScreen(
 
             pageCount = pageCount,
 
-            onPageSelected = { p -> scrollToPage(p - 1) },
+            onPageSelected = { p -> searchMatchesByPage[p]?.firstOrNull()?.let { navigateToSearchMatch(it.index) } },
 
             modifier = Modifier.align(Alignment.CenterEnd).zIndex(4f)
 
@@ -6142,7 +5982,7 @@ fun PdfCanvasScreen(
             },
             modifier = Modifier.align(Alignment.TopEnd)
                 .padding(top = railTop, bottom = railBottom,
-                    end = readerInsets.calculateEndPadding(railDirection) + ReaderDockSideMargin)
+                    end = readerInsets.calculateEndPadding(railDirection))
                 .fillMaxHeight().zIndex(4f),
         )
 
@@ -6588,10 +6428,13 @@ fun PdfCanvasScreen(
 
             onRequestThumbnail = { pageIdx ->
 
-                if (!thumbBitmaps.containsKey(pageIdx) && queuedThumbnailSet.add(pageIdx)) {
-
+                if (pageNavigator != null && !thumbBitmaps.containsKey(pageIdx) && queuedThumbnailSet.add(pageIdx)) {
                     pendingThumbnailQueue.add(pageIdx)
-
+                    // Avoid rendering offscreen pages left behind by a quick grid fling.
+                    while (pendingThumbnailQueue.size > 32) {
+                        val stale = pendingThumbnailQueue.pollFirst() ?: break
+                        queuedThumbnailSet.remove(stale)
+                    }
                 }
 
             },

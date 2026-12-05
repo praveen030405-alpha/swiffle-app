@@ -3,6 +3,7 @@ package com.swiffle.app.ui.canvas
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
@@ -11,9 +12,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -175,6 +180,24 @@ class PdfEdgePageScrubberUiTest {
             assertEquals(1, settles)
             assertEquals(0, taps)
         }
+    }
+
+    @Test fun paintedTabTouchesTheEdgeWithNoRectangularBackground() {
+        val canvas = Color(0xFF096095)
+        compose.setContent {
+            Box(Modifier.size(220.dp, 360.dp).background(canvas).testTag("edge-test-canvas")) {
+                PdfEdgePageScrubber(1, 10, true, false, {}, {},
+                    Modifier.align(Alignment.TopEnd).fillMaxHeight())
+            }
+        }
+        val area = compose.onNodeWithTag("edge-test-canvas")
+        val tab = compose.onNodeWithTag("pdf-edge-scrubber").fetchSemanticsNode().boundsInRoot
+        val bounds = area.fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(bounds.right - tab.right) <= 1f)
+        val pixels = area.captureToImage().toPixelMap()
+        val middleY = (tab.center.y - bounds.top).toInt()
+        assertEquals(Color(0xFFFFF9FB), pixels[pixels.width - 1, middleY])
+        assertEquals(canvas, pixels[pixels.width - 1, 2])
     }
 
     @Test fun leavesSinglePageReadingAreaUnchanged() {

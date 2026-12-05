@@ -21,11 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -128,15 +128,27 @@ fun PdfEdgePageScrubber(
                 IntOffset(0, ((if (dragging) displayed else currentFraction()) * travel).roundToInt())
             }
                 .widthIn(min = 48.dp).height(ReaderScrubberHitHeight)
-                .drawBehind {
+                .drawWithCache {
                     val h = ReaderScrubberPillHeight.toPx()
-                    val inset = 3.dp.toPx()
-                    val top = (size.height - h) / 2f
+                    val x = 3.dp.toPx()
+                    val y = (size.height - h) / 2f
                     val line = 1.dp.toPx()
-                    drawRoundRect(surface, Offset(inset, top), Size(size.width - 2 * inset, h), CornerRadius(h / 2f))
-                    drawRoundRect(if (pressed || dragging) grip else border, Offset(inset + line / 2f, top + line / 2f),
-                        Size(size.width - 2 * inset - line, h - line),
-                        CornerRadius((h - line) / 2f), style = Stroke(line))
+                    // Two filled paths make the tab continuous right up to the edge.
+                    // No stroke, ripple, or shadow is drawn outside the rounded face.
+                    fun edgePath(left: Float, top: Float, bottom: Float) = Path().apply {
+                        val curve = CornerRadius((bottom - top) / 2f)
+                        addRoundRect(RoundRect(
+                            rect = Rect(left, top, size.width, bottom),
+                            topLeft = curve, topRight = CornerRadius.Zero,
+                            bottomRight = CornerRadius.Zero, bottomLeft = curve,
+                        ))
+                    }
+                    val outline = edgePath(x, y, y + h)
+                    val fill = edgePath(x + line, y + line, y + h - line)
+                    onDrawBehind {
+                        drawPath(outline, if (pressed || dragging) grip else border)
+                        drawPath(fill, surface)
+                    }
                 }
                 .testTag("pdf-edge-scrubber")
                 .clickable(interactionSource = interaction, indication = null,

@@ -1,6 +1,7 @@
 package com.swiffle.app.ui.canvas
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,8 +31,47 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.GoogleSans
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 internal enum class PdfNavigatorTab { PAGES, BOOKMARKS }
+
+private data class NavigatorBitmapKey(val page: Int, val raster: Int, val generation: Int, val edge: Int)
+private val navigatorPreviewDispatcher = Dispatchers.Default.limitedParallelism(2)
+
+private class NavigatorPreviewCache : LruCache<NavigatorBitmapKey, Bitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: NavigatorBitmapKey, value: Bitmap): Int = value.allocationByteCount
+}
+
+@Composable
+private fun navigatorPreview(page: Int, bitmap: Bitmap?, edge: Int, cache: NavigatorPreviewCache): Bitmap? {
+    if (bitmap == null || bitmap.isRecycled) return null
+    val longest = maxOf(bitmap.width, bitmap.height)
+    if (longest <= edge) return bitmap
+
+    val key = remember(page, bitmap, edge) {
+        NavigatorBitmapKey(page, System.identityHashCode(bitmap), bitmap.generationId, edge)
+    }
+    val scaled by produceState<Bitmap?>(cache.get(key), key, bitmap) {
+        value = withContext(navigatorPreviewDispatcher) {
+            cache.get(key) ?: try {
+                val ratio = edge.toFloat() / longest
+                Bitmap.createScaledBitmap(
+                    bitmap, (bitmap.width * ratio).roundToInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).roundToInt().coerceAtLeast(1), true
+                ).also { cache.put(key, it) }
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+        }
+    }
+    return scaled
+}
 
 @Composable
 fun PdfOutlineSheet(
@@ -59,6 +100,22 @@ fun PdfOutlineSheet(
     val currentIndex = (currentPage - 1).coerceAtLeast(0)
     val pagesState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex.coerceAtMost((pageCount - 1).coerceAtLeast(0)))
     val bookmarksState = rememberLazyGridState()
+    val gridState = if (bookmarks) bookmarksState else pagesState
+    val previews = remember { NavigatorPreviewCache() }
+    val request by rememberUpdatedState(onRequestThumbnail)
+    val latestThumbnails by rememberUpdatedState(thumbBitmaps)
+    LaunchedEffect(gridState, count, bookmarks) {
+        if (count == 0) return@LaunchedEffect
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Int } }
+            .collectLatest { visiblePages ->
+                if (visiblePages.isEmpty() || request == null) return@collectLatest
+                // Flinging needn't rasterize each row passed along the way.
+                delay(44)
+                visiblePages.asReversed().forEach { pageIndex ->
+                    if (latestThumbnails[pageIndex]?.isRecycled != false) request?.invoke(pageIndex)
+                }
+            }
+    }
     val colors = ReaderPanelColors(isDark)
     val accent = colors.accent
 
@@ -110,8 +167,8 @@ fun PdfOutlineSheet(
                 )
             }
         } else {
-            val thumbnail: @Composable (Int) -> Unit = { pageIndex ->
-                LaunchedEffect(pageIndex) { onRequestThumbnail?.invoke(pageIndex) }
+            val thumbnail: @Composable (Int, Int) -> Unit = { pageIndex, previewEdge ->
+                val bitmap = navigatorPreview(pageIndex, thumbBitmaps[pageIndex], previewEdge, previews)
                 val dimensions = pageDimensions.getOrNull(pageIndex)
                 val crop = if (isSmartCropEnabled) pageCrops[pageIndex] ?: pageCrops[0] else null
                 val nativeRatio = dimensions?.let { (width, height) ->
@@ -127,7 +184,7 @@ fun PdfOutlineSheet(
                     label = pageIndex + 1,
                     active = pageIndex == currentIndex,
                     ratio = ratio,
-                    thumbnail = thumbBitmaps[pageIndex],
+                    thumbnail = bitmap,
                     accent = accent,
                     isDark = isDark,
                     onClick = {
@@ -139,12 +196,16 @@ fun PdfOutlineSheet(
             // Don't swap datasets and scroll state within a single lazy layout.
             // A prefetched page from Pages must never index into a smaller Bookmarks list.
             if (bookmarks) {
-                NavigatorGrid(bookmarksState, Modifier.weight(1f, fill = false)) {
-                    items(validBookmarks, key = { it }) { pageIndex -> thumbnail(pageIndex) }
+                NavigatorGrid(bookmarksState, Modifier.weight(1f, fill = false)) { previewEdge ->
+                    items(validBookmarks, key = { it }, contentType = { "thumbnail" }) { pageIndex ->
+                        thumbnail(pageIndex, previewEdge)
+                    }
                 }
             } else {
-                NavigatorGrid(pagesState, Modifier.weight(1f, fill = false)) {
-                    items(count = count, key = { it }) { pageIndex -> thumbnail(pageIndex) }
+                NavigatorGrid(pagesState, Modifier.weight(1f, fill = false)) { previewEdge ->
+                    items(count = count, key = { it }, contentType = { "thumbnail" }) { pageIndex ->
+                        thumbnail(pageIndex, previewEdge)
+                    }
                 }
             }
         }
@@ -155,17 +216,28 @@ fun PdfOutlineSheet(
 private fun NavigatorGrid(
     state: LazyGridState,
     modifier: Modifier,
-    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.(Int) -> Unit
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(88.dp),
-        state = state,
-        modifier = modifier.fillMaxWidth().testTag("pdf_outline_grid"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        content = content
-    )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val edge = with(density) {
+            val available = (maxWidth.roundToPx() - 40.dp.roundToPx()).coerceAtLeast(1)
+            val minCell = 88.dp.roundToPx().coerceAtLeast(1)
+            val spacing = 10.dp.roundToPx()
+            val columns = ((available + spacing) / (minCell + spacing)).coerceAtLeast(1)
+            val cellWidth = ((available - spacing * (columns - 1)) / columns - 12.dp.roundToPx()).coerceAtLeast(1)
+            (cellWidth / 0.76f).roundToInt().coerceIn(144, 420)
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(88.dp),
+            state = state,
+            modifier = Modifier.fillMaxWidth().testTag("pdf_outline_grid"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = { content(edge) }
+        )
+    }
 }
 
 @Composable
@@ -224,8 +296,9 @@ private fun NavigatorThumbnail(
             ) {
                 Box(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
                     if (thumbnail != null && !thumbnail.isRecycled) {
+                        val image = remember(thumbnail) { thumbnail.asImageBitmap() }
                         Image(
-                            bitmap = thumbnail.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                            bitmap = image, contentDescription = null, contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {

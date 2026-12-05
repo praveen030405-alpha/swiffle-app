@@ -1,5 +1,4 @@
 package com.swiffle.app.ui.canvas
-import com.swiffle.app.theme.GoogleSans
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -39,6 +37,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -50,25 +49,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.util.concurrent.Executors
-import kotlinx.coroutines.asCoroutineDispatcher
-
-// Bounded native background indexing dispatcher ($N-2$ cores)
-private val boundedSearchDispatcher = Executors.newFixedThreadPool(
-    (Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(2)
-).asCoroutineDispatcher()
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 
 @Composable
-fun PdfSearchOverlay(
+internal fun PdfSearchOverlay(
     visible: Boolean,
     pdfNativePtr: Long,
     currentPage: Int,
     pageCount: Int,
     isDark: Boolean,
     onClose: () -> Unit,
-    onNavigateToMatch: (pageNum: Int, matchIndex: Int) -> Unit,
+    currentMatchIndex: Int,
+    onNavigateToMatch: (matchIndex: Int) -> Unit,
     onMatchesUpdated: (List<Pair<Int, CharRect>>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    searchPage: (Long, Int, String) -> String = com.swiffle.app.NativeEngine::searchPage,
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -77,92 +73,60 @@ fun PdfSearchOverlay(
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var searchMatchesList by remember { mutableStateOf<List<Pair<Int, CharRect>>>(emptyList()) }
-    var currentMatchIndex by remember { mutableIntStateOf(0) }
 
-    val accentRed = Color(0xFFDE3163)
+    val accentRed = ReaderChromeColors.foreground(isDark)
     val pillText = if (isDark) Color.White else Color.Black
 
+    val publishResults by rememberUpdatedState(onMatchesUpdated)
+    val navigate by rememberUpdatedState(onNavigateToMatch)
+    val findOnPage by rememberUpdatedState(searchPage)
+    val query = searchQuery.trim()
+
     LaunchedEffect(visible) {
-        if (visible) {
-            focusRequester.requestFocus()
-        } else {
-            searchQuery = ""
-            searchMatchesList = emptyList()
-            currentMatchIndex = 0
-            onMatchesUpdated(emptyList())
-        }
+        if (visible) focusRequester.requestFocus() else searchQuery = ""
     }
 
-    // Debounced search using bounded thread pool (leaves UI and audio cores free)
-    LaunchedEffect(searchQuery, visible) {
-        if (!visible || searchQuery.isBlank() || pdfNativePtr == 0L) {
-            isSearching = false
-            searchMatchesList = emptyList()
-            currentMatchIndex = 0
-            onMatchesUpdated(emptyList())
-            return@LaunchedEffect
-        }
+    // Search serially on IO; the shared JNI bridge already serializes document access.
+    // Only this query/session may publish; withContext observes cancellation before
+    // the next update, even when one JNI page search could not be interrupted.
+    LaunchedEffect(query, visible, pdfNativePtr, pageCount) {
+        searchMatchesList = emptyList()
+        publishResults(emptyList())
+        isSearching = visible && query.isNotEmpty() && pdfNativePtr != 0L && pageCount > 0
+        if (!isSearching) return@LaunchedEffect
+        delay(100)
 
-        kotlinx.coroutines.delay(100) // Fast 100ms debounce
-        isSearching = true
-
-        val startPage = currentPage
-        val totalPages = pageCount
-
-        withContext(boundedSearchDispatcher) {
-            val currentMatches = mutableListOf<Pair<Int, CharRect>>()
-            val searchOrder = (startPage..totalPages).toList() + (1 until startPage).toList()
-
-            for (pageNum in searchOrder) {
+        val startPage = currentPage.coerceIn(1, pageCount)
+        withContext(Dispatchers.IO) {
+            val matches = mutableListOf<Pair<Int, CharRect>>()
+            var publishedCount = 0
+            var lastPublish = 0L
+            for (offset in 0 until pageCount) {
                 if (!isActive) break
-
-                val jsonStr = com.swiffle.app.NativeEngine.searchPage(pdfNativePtr, pageNum, searchQuery)
-                if (jsonStr.isNotBlank() && jsonStr != "[]") {
-                    try {
-                        val jsonArray = JSONArray(jsonStr)
-                        var foundNew = false
-                        for (j in 0 until jsonArray.length()) {
-                            val rectObj = jsonArray.getJSONObject(j)
-                            currentMatches.add(
-                                Pair(
-                                    pageNum,
-                                    CharRect(
-                                        "",
-                                        rectObj.getDouble("x").toFloat(),
-                                        rectObj.getDouble("y").toFloat(),
-                                        rectObj.getDouble("w").toFloat(),
-                                        rectObj.getDouble("h").toFloat()
-                                    )
-                                )
-                            )
-                            foundNew = true
-                        }
-
-                        if (foundNew) {
-                            val immutableCopy = currentMatches.toList()
-                            withContext(Dispatchers.Main) {
-                                searchMatchesList = immutableCopy
-                                onMatchesUpdated(immutableCopy)
-                                if (immutableCopy.size == jsonArray.length()) {
-                                    currentMatchIndex = 0
-                                    onNavigateToMatch(pageNum, 0)
-                                    isSearching = false
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+                val page = ((startPage - 1L + offset) % pageCount).toInt() + 1
+                val native = findOnPage(pdfNativePtr, page, query)
+                matches += parseSearchPage(native, page)
+                if (matches.size > publishedCount &&
+                    (publishedCount == 0 || SystemClock.uptimeMillis() - lastPublish >= 64L)
+                ) {
+                    val firstBatch = publishedCount == 0
+                    val batch = matches.toList()
+                    withContext(Dispatchers.Main) {
+                        searchMatchesList = batch
+                        publishResults(batch)
+                        if (firstBatch) navigate(0)
                     }
+                    publishedCount = batch.size
+                    lastPublish = SystemClock.uptimeMillis()
                 }
             }
-
             withContext(Dispatchers.Main) {
-                isSearching = false
-                if (currentMatches.isEmpty()) {
-                    searchMatchesList = emptyList()
-                    currentMatchIndex = 0
-                    onMatchesUpdated(emptyList())
+                if (matches.size > publishedCount) {
+                    val batch = matches.toList()
+                    searchMatchesList = batch
+                    publishResults(batch)
                 }
+                isSearching = false
             }
         }
     }
@@ -225,6 +189,7 @@ fun PdfSearchOverlay(
                         .clip(CircleShape)
                         .background(if (isDark) Color.White.copy(0.05f) else Color.Black.copy(0.03f))
                         .clickable(interactionSource = backInteraction, indication = null) {
+                            keyboardController?.hide()
                             onClose()
                         },
                     contentAlignment = Alignment.Center
@@ -245,7 +210,8 @@ fun PdfSearchOverlay(
                     onValueChange = { searchQuery = it },
                     modifier = Modifier
                         .weight(1f)
-                        .focusRequester(focusRequester),
+                        .focusRequester(focusRequester)
+                        .testTag("pdf_search_input"),
                     textStyle = androidx.compose.ui.text.TextStyle(
                         color = pillText,
                         fontSize = 16.sp,
@@ -269,83 +235,50 @@ fun PdfSearchOverlay(
                     }
                 )
 
-                // Loading Spinner or Interactive Stepper
-                if (isSearching) {
-                    com.swiffle.app.ui.components.StockMaterialLoadingIndicator(
-                        size = 20.dp,
-                        strokeWidth = 2.5.dp,
-                        useGoogleColors = true
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                } else if (searchQuery.isNotEmpty()) {
-                    if (searchMatchesList.isNotEmpty()) {
-                        // Interactive Stepper Pill: [ i of N ]
-                        Text(
-                            "${currentMatchIndex + 1} of ${searchMatchesList.size}",
-                            color = accentRed,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSans
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Up Arrow (Previous Match)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (currentMatchIndex > 0) {
-                                        currentMatchIndex--
-                                    } else {
-                                        currentMatchIndex = searchMatchesList.size - 1
-                                    }
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val match = searchMatchesList[currentMatchIndex]
-                                    onNavigateToMatch(match.first, currentMatchIndex)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Filled.KeyboardArrowUp,
-                                contentDescription = "Previous Match",
-                                tint = accentRed,
-                                modifier = Modifier.size(24.dp)
+                if (query.isNotEmpty()) {
+                    when {
+                        searchMatchesList.isNotEmpty() -> {
+                            val count = searchMatchesList.size
+                            val active = currentMatchIndex.coerceIn(0, count - 1)
+                            Text(
+                                "${active + 1} of $count${if (isSearching) "+" else ""}",
+                                color = accentRed,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = GoogleSans,
+                                modifier = Modifier.testTag("pdf_search_count"),
                             )
-                        }
-
-                        // Down Arrow (Next Match)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (currentMatchIndex < searchMatchesList.size - 1) {
-                                        currentMatchIndex++
-                                    } else {
-                                        currentMatchIndex = 0
-                                    }
+                            androidx.compose.material3.IconButton(
+                                onClick = {
+                                    keyboardController?.hide()
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val match = searchMatchesList[currentMatchIndex]
-                                    onNavigateToMatch(match.first, currentMatchIndex)
+                                    navigate(if (active == 0) count - 1 else active - 1)
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "Next Match",
-                                tint = accentRed,
-                                modifier = Modifier.size(24.dp)
-                            )
+                                modifier = Modifier.size(48.dp).testTag("pdf_search_previous"),
+                                enabled = count > 1,
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowUp, "Previous match", tint = accentRed)
+                            }
+                            androidx.compose.material3.IconButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    navigate((active + 1) % count)
+                                },
+                                modifier = Modifier.size(48.dp).testTag("pdf_search_next"),
+                                enabled = count > 1,
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowDown, "Next match", tint = accentRed)
+                            }
                         }
-                    } else {
-                        Text(
-                            "0 matches",
-                            color = Color.Gray,
-                            fontSize = 13.sp,
-                            fontFamily = GoogleSans
+                        isSearching -> com.swiffle.app.ui.components.StockMaterialLoadingIndicator(
+                            size = 20.dp, strokeWidth = 2.5.dp, useGoogleColors = true
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        else -> Text(
+                            if (pdfNativePtr == 0L) "Text search unavailable" else "No matches",
+                            color = Color.Gray, fontSize = 13.sp, fontFamily = GoogleSans,
+                            modifier = Modifier.testTag("pdf_search_count"),
+                        )
                     }
                 }
             }
@@ -372,25 +305,41 @@ fun SearchHeatmapStrip(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
-            .width(6.dp)
+            .width(7.dp)
             .fillMaxHeight()
             .padding(top = if (isLandscape) 48.dp else 120.dp, bottom = if (isLandscape) 48.dp else 120.dp, end = cutoutEnd)
     ) {
+        val travel = (maxHeight - 3.dp).coerceAtLeast(0.dp)
         matchPages.forEach { p ->
-            val fraction = (p - 1).toFloat() / pageCount.toFloat().coerceAtLeast(1f)
+            val fraction = (p - 1).toFloat() / (pageCount - 1).coerceAtLeast(1)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
                     .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        translationY = fraction * 800f // Relative vertical projection
-                    }
+                    .offset(y = travel * fraction)
                     .background(Color(0xFFFFC107).copy(alpha = 0.85f), RoundedCornerShape(2.dp))
                     .clickable { onPageSelected(p) }
             )
+        }
+    }
+}
+
+private fun parseSearchPage(result: String, page: Int): List<Pair<Int, CharRect>> {
+    if (result.isBlank() || result == "[]") return emptyList()
+    val entries = runCatching { JSONArray(result) }.getOrNull() ?: return emptyList()
+    return buildList {
+        for (index in 0 until entries.length()) {
+            val hit = entries.optJSONObject(index) ?: continue
+            val x = hit.optDouble("x").toFloat()
+            val y = hit.optDouble("y").toFloat()
+            val width = hit.optDouble("w").toFloat()
+            val height = hit.optDouble("h").toFloat()
+            if (x.isFinite() && y.isFinite() && width.isFinite() && height.isFinite() && width > 0f && height > 0f) {
+                add(page to CharRect("", x, y, width, height))
+            }
         }
     }
 }

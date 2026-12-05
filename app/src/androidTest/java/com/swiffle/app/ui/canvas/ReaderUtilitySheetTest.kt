@@ -3,6 +3,7 @@ package com.swiffle.app.ui.canvas
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,8 +11,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.OrigamiPDFTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -145,7 +150,38 @@ class ReaderUtilitySheetTest {
         compose.onNodeWithText("Audit sample.pdf").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close Document details").performClick()
         compose.onNodeWithText("No bookmarks yet", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Close Page navigator").performClick()
+        compose.onNodeWithContentDescription("Close Page navigator").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Dismiss Page navigator").performClick()
         compose.onNodeWithText("Page navigator").assertDoesNotExist()
     }
+
+    @Test
+    fun navigatorKeepsGridScrollingAndTracksTheHandleBeforeTheFingerLifts() {
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = true) {
+                PdfOutlineSheet(visible.value, 180, 1, 0.71f, true, emptyMap(), emptyList(),
+                    onSelectPage = {}, onDismiss = { visible.value = false })
+            }
+        }
+        compose.onNodeWithContentDescription("Close Page navigator").assertDoesNotExist()
+        val viewport = compose.onNodeWithTag("pdf_outline_grid")
+        viewport.assertIsDisplayed().performTouchInput { swipeUp() }
+        compose.onNodeWithContentDescription("Page 1, current page").assertDoesNotExist()
+
+        val sheet = compose.onNodeWithTag("pdf_outline_sheet")
+        val handle = compose.onNodeWithTag("pdf_outline_drag_handle")
+        val restingTop = sheet.fetchSemanticsNode().positionInRoot.y
+        val moveDistance = with(compose.density) { 108.dp.toPx() }
+        val movementFloor = with(compose.density) { 36.dp.toPx() }
+        handle.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, moveDistance), delayMillis = 120)
+        }
+        assertTrue(sheet.fetchSemanticsNode().positionInRoot.y > restingTop + movementFloor)
+        assertTrue(visible.value)
+        handle.performTouchInput { up() }
+        sheet.assertDoesNotExist()
+    }
+
 }
