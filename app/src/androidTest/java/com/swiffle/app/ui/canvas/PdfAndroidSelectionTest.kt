@@ -81,7 +81,11 @@ class PdfAndroidSelectionTest {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             val down = SystemClock.uptimeMillis()
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                if (action == MotionEvent.ACTION_UP) Thread.sleep(850)
+                if (action == MotionEvent.ACTION_UP) {
+                    // The held touch needs both the Compose clock and Android's real input time.
+                    compose.mainClock.advanceTimeBy(850)
+                    Thread.sleep(850)
+                }
                 val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, eventX, eventY, 0)
                 try {
                     event.source = InputDevice.SOURCE_TOUCHSCREEN
@@ -95,7 +99,7 @@ class PdfAndroidSelectionTest {
                 else -> null
             }
             fun layer() = nativeTextView(compose.activity.window.decorView)
-            var diagnostic = ""
+            var diagnostic = "No native selection view attached"
             try { compose.waitUntil(15_000) {
                 compose.runOnUiThread {
                     val view = layer()
@@ -106,8 +110,10 @@ class PdfAndroidSelectionTest {
                     range != null && range.first >= 0 && range.second > range.first &&
                         view.selectionMode?.menu?.findItem(ASK_SWIFFLE_SELECTION_ID)?.title == "Ask Swiffle"
                 }
-            } } catch (error: Exception) {
-                throw AssertionError("Native text selection did not open at ($eventX,$eventY). $diagnostic", error)
+            } } catch (error: Throwable) {
+                val report = "Native text selection did not open at ($eventX,$eventY). $diagnostic"
+                android.util.Log.e("SwiffleSelectionQA", report)
+                throw AssertionError(report, error)
             }
             compose.runOnUiThread {
                 val view = requireNotNull(layer())

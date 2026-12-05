@@ -64,14 +64,14 @@ internal class PdfNativeTextLayer private constructor(
             val clip = visible.intersect(Rect(0f, 0f, width, height))
             if (clip.isEmpty) return null
             val rows = model.lines.mapNotNull { line ->
-                val top = (origin.y + line.top * sy).roundToInt()
-                val bottom = (origin.y + line.bottom * sy).roundToInt()
-                if (top < clip.top || bottom > clip.bottom || bottom - top < 3) return@mapNotNull null
+                val top = maxOf(origin.y + line.top * sy, clip.top).roundToInt()
+                val bottom = minOf(origin.y + line.bottom * sy, clip.bottom).roundToInt()
+                if (bottom - top < 3) return@mapNotNull null
                 val glyphs = (line.glyphStart..line.glyphEnd).filter { i ->
                     val glyph = model.glyphs[i]
                     val left = origin.x + glyph.left * sx
                     val right = origin.x + glyph.right * sx
-                    left >= clip.left && right <= minOf(width - 3f, clip.right) && glyph.w > 0f && glyph.char.isNotEmpty()
+                    left >= clip.left - 1f && right <= minOf(width - 3f, clip.right + 1f) && glyph.w > 0f && glyph.char.isNotEmpty()
                 }
                 if (glyphs.isEmpty()) null else Row(line, top, bottom, glyphs)
             }
@@ -96,7 +96,7 @@ internal class PdfNativeTextLayer private constructor(
             section.forEachIndexed { rowIndex, row ->
                 val rowStart = builder.length
                 val first = model.glyphs[row.glyphs.first()]
-                val margin = (origin.x + first.left * sx).roundToInt()
+                val margin = (origin.x + first.left * sx).roundToInt().coerceAtLeast(0)
                 val nextTop = section.getOrNull(rowIndex + 1)?.top
                 val lineHeight = minOf(row.bottom, nextTop ?: row.bottom) - row.top
                 if (lineHeight < 3) return null
@@ -215,6 +215,8 @@ internal class PdfNativeSelectionView(
 
     private fun handOffPress() {
         if (!isAttachedToWindow || closed) return
+        // Do not depend on a Compose focusable: the platform Editor needs actual view focus.
+        isFocusableInTouchMode = true
         requestFocus()
         val (x, y) = layer.target
         if (x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) {
