@@ -1,21 +1,16 @@
 package com.swiffle.app.ui.canvas
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -114,8 +109,8 @@ fun PdfEdgePageScrubber(
     val density = LocalDensity.current
     val surface = if (isDark) Color(0xFF372631) else Color(0xFFFFF9FB)
     val ink = if (isDark) Color(0xFFFFE6EE) else Color(0xFF532438)
-    val border = if (isDark) Color(0xFF70485A) else Color(0xFFDDC0CD)
-    val grip = if (isDark) Color(0xFFF192B1) else Color(0xFF963253)
+    val border = ReaderChromeColors.Accent
+    val activeBorder = if (isDark) ReaderChromeColors.LightAccent else ReaderChromeColors.Fill
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
@@ -135,18 +130,18 @@ fun PdfEdgePageScrubber(
                     val line = 1.dp.toPx()
                     // Two filled paths make the tab continuous right up to the edge.
                     // No stroke, ripple, or shadow is drawn outside the rounded face.
-                    fun edgePath(left: Float, top: Float, bottom: Float) = Path().apply {
+                    fun edgePath(left: Float, top: Float, right: Float, bottom: Float) = Path().apply {
                         val curve = CornerRadius((bottom - top) / 2f)
                         addRoundRect(RoundRect(
-                            rect = Rect(left, top, size.width, bottom),
+                            rect = Rect(left, top, right, bottom),
                             topLeft = curve, topRight = CornerRadius.Zero,
                             bottomRight = CornerRadius.Zero, bottomLeft = curve,
                         ))
                     }
-                    val outline = edgePath(x, y, y + h)
-                    val fill = edgePath(x + line, y + line, y + h - line)
+                    val outline = edgePath(x, y, size.width, y + h)
+                    val fill = edgePath(x + line, y + line, size.width - line, y + h - line)
                     onDrawBehind {
-                        drawPath(outline, if (pressed || dragging) grip else border)
+                        drawPath(outline, if (pressed || dragging) activeBorder else border)
                         drawPath(fill, surface)
                     }
                 }
@@ -201,15 +196,11 @@ fun PdfEdgePageScrubber(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = preview.toString(), color = ink, fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp, softWrap = false, maxLines = 1
-                )
-                Box(Modifier.size(3.dp, if (dragging) 16.dp else 12.dp)
-                    .background(grip, RoundedCornerShape(2.dp)))
-            }
+            Text(
+                text = preview.toString(), color = ink, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 11.dp, end = 8.dp),
+                fontSize = 12.sp, softWrap = false, maxLines = 1
+            )
         }
     }
 }

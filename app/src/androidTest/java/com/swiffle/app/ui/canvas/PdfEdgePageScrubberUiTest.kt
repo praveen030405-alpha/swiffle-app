@@ -182,7 +182,7 @@ class PdfEdgePageScrubberUiTest {
         }
     }
 
-    @Test fun paintedTabTouchesTheEdgeWithNoRectangularBackground() {
+    @Test fun outlineTouchesScreenEdgeWithoutAnInteriorGripOrRectangularBackground() {
         val canvas = Color(0xFF096095)
         compose.setContent {
             Box(Modifier.size(220.dp, 360.dp).background(canvas).testTag("edge-test-canvas")) {
@@ -196,7 +196,9 @@ class PdfEdgePageScrubberUiTest {
         assertTrue(abs(bounds.right - tab.right) <= 1f)
         val pixels = area.captureToImage().toPixelMap()
         val middleY = (tab.center.y - bounds.top).toInt()
-        assertEquals(Color(0xFFFFF9FB), pixels[pixels.width - 1, middleY])
+        val density = compose.activity.resources.displayMetrics.density
+        assertEquals(ReaderChromeColors.Accent, pixels[pixels.width - 1, middleY])
+        assertEquals(Color(0xFFFFF9FB), pixels[pixels.width - (12f * density).toInt(), middleY])
         assertEquals(canvas, pixels[pixels.width - 1, 2])
     }
 

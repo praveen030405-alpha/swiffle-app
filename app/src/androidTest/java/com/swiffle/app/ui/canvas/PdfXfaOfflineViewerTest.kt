@@ -159,8 +159,8 @@ class PdfXfaOfflineViewerTest {
                 awaitBrowserCondition("window.getSelection().toString().includes('XfaSentinel')")
                 fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
                     if (node == null) return null
-                    if (node.text?.toString().equals(label, ignoreCase = true) ||
-                        node.contentDescription?.toString().equals(label, ignoreCase = true)) return node
+                    if (node.text?.toString()?.trim().equals(label, ignoreCase = true) ||
+                        node.contentDescription?.toString()?.trim().equals(label, ignoreCase = true)) return node
                     return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it), label) }
                 }
                 fun toolbar(label: String): AccessibilityNodeInfo? =

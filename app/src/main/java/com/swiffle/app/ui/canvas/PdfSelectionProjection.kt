@@ -11,6 +11,8 @@ internal data class PdfSelectionProjection(
     val scaleY: Float,
     val visible: Rect,
 ) {
+    fun toScreen(point: Offset): Offset = Offset(origin.x + point.x * scaleX, origin.y + point.y * scaleY)
+
     fun toPdf(touch: Offset): Offset = Offset(
         (touch.x - origin.x) / scaleX, (touch.y - origin.y) / scaleY,
     )

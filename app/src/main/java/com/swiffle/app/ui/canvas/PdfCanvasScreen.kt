@@ -210,43 +210,6 @@ private fun getAndroidFontStyle(typography: TypographyConfig): Int {
     }
 }
 
-fun getSelectionHandleBitmap(context: android.content.Context, isLeft: Boolean): androidx.compose.ui.graphics.ImageBitmap? {
-
-    val attr = if (isLeft) android.R.attr.textSelectHandleLeft else android.R.attr.textSelectHandleRight
-
-    val typedValue = android.util.TypedValue()
-
-    if (!context.theme.resolveAttribute(attr, typedValue, true)) return null
-
-    val drawable = androidx.core.content.ContextCompat.getDrawable(context, typedValue.resourceId) ?: return null
-
-    
-
-    // Keep the native handle aligned with the reader selection accent.
-
-    androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, ReaderChromeColors.Accent.toArgb())
-
-
-
-    val bitmap = android.graphics.Bitmap.createBitmap(
-
-        drawable.intrinsicWidth.coerceAtLeast(1),
-
-        drawable.intrinsicHeight.coerceAtLeast(1),
-
-        android.graphics.Bitmap.Config.ARGB_8888
-
-    )
-
-    val canvas = android.graphics.Canvas(bitmap)
-
-    drawable.setBounds(0, 0, canvas.width, canvas.height)
-
-    drawable.draw(canvas)
-
-    return bitmap.asImageBitmap()
-}
-
 /**
  * Enterprise Android Material 3 Selection Handle Renderer.
  * Accurately replicates Android AOSP text_select_handle_left and text_select_handle_right teardrop paths.
@@ -1141,7 +1104,7 @@ fun PdfCanvasScreen(
     
 
     val selectionController = remember(pdfUri) { SelectionController() }
-    var nativeTextLayer by remember(pdfUri) { mutableStateOf<PdfNativeTextLayer?>(null) }
+    val selectionDrawPath = remember { androidx.compose.ui.graphics.Path() }
     var selectionReadJob by remember(pdfUri) { mutableStateOf<Job?>(null) }
     val selectionReadMutex = remember(pdfUri) { Mutex() }
     val selectionPageCache = remember(pdfUri) { LinkedHashMap<Int, PageTextModel>(4, 0.75f, true) }
@@ -1175,7 +1138,6 @@ fun PdfCanvasScreen(
         askSwiffleCloudSession += 1
         askSwiffleCloudRequest = request
         selectionController.clearSelection()
-        nativeTextLayer = null
     }
 
     fun dismissAskSwiffleCloud() {
@@ -1298,12 +1260,6 @@ fun PdfCanvasScreen(
             }
         }
     }
-
-    
-
-    val leftHandle = remember(context) { getSelectionHandleBitmap(context, true) }
-
-    val rightHandle = remember(context) { getSelectionHandleBitmap(context, false) }
 
     
 
@@ -1634,6 +1590,17 @@ fun PdfCanvasScreen(
 
     
 
+    fun selectionProjection(page: Int, zoom: Float = scale): PdfSelectionProjection? {
+        val left = (screenWidth - pageWidthAt1x * zoom) / 2f + offsetX + getPageLeftAt1x(page) * zoom
+        val top = getPageTopAt1x(page) * zoom + offsetY
+        return pdfSelectionProjection(
+            Offset(left, top), pageWidthAt1x * zoom, getPageHeightAt1x(page) * zoom,
+            pageDimensions.getOrNull(page)?.first?.takeIf { it > 0f } ?: pdfPointsWidth,
+            pageDimensions.getOrNull(page)?.second?.takeIf { it > 0f } ?: pdfPointsHeight,
+            if (isLandscape) PageCrop() else getEffectiveCrop(page),
+        )
+    }
+
     val isZoomed = scale > 1.05f
 
     val zoomPercent = "${(scale * 100).toInt()}%"
@@ -1800,8 +1767,6 @@ fun PdfCanvasScreen(
         } else if (askSwiffleCloudRequest != null) {
             closeAskSwiffleRequested = true
 
-        } else if (nativeTextLayer != null) {
-            nativeTextLayer = null
         } else if (currentSelection != null) {
             selectionController.clearSelection()
 
@@ -3830,36 +3795,21 @@ fun PdfCanvasScreen(
                                     
 
                                     val activeSel = selectionController.currentSelection
-                                    val isTouchNearHandle = if (activeSel != null && activeSel.rects.isNotEmpty()) {
-                                        val selP = activeSel.pageNum - 1
-                                        val pTop = getPageTopAt1x(selP)
-                                        val pLeft = getPageLeftAt1x(selP)
-                                        val bScreenLeft = if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f
-                                        val tX = bScreenLeft + offsetX
-                                        val tY = offsetY
-                                        val sPtsW = pageDimensions.getOrNull(selP)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-                                        val sPtsH = pageDimensions.getOrNull(selP)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-                                        val sPageH = getPageHeightAt1x(selP)
-                                        val pScaleX = if (sPtsW > 0f) pageWidthAt1x / sPtsW else 1f
-                                        val pScaleY = if (sPageH > 0f) sPageH / sPtsH else 1f
-                                        val sRect = activeSel.rects.first()
-                                        val eRect = activeSel.rects.last()
-                                        val sAnchorX = (pLeft + sRect.x * pScaleX) * scale + tX
-                                        val sAnchorY = (pTop + sRect.y * pScaleY) * scale + tY
-                                        val eAnchorX = (pLeft + (eRect.x + eRect.w) * pScaleX) * scale + tX
-                                        val eAnchorY = (pTop + eRect.y * pScaleY) * scale + tY
-                                        val hRad = 12f * density.density
-                                        val sBulbX = sAnchorX - hRad
-                                        val sBulbY = sAnchorY + hRad
-                                        val eBulbX = eAnchorX + hRad
-                                        val eBulbY = eAnchorY + hRad
-                                        val touchRad = 24f * density.density
-                                        activePointers.any { p ->
-                                            val pos = p.position
-                                            val dS = minOf(kotlin.math.hypot(pos.x - sBulbX, pos.y - sBulbY), kotlin.math.hypot(pos.x - sAnchorX, pos.y - sAnchorY))
-                                            val dE = minOf(kotlin.math.hypot(pos.x - eBulbX, pos.y - eBulbY), kotlin.math.hypot(pos.x - eAnchorX, pos.y - eAnchorY))
-                                            dS < touchRad || dE < touchRad
-                                        }
+                                    val isTouchNearHandle = if (activeSel != null && currentPointerCount == 1 &&
+                                        !selectionController.isHandleDragging
+                                    ) {
+                                        val projection = selectionProjection(activeSel.pageNum - 1)
+                                        val model = selectionController.activePageModel
+                                        val start = model?.let(selectionController::getStartStem)
+                                        val end = model?.let(selectionController::getEndStem)
+                                        if (projection != null && start != null && end != null) {
+                                            val pos = activePointers.first().position
+                                            val radius = 12f * density.density
+                                            val a = projection.toScreen(Offset(start.x, start.bottomY))
+                                            val b = projection.toScreen(Offset(end.x, end.bottomY))
+                                            minOf((pos - a).getDistance(), (pos - (a + Offset(-radius, radius))).getDistance(),
+                                                (pos - b).getDistance(), (pos - (b + Offset(radius, radius))).getDistance()) < radius * 2f
+                                        } else false
                                     } else false
 
                                     if (!wasZooming && !selectionController.isHandleDragging && draggingHandle == null && !isTouchNearHandle && (abs(zoom - 1f) > 0.01f || pan.getDistance() > 3f)) {
@@ -4081,39 +4031,14 @@ fun PdfCanvasScreen(
 
                                 val activeSel = selectionController.currentSelection
                                 if (change.pressed && !change.previousPressed && !selectionController.isHandleDragging && activeSel != null && activeSel.rects.isNotEmpty()) {
-                                    val selPage = activeSel.pageNum - 1
-                                    val pageTopAt1x = getPageTopAt1x(selPage)
-                                    val pageLeftAt1x = getPageLeftAt1x(selPage)
-
-                                    val baseScreenLeft = if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f
-                                    val transformOriginX = baseScreenLeft + offsetX
-                                    val transformOriginY = offsetY
-
-                                    val selPtsWidth = pageDimensions.getOrNull(selPage)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-                                    val selPtsHeight = pageDimensions.getOrNull(selPage)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-                                    val selPageHeight = getPageHeightAt1x(selPage)
-
-                                    val pdfScaleX = if (selPtsWidth > 0f) pageWidthAt1x / selPtsWidth else 1f
-                                    val pdfScaleY = if (selPageHeight > 0f) selPageHeight / selPtsHeight else 1f
-
-                                    val pageModel = selectionController.activePageModel
-                                        ?: continue
-                                    val startStem = selectionController.getStartStem(pageModel)
-                                    val endStem = selectionController.getEndStem(pageModel)
-                                    val startRect = activeSel.rects.first()
-                                    val endRect = activeSel.rects.last()
-
-                                    // Page coordinate pins (1x)
-                                    val startStemX = if (startStem != null) pageLeftAt1x + (startStem.x * pdfScaleX) else pageLeftAt1x + (startRect.x * pdfScaleX)
-                                    val startStemBottomY = if (startStem != null) pageTopAt1x + (startStem.bottomY * pdfScaleY) else pageTopAt1x + (startRect.y * pdfScaleY)
-                                    val endStemX = if (endStem != null) pageLeftAt1x + (endStem.x * pdfScaleX) else pageLeftAt1x + ((endRect.x + endRect.w) * pdfScaleX)
-                                    val endStemBottomY = if (endStem != null) pageTopAt1x + (endStem.bottomY * pdfScaleY) else pageTopAt1x + (endRect.y * pdfScaleY)
-
-                                    // Exact screen anchors (where the sharp pins touch the text)
-                                    val startAnchorScreenX = startStemX * scale + transformOriginX
-                                    val startAnchorScreenY = startStemBottomY * scale + transformOriginY
-                                    val endAnchorScreenX = endStemX * scale + transformOriginX
-                                    val endAnchorScreenY = endStemBottomY * scale + transformOriginY
+                                    val projection = selectionProjection(activeSel.pageNum - 1) ?: continue
+                                    val pageModel = selectionController.activePageModel ?: continue
+                                    val startStem = selectionController.getStartStem(pageModel) ?: continue
+                                    val endStem = selectionController.getEndStem(pageModel) ?: continue
+                                    val startAnchor = projection.toScreen(Offset(startStem.x, startStem.bottomY))
+                                    val endAnchor = projection.toScreen(Offset(endStem.x, endStem.bottomY))
+                                    val (startAnchorScreenX, startAnchorScreenY) = startAnchor
+                                    val (endAnchorScreenX, endAnchorScreenY) = endAnchor
 
                                     // Official Android Handle Radius on screen (~12dp)
                                     val handleRadiusPx = 12f * density.density
@@ -4151,12 +4076,11 @@ fun PdfCanvasScreen(
                                             "start"
                                         }
 
-                                        val touchOffset = if (handle == "start") {
-                                            Offset(touch.x - startAnchorScreenX, touch.y - startAnchorScreenY)
-                                        } else {
-                                            Offset(touch.x - endAnchorScreenX, touch.y - endAnchorScreenY)
-                                        }
-                                        selectionController.startDrag(handle, touchOffset)
+                                        val stem = if (handle == "start") startStem else endStem
+                                        // Grabbing the marker's bulb still targets the middle of
+                                        // its line, avoiding jumps onto a neighboring line.
+                                        val cursor = projection.toScreen(Offset(stem.x, (stem.topY + stem.bottomY) / 2f))
+                                        selectionController.startDrag(handle, touch - cursor)
                                         change.consume()
                                     }
 
@@ -4168,24 +4092,8 @@ fun PdfCanvasScreen(
                                     val cursorScreenX = touch.x - selectionController.dragTouchAnchorOffset.x
                                     val cursorScreenY = touch.y - selectionController.dragTouchAnchorOffset.y
 
-                                    val selPage = activeSel.pageNum - 1
-                                    val pageTopAt1x = getPageTopAt1x(selPage)
-                                    val pageLeftAt1x = getPageLeftAt1x(selPage)
-
-                                    val baseScreenLeft = if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f
-                                    val transformOriginX = baseScreenLeft + offsetX
-                                    val transformOriginY = offsetY
-
-                                    val selPtsWidth = pageDimensions.getOrNull(selPage)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-                                    val selPtsHeight = pageDimensions.getOrNull(selPage)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-                                    val selPageHeight = getPageHeightAt1x(selPage)
-
-                                    val pdfScaleX = if (selPtsWidth > 0f) pageWidthAt1x / selPtsWidth else 1f
-                                    val pdfScaleY = if (selPageHeight > 0f) selPageHeight / selPtsHeight else 1f
-
-                                    // Accurate character coordinates directly from cursor hotspot
-                                    val pdfX = (((cursorScreenX - transformOriginX) / scale) - pageLeftAt1x) / pdfScaleX
-                                    val pdfY = (((cursorScreenY - transformOriginY) / scale) - pageTopAt1x) / pdfScaleY
+                                    val projection = selectionProjection(activeSel.pageNum - 1) ?: continue
+                                    val (pdfX, pdfY) = projection.toPdf(Offset(cursorScreenX, cursorScreenY))
 
                                     val pageModel = selectionController.activePageModel ?: continue
                                     val prevStart = selectionController.startEndpoint
@@ -4427,7 +4335,7 @@ fun PdfCanvasScreen(
 
                             onLongPress = { longPressOffset ->
 
-                                if (draggingHandle != null || isEditModeActive) return@detectTapGestures
+                                if (draggingHandle != null || isEditModeActive || isSearchExpanded || isClosing) return@detectTapGestures
 
                                 // Record initial long-press position for Kalman thumb correction training
                                 initialLongPressPos = longPressOffset
@@ -4483,15 +4391,9 @@ fun PdfCanvasScreen(
                                             if (isEditModeActive || selectionController.isHandleDragging ||
                                                 scale != pressedScale || Offset(offsetX, offsetY) != pressedOffset ||
                                                 screenWidth != pressedWidth || screenHeight != pressedHeight) return
-                                            val layer = PdfNativeTextLayer.build(
-                                                model, projection.origin,
-                                                projection.scaleX, projection.scaleY,
-                                                screenWidth, screenHeight, longPressOffset, projection.visible,
-                                            )
-                                            if (layer != null) {
-                                                selectionController.clearSelection()
-                                                nativeTextLayer = layer
-                                            } else if (selectionController.selectWord(page, model, pdfPoint.x, pdfPoint.y)) {
+                                            // Use PDF glyph geometry at every zoom, not a second
+                                            // invisible Android text layout with different wrapping.
+                                            if (selectionController.selectWord(page, model, pdfPoint.x, pdfPoint.y)) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
                                         }
@@ -4858,39 +4760,37 @@ fun PdfCanvasScreen(
 
                                 val curPtsHeight = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
 
-                                val scaleX = if (curPtsWidth > 0f) pageWidthAt1x / curPtsWidth else 1f
-
-                                val scaleY = if (curPtsHeight > 0f) curPageHeight / curPtsHeight else 1f
-
-
-
+                                val projection = pdfSelectionProjection(
+                                    Offset(pageLeftAt1x, pageTopAt1x), pageWidthAt1x, curPageHeight,
+                                    curPtsWidth, curPtsHeight, getEffectiveCrop(i),
+                                ) ?: continue
+                                val scaleX = projection.scaleX
+                                val scaleY = projection.scaleY
                                 val pageModel = activeModel
-                                val bands = selectionController.activeBands
-                                HighlightRenderer.draw(
-                                    drawScope = this,
-                                    bands = bands,
-                                    scaleX = scaleX,
-                                    scaleY = scaleY,
-                                    pageLeft = pageLeftAt1x,
-                                    pageTop = pageTopAt1x,
-                                    color = SelectionTheme.SelectionFill,
-                                    cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f)
-                                )
-
-
+                                clipRect(projection.visible.left, projection.visible.top,
+                                    projection.visible.right, projection.visible.bottom) {
+                                    HighlightRenderer.draw(
+                                        drawScope = this, bands = selectionController.activeBands,
+                                        scaleX = scaleX, scaleY = scaleY,
+                                        pageLeft = projection.origin.x, pageTop = projection.origin.y,
+                                        color = SelectionTheme.SelectionFill,
+                                        cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f),
+                                        scratchPath = selectionDrawPath,
+                                    )
+                                }
 
                                 val startStem = selectionController.getStartStem(pageModel)
                                 val endStem = selectionController.getEndStem(pageModel)
                                 val firstChar = activeSelection.rects.first()
                                 val lastChar = activeSelection.rects.last()
 
-                                val startStemX = if (startStem != null) pageLeftAt1x + (startStem.x * scaleX) else pageLeftAt1x + (firstChar.x * scaleX)
-                                val startStemTopY = if (startStem != null) pageTopAt1x + (startStem.topY * scaleY) else pageTopAt1x + ((firstChar.y - firstChar.h) * scaleY)
-                                val startStemBottomY = if (startStem != null) pageTopAt1x + (startStem.bottomY * scaleY) else pageTopAt1x + (firstChar.y * scaleY)
+                                val startStemX = if (startStem != null) projection.origin.x + (startStem.x * scaleX) else projection.origin.x + (firstChar.x * scaleX)
+                                val startStemTopY = if (startStem != null) projection.origin.y + (startStem.topY * scaleY) else projection.origin.y + ((firstChar.y - firstChar.h) * scaleY)
+                                val startStemBottomY = if (startStem != null) projection.origin.y + (startStem.bottomY * scaleY) else projection.origin.y + (firstChar.y * scaleY)
 
-                                val endStemX = if (endStem != null) pageLeftAt1x + (endStem.x * scaleX) else pageLeftAt1x + ((lastChar.x + lastChar.w) * scaleX)
-                                val endStemTopY = if (endStem != null) pageTopAt1x + (endStem.topY * scaleY) else pageTopAt1x + ((lastChar.y - lastChar.h) * scaleY)
-                                val endStemBottomY = if (endStem != null) pageTopAt1x + (endStem.bottomY * scaleY) else pageTopAt1x + (lastChar.y * scaleY)
+                                val endStemX = if (endStem != null) projection.origin.x + (endStem.x * scaleX) else projection.origin.x + ((lastChar.x + lastChar.w) * scaleX)
+                                val endStemTopY = if (endStem != null) projection.origin.y + (endStem.topY * scaleY) else projection.origin.y + ((lastChar.y - lastChar.h) * scaleY)
+                                val endStemBottomY = if (endStem != null) projection.origin.y + (endStem.bottomY * scaleY) else projection.origin.y + (lastChar.y * scaleY)
 
                                 val handleRadius = (12f * density.density) / scale.coerceAtLeast(0.5f)
                                 val stemThickness = (2f * density.density) / scale.coerceAtLeast(0.5f)
@@ -5364,7 +5264,8 @@ fun PdfCanvasScreen(
                                     pageLeft = 0f,
                                     pageTop = 0f,
                                     color = SelectionTheme.SelectionFill,
-                                    cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f)
+                                    cornerRadiusPx = 4f / scale.coerceAtLeast(0.5f),
+                                    scratchPath = selectionDrawPath,
                                 )
 
 
@@ -6183,46 +6084,10 @@ fun PdfCanvasScreen(
 
         // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
-        LaunchedEffect(screenWidth, screenHeight, scale, offsetX, offsetY, isEditModeActive, isSearchExpanded, isClosing) {
-            nativeTextLayer = null
-        }
-        nativeTextLayer?.let { layer ->
-            key(layer) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    modifier = Modifier.matchParentSize().zIndex(3.2f),
-                    factory = { viewContext ->
-                        PdfNativeSelectionView(
-                            viewContext,
-                            layer,
-                            onAsk = { text -> askAboutSelection(text, layer.page) },
-                            onHighlight = { start, end ->
-                                val bands = layer.model.getHighlightBands(start, end)
-                                val overlapping = PdfSavedHighlights.overlapping(savedHighlights, layer.page, bands)
-                                val updated = if (overlapping.isEmpty()) {
-                                    PdfSavedHighlights.add(savedHighlights, layer.page, bands)
-                                } else savedHighlights - overlapping.toSet()
-                                if (updated == null) {
-                                    android.widget.Toast.makeText(context, "Highlight limit reached.", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    PdfSavedHighlights.write(context, pdfUri.toString(), updated)
-                                    savedHighlights = updated
-                                }
-                            },
-                            onClosed = { fallback ->
-                                if (nativeTextLayer === layer) {
-                                    nativeTextLayer = null
-                                    if (fallback) {
-                                        val word = layer.pressedWord
-                                        val line = layer.model.lines[word.lineIndex]
-                                        selectionController.setSelection(layer.page, layer.model,
-                                            Endpoint(layer.page - 1, word.lineIndex, word.glyphStart - line.glyphStart),
-                                            Endpoint(layer.page - 1, word.lineIndex, word.glyphEnd - line.glyphStart))
-                                    }
-                                }
-                            },
-                        )
-                    },
-                )
+        LaunchedEffect(isEditModeActive, isSearchExpanded, isClosing) {
+            if (isEditModeActive || isSearchExpanded || isClosing) {
+                selectionReadJob?.cancel()
+                selectionController.clearSelection()
             }
         }
         val activeSelection = currentSelection
@@ -6236,22 +6101,17 @@ fun PdfCanvasScreen(
             activeSelection.pageNum - 1 in visibilityStateState.value.strictlyVisiblePages
         if (showSelectionToolbar && activeSelection != null) {
             val selPage = activeSelection.pageNum - 1
-            val screenTop = getPageTopAt1x(selPage) * scale + offsetY
-            val screenLeft = (if (pageWidthAt1x > 0f) (screenWidth - pageWidthAt1x * scale) / 2f else 0f) +
-                offsetX + getPageLeftAt1x(selPage) * scale
-            val widthPt = pageDimensions.getOrNull(selPage)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
-            val heightPt = pageDimensions.getOrNull(selPage)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-            val ptsToPxX = if (widthPt > 0f) (pageWidthAt1x / widthPt) * scale else scale
-            val ptsToPxY = if (heightPt > 0f) (getPageHeightAt1x(selPage) / heightPt) * scale else scale
-            val selectionLeft = screenLeft + activeSelection.rects.minOf { it.x } * ptsToPxX
-            val selectionTop = screenTop + activeSelection.rects.minOf { it.y - it.h } * ptsToPxY
-            val selectionRight = screenLeft + activeSelection.rects.maxOf { it.x + it.w } * ptsToPxX
-            val selectionBottom = screenTop + activeSelection.rects.maxOf { it.y } * ptsToPxY
-
-            val left = selectionLeft.coerceIn(0f, screenWidth)
-            val top = selectionTop.coerceIn(0f, screenHeight)
-            val right = selectionRight.coerceIn(0f, screenWidth)
-            val bottom = selectionBottom.coerceIn(0f, screenHeight)
+            val projection = selectionProjection(selPage)
+            val bands = selectionController.activeBands
+            val anchors = if (projection != null && bands.isNotEmpty()) {
+                projection.toScreen(Offset(bands.minOf { it.left }, bands.minOf { it.top })) to
+                    projection.toScreen(Offset(bands.maxOf { it.right }, bands.maxOf { it.bottom }))
+            } else Offset.Zero to Offset.Zero
+            val visible = projection?.visible
+            val left = maxOf(0f, anchors.first.x, visible?.left ?: 0f)
+            val top = maxOf(0f, anchors.first.y, visible?.top ?: 0f)
+            val right = minOf(screenWidth, anchors.second.x, visible?.right ?: 0f)
+            val bottom = minOf(screenHeight, anchors.second.y, visible?.bottom ?: 0f)
             if (right > left && bottom > top) {
                 val bounds = android.graphics.Rect(
                     (left + readerOriginInRoot.x).roundToInt(),
@@ -6259,7 +6119,6 @@ fun PdfCanvasScreen(
                     (right + readerOriginInRoot.x).roundToInt(),
                     (bottom + readerOriginInRoot.y).roundToInt(),
                 )
-                val bands = selectionController.activeBands
                 val overlapping = remember(savedHighlights, bands, activeSelection.pageNum) {
                     PdfSavedHighlights.overlapping(savedHighlights, activeSelection.pageNum, bands)
                 }

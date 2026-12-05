@@ -2,6 +2,9 @@ package com.swiffle.app.ui.canvas
 
 import android.content.Context
 import android.graphics.Rect
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -19,11 +22,24 @@ internal data class PdfSelectionMenuAction(val id: Int, val label: CharSequence,
 
 internal const val ASK_SWIFFLE_SELECTION_ID = 0x535701
 
-/** Common policy for the system toolbar in PDF TextView and XFA WebView. */
+private const val ASK_SWIFFLE_LABEL = "Ask Swiffle"
+
+private fun askSwiffleLabel(context: Context): CharSequence {
+    val logo = context.getDrawable(R.drawable.ic_swiffle_selection_logo) ?: return ASK_SWIFFLE_LABEL
+    val size = (18f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    logo.setBounds(0, 0, size, size)
+    // Floating text toolbars may discard MenuItem.icon. Put the logo in the
+    // title run so Android can render it before the text without two icons.
+    return SpannableString("  " + ASK_SWIFFLE_LABEL).apply {
+        setSpan(ImageSpan(logo, ImageSpan.ALIGN_BOTTOM), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
+/** Common policy for the floating PDF and XFA selection toolbars. */
 internal class PdfNativeAskMenu(private val context: Context) {
     private val movedWriterActions = Collections.newSetFromMap(WeakHashMap<MenuItem, Boolean>())
 
-    fun apply(menu: Menu, requireCopy: Boolean = false): Boolean {
+    fun apply(menu: Menu, requireCopy: Boolean = false, first: Boolean = false): Boolean {
         val copyLabel = context.getText(android.R.string.copy).toString()
         val copy = (0 until menu.size()).asSequence().map(menu::getItem).firstOrNull {
             it.itemId == android.R.id.copy || it.title?.toString() == copyLabel
@@ -31,8 +47,7 @@ internal class PdfNativeAskMenu(private val context: Context) {
         if (requireCopy && copy == null) return false
         var changed = false
         if (menu.findItem(ASK_SWIFFLE_SELECTION_ID) == null) {
-            menu.add(Menu.NONE, ASK_SWIFFLE_SELECTION_ID, (copy?.order ?: 0) + 1, "Ask Swiffle")
-                .setIcon(R.drawable.ic_swiffle_selection_logo)
+            menu.add(Menu.NONE, ASK_SWIFFLE_SELECTION_ID, if (first) 0 else (copy?.order ?: 0) + 1, askSwiffleLabel(context))
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
             changed = true
         }
@@ -98,7 +113,7 @@ internal class PdfAndroidSelectionMode(
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
         // The framework can prepare on position changes; avoid replacing items
         // unless their labels or availability actually changed.
-        if (menu.size() == actions.size && actions.all { menu.findItem(it.id)?.title == it.label }) return false
+        if (menu.size() == actions.size && actions.all { menu.findItem(it.id)?.title?.toString()?.trim() == it.label.toString() }) return false
         populate(menu)
         return true
     }
@@ -107,10 +122,10 @@ internal class PdfAndroidSelectionMode(
         menu.clear()
         actions.forEachIndexed { index, item ->
             if (item.id != ASK_SWIFFLE_SELECTION_ID) {
-                menu.add(Menu.NONE, item.id, index, item.label).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(Menu.NONE, item.id, index + 1, item.label).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
             }
         }
-        if (actions.any { it.id == ASK_SWIFFLE_SELECTION_ID }) askMenu.apply(menu)
+        if (actions.any { it.id == ASK_SWIFFLE_SELECTION_ID }) askMenu.apply(menu, first = true)
     }
 
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
