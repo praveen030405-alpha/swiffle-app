@@ -3,7 +3,12 @@ package com.swiffle.app.ui.canvas
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.webkit.WebResourceError
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -17,6 +22,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,12 +31,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -39,6 +48,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import org.json.JSONObject
 
 private const val XFA_HOST = "appassets.androidplatform.net"
 private const val XFA_START = "https://$XFA_HOST/index.html"
@@ -52,8 +62,17 @@ internal fun PdfXfaOfflineViewer(
     onDismiss: () -> Unit
 ) {
     var rendererFailed by remember(uri) { mutableStateOf(false) }
+    var askRequest by remember(uri) { mutableStateOf<PdfSelectionAsk?>(null) }
+    var askSession by remember(uri) { mutableStateOf(0) }
     val view = remember(uri) { runCatching {
-        createOfflineXfaView(context, uri) { rendererFailed = true }
+        createOfflineXfaView(
+            context, uri,
+            onRendererFailed = { rendererFailed = true },
+            onAskSelection = { request ->
+                askSession++
+                askRequest = request
+            }
+        )
     }.getOrNull() }
     DisposableEffect(view) {
         onDispose {
@@ -84,6 +103,25 @@ internal fun PdfXfaOfflineViewer(
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AndroidView(factory = { view }, modifier = Modifier.matchParentSize())
+                        askRequest?.let { request ->
+                            key(askSession) {
+                                PdfAskSwiffleCloud(
+                                    request = request,
+                                    backdrop = null,
+                                    dismissRequested = false,
+                                    onDismiss = { askRequest = null },
+                                    onDockVisibilityChange = {},
+                                    thinkingBottomInset = 16.dp,
+                                    answerBottomInset = 16.dp,
+                                    modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
+                                        .navigationBarsPadding().imePadding().padding(horizontal = 16.dp),
+                                    onOpenSource = { source ->
+                                        view.revealXfaPage(source.page)
+                                        askRequest = null
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -92,9 +130,14 @@ internal fun PdfXfaOfflineViewer(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun createOfflineXfaView(context: Context, uri: Uri, onRendererFailed: () -> Unit): WebView {
+private fun createOfflineXfaView(
+    context: Context,
+    uri: Uri,
+    onRendererFailed: () -> Unit,
+    onAskSelection: (PdfSelectionAsk) -> Unit,
+): XfaSelectionWebView {
     val pdfPath = "/document/${UUID.randomUUID()}"
-    return WebView(context).apply {
+    return XfaSelectionWebView(context, onAskSelection).apply {
         setBackgroundColor(Color.WHITE)
         // XFA's nested transforms have exhibited hardware clipping on older
         // Android WebView builds. Keep the workaround confined to this viewer.
@@ -129,6 +172,116 @@ private fun createOfflineXfaView(context: Context, uri: Uri, onRendererFailed: (
         loadUrl("$XFA_START?source=${Uri.encode(pdfPath)}")
     }
 }
+
+/** Add one action without substituting a toolbar or handling WebView's selection gestures. */
+internal class XfaSelectionWebView(
+    context: Context,
+    private val onAskSelection: (PdfSelectionAsk) -> Unit,
+) : WebView(context) {
+    override fun startActionMode(callback: ActionMode.Callback): ActionMode? =
+        super.startActionMode(withSwiffle(callback))
+
+    override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
+        super.startActionMode(if (type == ActionMode.TYPE_FLOATING) withSwiffle(callback) else callback, type)
+
+    private fun withSwiffle(callback: ActionMode.Callback): ActionMode.Callback =
+        if (callback is SelectionActions) callback else SelectionActions(callback)
+
+    private inner class SelectionActions(private val browser: ActionMode.Callback) : ActionMode.Callback2() {
+        private var readingSelection = false
+
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            val created = browser.onCreateActionMode(mode, menu)
+            if (created) addAskAction(menu)
+            return created
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            val prepared = browser.onPrepareActionMode(mode, menu)
+            // Chromium may rebuild the menu as its smart selection actions arrive.
+            val added = addAskAction(menu)
+            return prepared || added
+        }
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            if (item.itemId != ASK_SWIFFLE_SELECTION_ID) return browser.onActionItemClicked(mode, item)
+            if (readingSelection || !isAttachedToWindow || !isLocalPreview()) return true
+            readingSelection = true
+            // Read only on the explicit Ask tap; finishing first would clear the native selection.
+            evaluateJavascript(XFA_READ_SELECTION) { raw ->
+                readingSelection = false
+                if (!isAttachedToWindow || !isLocalPreview()) return@evaluateJavascript
+                val data = runCatching { JSONObject(raw) }.getOrNull() ?: return@evaluateJavascript
+                val request = PdfSelectionAsk.from(data.optString("text")) ?: return@evaluateJavascript
+                mode.finish()
+                onAskSelection(request.copy(sourcePage = data.optInt("page").coerceAtLeast(0)))
+            }
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) = browser.onDestroyActionMode(mode)
+
+        override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+            // Keep device-native placement and handle anchors, not a whole-WebView rectangle.
+            if (browser is ActionMode.Callback2) browser.onGetContentRect(mode, view, outRect)
+            else super.onGetContentRect(mode, view, outRect)
+        }
+    }
+
+    private fun addAskAction(menu: Menu): Boolean {
+        if (menu.findItem(ASK_SWIFFLE_SELECTION_ID) != null) return false
+        // WebView uses its own resource IDs on some devices. Also recognize its localized Copy label.
+        val copyLabel = context.getText(android.R.string.copy).toString()
+        val copy = (0 until menu.size()).asSequence().map { menu.getItem(it) }.firstOrNull {
+            it.itemId == android.R.id.copy || it.title?.toString() == copyLabel
+        } ?: return false
+        menu.add(Menu.NONE, ASK_SWIFFLE_SELECTION_ID, copy.order + 1, "Ask Swiffle")
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        return true
+    }
+
+    private fun isLocalPreview(): Boolean = url?.let(Uri::parse)?.let {
+        it.scheme == "https" && it.host == XFA_HOST && it.path == "/index.html"
+    } == true
+
+    fun revealXfaPage(page: Int) {
+        if (page <= 0 || !isLocalPreview()) return
+        // The page argument is a bounded Kotlin integer, not any string from the document/model.
+        evaluateJavascript(
+            """(() => {
+                const page = document.querySelector('.paper[data-page="$page"]');
+                const bar = document.querySelector('.bar');
+                if (page && bar) window.scrollTo(0, window.scrollY + page.getBoundingClientRect().top - bar.offsetHeight - 4);
+            })()""".trimIndent(),
+            null
+        )
+    }
+}
+
+private val XFA_READ_SELECTION = """(() => {
+    const paper = node => (node instanceof Element ? node : node?.parentElement)?.closest('.paper');
+    const selection = window.getSelection();
+    let text = '';
+    let page = 0;
+    if (selection && !selection.isCollapsed && selection.rangeCount) {
+        const range = selection.getRangeAt(0);
+        const first = paper(range.startContainer), last = paper(range.endContainer);
+        if (first && last) {
+            text = selection.toString();
+            if (first === last) page = Number(first.dataset.page) || 0;
+        }
+    }
+    if (!text.trim()) {
+        const field = document.activeElement;
+        const source = paper(field);
+        if (source && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+            field.readOnly && Number.isInteger(field.selectionStart) && Number.isInteger(field.selectionEnd)) {
+            text = field.value.slice(field.selectionStart, field.selectionEnd);
+            page = Number(source.dataset.page) || 0;
+        }
+    }
+    return { text: text.trim().slice(0, ${PdfSelectionAsk.MAX_EXCERPT_LENGTH + 1}), page };
+})()""".trimIndent()
 
 private fun interceptXfaRequest(
     context: Context,

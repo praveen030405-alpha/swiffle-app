@@ -1,9 +1,14 @@
 package com.swiffle.app.ui.canvas
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -32,6 +37,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.hamcrest.Matcher
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -80,6 +86,98 @@ class PdfXfaOfflineViewerTest {
                 compose.onNodeWithText("Close").performClick()
             }
         } finally {
+            original.delete()
+        }
+    }
+
+    @Test fun xfaNativeSelectionOffersCopyAndAsksAboutTheSelectedWord() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val automation = instrumentation.uiAutomation
+        val oldFlags = automation.serviceInfo.flags
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        PDFBoxResourceLoader.init(context)
+        val original = File.createTempFile("offline-xfa-selection", ".pdf", context.cacheDir)
+        try {
+            writeSyntheticDynamicXfa(original)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", original)
+            val launch = Intent(Intent.ACTION_VIEW, uri, context, PdfViewerActivity::class.java)
+                .setDataAndType(uri, "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ActivityScenario.launch<PdfViewerActivity>(launch).use {
+                compose.waitUntil(22000) {
+                    compose.onAllNodesWithText("Preview form").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Preview form").performClick()
+                expectRenderedPage(1, "SAVED-XFA-VALUE-139")
+                val target = JSONArray(requireNotNull(evaluateInReaderDialog("""
+                    (() => {
+                        const page = document.querySelector('.paper[data-page="1"]');
+                        const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+                        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                            const index = node.data.indexOf('XfaSentinel');
+                            if (index < 0) continue;
+                            const range = document.createRange();
+                            range.setStart(node, index);
+                            range.setEnd(node, index + 'XfaSentinel'.length);
+                            const rect = range.getBoundingClientRect();
+                            return [(rect.left + rect.width / 2) / innerWidth,
+                                    (rect.top + rect.height / 2) / innerWidth];
+                        }
+                        return [];
+                    })()
+                """.trimIndent())))
+                assertEquals("The synthetic heading must be painted in the XFA preview", 2, target.length())
+                var x = 0f
+                var y = 0f
+                onView(isAssignableFrom(WebView::class.java)).inRoot(isDialog()).perform(object : ViewAction {
+                    override fun getConstraints(): Matcher<View> = isAssignableFrom(WebView::class.java)
+                    override fun getDescription() = "Locate the printed XFA selection test word"
+                    override fun perform(uiController: UiController, view: View) {
+                        val location = IntArray(2)
+                        view.getLocationOnScreen(location)
+                        x = location[0] + (target.getDouble(0) * view.width).toFloat()
+                        y = location[1] + (target.getDouble(1) * view.width).toFloat()
+                    }
+                })
+                fun tap(px: Float, py: Float, hold: Long = 0) {
+                    val down = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        if (action == MotionEvent.ACTION_UP && hold > 0) Thread.sleep(hold)
+                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, px, py, 0)
+                        try {
+                            event.source = InputDevice.SOURCE_TOUCHSCREEN
+                            assertTrue("Expect a real touchscreen event", automation.injectInputEvent(event, true))
+                        } finally { event.recycle() }
+                    }
+                }
+                tap(x, y, 850)
+                awaitBrowserCondition("window.getSelection().toString().includes('XfaSentinel')")
+                fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+                    if (node == null) return null
+                    if (node.text?.toString().equals(label, ignoreCase = true) ||
+                        node.contentDescription?.toString().equals(label, ignoreCase = true)) return node
+                    return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it), label) }
+                }
+                fun toolbar(label: String): AccessibilityNodeInfo? =
+                    automation.windows.firstNotNullOfOrNull { find(it.root, label) }
+
+                val copyLabel = context.getText(android.R.string.copy).toString()
+                compose.waitUntil(10000) { toolbar(copyLabel) != null && toolbar("Ask Swiffle") != null }
+                val ask = requireNotNull(toolbar("Ask Swiffle"))
+                val bounds = Rect()
+                ask.getBoundsInScreen(bounds)
+                assertTrue("Ask Swiffle must be visible on the native menu", !bounds.isEmpty)
+                tap(bounds.exactCenterX(), bounds.exactCenterY())
+                compose.waitUntil(15000) {
+                    compose.onAllNodesWithText("XfaSentinel", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Close").performClick()
+            }
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = oldFlags }
             original.delete()
         }
     }
@@ -246,7 +344,7 @@ class PdfXfaOfflineViewerTest {
                   <medium stock="default" short="612pt" long="792pt"/>
                 </pageArea></pageSet>
                 <subform name="First" w="576pt" layout="tb">
-                  <draw name="FirstHeading" w="250pt" h="35pt"><font size="18pt"/><value><text>First form</text></value></draw>
+                  <draw name="FirstHeading" w="250pt" h="35pt"><font size="18pt"/><value><text>XfaSentinel form</text></value></draw>
                   <field name="field1" w="300pt" h="40pt"><font typeface="Helvetica" size="14pt"/><ui><textEdit/></ui>
                     <value><text>DEFAULT-XFA-VALUE-ONE</text></value></field>
                 </subform>

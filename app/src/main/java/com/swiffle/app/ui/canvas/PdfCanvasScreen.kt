@@ -1141,6 +1141,7 @@ fun PdfCanvasScreen(
     
 
     val selectionController = remember(pdfUri) { SelectionController() }
+    var nativeTextLayer by remember(pdfUri) { mutableStateOf<PdfNativeTextLayer?>(null) }
     var selectionReadJob by remember(pdfUri) { mutableStateOf<Job?>(null) }
     val selectionReadMutex = remember(pdfUri) { Mutex() }
     val selectionPageCache = remember(pdfUri) { LinkedHashMap<Int, PageTextModel>(4, 0.75f, true) }
@@ -1166,6 +1167,16 @@ fun PdfCanvasScreen(
     var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
     var closeAskSwiffleRequested by remember(pdfUri) { mutableStateOf(false) }
     var headerOverflowVisible by remember { mutableStateOf(false) }
+
+    fun askAboutSelection(text: String, page: Int) {
+        val request = PdfSelectionAsk.from(text)?.copy(sourcePage = page) ?: return
+        showDockDuringAskSwiffle = false
+        closeAskSwiffleRequested = false
+        askSwiffleCloudSession += 1
+        askSwiffleCloudRequest = request
+        selectionController.clearSelection()
+        nativeTextLayer = null
+    }
 
     fun dismissAskSwiffleCloud() {
         askSwiffleCloudRequest = null
@@ -1789,6 +1800,8 @@ fun PdfCanvasScreen(
         } else if (askSwiffleCloudRequest != null) {
             closeAskSwiffleRequested = true
 
+        } else if (nativeTextLayer != null) {
+            nativeTextLayer = null
         } else if (currentSelection != null) {
             selectionController.clearSelection()
 
@@ -4462,32 +4475,29 @@ fun PdfCanvasScreen(
                                         val pressedOffset = Offset(offsetX, offsetY)
                                         val pressedWidth = screenWidth
                                         val pressedHeight = screenHeight
-                                        fun selectAtPress(model: PageTextModel, platformWord: PdfAndroidWord? = null) {
-                                            // A cold-page read can finish after another pan, pinch or jump.
-                                            // Never open the action pill over an unrelated viewport.
-                                            if (!isEditModeActive && !selectionController.isHandleDragging &&
-                                                scale == pressedScale && Offset(offsetX, offsetY) == pressedOffset &&
-                                                screenWidth == pressedWidth && screenHeight == pressedHeight &&
-                                                ((platformWord != null && selectionController.applyAndroidPdfWord(page, model, platformWord)) ||
-                                                    selectionController.selectWord(page, model, pdfX, pdfY))) {
+                                        fun selectAtPress(model: PageTextModel) {
+                                            if (isEditModeActive || selectionController.isHandleDragging ||
+                                                scale != pressedScale || Offset(offsetX, offsetY) != pressedOffset ||
+                                                screenWidth != pressedWidth || screenHeight != pressedHeight) return
+                                            val layer = PdfNativeTextLayer.build(
+                                                model, Offset(screenLeft, screenTop),
+                                                pdfScaleX * scale, pdfScaleY * scale,
+                                                screenWidth, screenHeight, longPressOffset,
+                                            )
+                                            if (layer != null) {
+                                                selectionController.clearSelection()
+                                                nativeTextLayer = layer
+                                            } else if (selectionController.selectWord(page, model, pdfX, pdfY)) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
                                         }
                                         val ready = selectionPageCache[page]
-                                        if (ready != null && android.os.Build.VERSION.SDK_INT < 35) {
-                                            // The compatibility path can use an already warmed page immediately.
-                                            selectAtPress(ready)
-                                        } else {
+                                        if (ready != null) selectAtPress(ready)
+                                        else {
                                             val nativeSession = pdfNativePtr
                                             val password = submittedPassword
                                             selectionReadJob = scope.launch {
-                                                val platform = if (android.os.Build.VERSION.SDK_INT >= 35) {
-                                                    withContext(Dispatchers.IO) {
-                                                        readAndroidPdfWord(context, pdfUri, password, page,
-                                                            pdfX, pdfY, curPtsWidth, curPtsHeight)
-                                                    }
-                                                } else null
-                                                selectAtPress(ready ?: loadSelectionPage(page, nativeSession, password), platform)
+                                                selectAtPress(loadSelectionPage(page, nativeSession, password))
                                             }
                                         }
                                         break
@@ -6164,6 +6174,48 @@ fun PdfCanvasScreen(
 
         // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 
+        LaunchedEffect(screenWidth, screenHeight, scale, offsetX, offsetY, isEditModeActive, isSearchExpanded, isClosing) {
+            nativeTextLayer = null
+        }
+        nativeTextLayer?.let { layer ->
+            key(layer) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    modifier = Modifier.matchParentSize().zIndex(3.2f),
+                    factory = { viewContext ->
+                        PdfNativeSelectionView(
+                            viewContext,
+                            layer,
+                            onAsk = { text -> askAboutSelection(text, layer.page) },
+                            onHighlight = { start, end ->
+                                val bands = layer.model.getHighlightBands(start, end)
+                                val overlapping = PdfSavedHighlights.overlapping(savedHighlights, layer.page, bands)
+                                val updated = if (overlapping.isEmpty()) {
+                                    PdfSavedHighlights.add(savedHighlights, layer.page, bands)
+                                } else savedHighlights - overlapping.toSet()
+                                if (updated == null) {
+                                    android.widget.Toast.makeText(context, "Highlight limit reached.", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    PdfSavedHighlights.write(context, pdfUri.toString(), updated)
+                                    savedHighlights = updated
+                                }
+                            },
+                            onClosed = { fallback ->
+                                if (nativeTextLayer === layer) {
+                                    nativeTextLayer = null
+                                    if (fallback) {
+                                        val word = layer.pressedWord
+                                        val line = layer.model.lines[word.lineIndex]
+                                        selectionController.setSelection(layer.page, layer.model,
+                                            Endpoint(layer.page - 1, word.lineIndex, word.glyphStart - line.glyphStart),
+                                            Endpoint(layer.page - 1, word.lineIndex, word.glyphEnd - line.glyphStart))
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+        }
         val activeSelection = currentSelection
         // A stationary long press also counts as interaction, so only actual
         // transform movement (or handle drag) hides the Android selection toolbar.
@@ -6211,13 +6263,8 @@ fun PdfCanvasScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         selectionController.clearSelection()
                     })
-                    add(PdfSelectionMenuAction(ASK_SWIFFLE_SELECTION_ID, "Ask Swiffle") ask@{
-                        val request = PdfSelectionAsk.from(activeSelection.text)?.copy(sourcePage = activeSelection.pageNum) ?: return@ask
-                        showDockDuringAskSwiffle = false
-                        closeAskSwiffleRequested = false
-                        askSwiffleCloudSession += 1
-                        askSwiffleCloudRequest = request
-                        selectionController.clearSelection()
+                    add(PdfSelectionMenuAction(ASK_SWIFFLE_SELECTION_ID, "Ask Swiffle") {
+                        askAboutSelection(activeSelection.text, activeSelection.pageNum)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     })
                     if (bands.isNotEmpty()) add(PdfSelectionMenuAction(0x535702, if (overlapping.isEmpty()) "Highlight" else "Remove highlight") {

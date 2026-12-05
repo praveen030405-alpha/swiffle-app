@@ -1,11 +1,11 @@
 package com.swiffle.app.ui.canvas
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
@@ -15,7 +15,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.platform.app.InstrumentationRegistry
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -46,11 +45,6 @@ class PdfAndroidSelectionTest {
 
     @Test fun longPressInReaderOpensAndroidFloatingToolbarAndCopiesSelectedWord() {
         val file = fixture()
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val originalFlags = automation.serviceInfo.flags
-        automation.serviceInfo = automation.serviceInfo.apply {
-            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        }
         try {
             compose.setContent {
                 OrigamiPDFTheme(darkTheme = false) {
@@ -77,23 +71,31 @@ class PdfAndroidSelectionTest {
             compose.waitUntil(15_000) { printedWordPoint().also { touch = it } != null }
             compose.onRoot().performTouchInput { longClick(requireNotNull(touch)) }
 
-            fun findText(node: AccessibilityNodeInfo?, title: String): AccessibilityNodeInfo? {
-                if (node == null) return null
-                if (node.text?.toString() == title && node.isClickable) return node
-                return (0 until node.childCount).firstNotNullOfOrNull { findText(node.getChild(it), title) }
+            fun nativeTextView(node: View): PdfNativeSelectionView? = when (node) {
+                is PdfNativeSelectionView -> node
+                is ViewGroup -> (0 until node.childCount).firstNotNullOfOrNull { nativeTextView(node.getChildAt(it)) }
+                else -> null
             }
-            fun find(title: String): AccessibilityNodeInfo? =
-                automation.windows.firstNotNullOfOrNull { findText(it.root, title) }
-
-            val copy = compose.activity.getText(android.R.string.copy).toString()
-            compose.waitUntil(15_000) { find(copy) != null && find("Ask Swiffle") != null }
-            assertTrue(requireNotNull(find(copy)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            fun layer() = nativeTextView(compose.activity.window.decorView)
+            compose.waitUntil(15_000) {
+                compose.runOnUiThread {
+                    val view = layer()
+                    val range = view?.let { it.selectionStart to it.selectionEnd }
+                    range != null && range.first >= 0 && range.second > range.first &&
+                        view?.selectionMode?.menu?.findItem(ASK_SWIFFLE_SELECTION_ID)?.title == "Ask Swiffle"
+                }
+            }
+            compose.runOnUiThread {
+                val view = requireNotNull(layer())
+                assertTrue(view.isTextSelectable)
+                assertEquals("SWIFFLE", view.text.subSequence(view.selectionStart, view.selectionEnd).toString())
+                assertTrue(view.onTextContextMenuItem(android.R.id.copy))
+            }
             val clipboard = compose.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             compose.waitUntil(8_000) {
                 compose.runOnUiThread { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "SWIFFLE" }
             }
         } finally {
-            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
             file.delete()
         }
     }
