@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import kotlin.math.roundToInt
 
 internal class PdfNativeTextLayer private constructor(
@@ -52,6 +53,7 @@ internal class PdfNativeTextLayer private constructor(
             width: Float,
             height: Float,
             target: Offset,
+            visible: Rect,
         ): PdfNativeTextLayer? {
             if (!(sx > 0 && sy > 0 && width > 0 && height > 0) ||
                 !origin.x.isFinite() || !origin.y.isFinite()
@@ -59,15 +61,17 @@ internal class PdfNativeTextLayer private constructor(
             val actualWord = findPressedWord(model, (target.x - origin.x) / sx, (target.y - origin.y) / sy)
                 ?: return null
             data class Row(val line: TextLine, val top: Int, val bottom: Int, val glyphs: List<Int>)
+            val clip = visible.intersect(Rect(0f, 0f, width, height))
+            if (clip.isEmpty) return null
             val rows = model.lines.mapNotNull { line ->
                 val top = (origin.y + line.top * sy).roundToInt()
                 val bottom = (origin.y + line.bottom * sy).roundToInt()
-                if (top < 0 || bottom > height || bottom - top < 3) return@mapNotNull null
+                if (top < clip.top || bottom > clip.bottom || bottom - top < 3) return@mapNotNull null
                 val glyphs = (line.glyphStart..line.glyphEnd).filter { i ->
                     val glyph = model.glyphs[i]
                     val left = origin.x + glyph.left * sx
                     val right = origin.x + glyph.right * sx
-                    left >= 0f && right <= width - 3f && glyph.w > 0f && glyph.char.isNotEmpty()
+                    left >= clip.left && right <= minOf(width - 3f, clip.right) && glyph.w > 0f && glyph.char.isNotEmpty()
                 }
                 if (glyphs.isEmpty()) null else Row(line, top, bottom, glyphs)
             }

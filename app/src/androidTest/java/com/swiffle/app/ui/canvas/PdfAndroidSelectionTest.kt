@@ -106,7 +106,7 @@ class PdfAndroidSelectionTest {
                     range != null && range.first >= 0 && range.second > range.first &&
                         view.selectionMode?.menu?.findItem(ASK_SWIFFLE_SELECTION_ID)?.title == "Ask Swiffle"
                 }
-            } } catch (error: AssertionError) {
+            } } catch (error: Exception) {
                 throw AssertionError("Native text selection did not open at ($eventX,$eventY). $diagnostic", error)
             }
             compose.runOnUiThread {

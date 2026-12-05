@@ -4466,11 +4466,13 @@ fun PdfCanvasScreen(
 
 
 
-                                        val pdfScaleX = if (curPtsWidth > 0f) pageWidthAt1x / curPtsWidth else 1f
-                                        val pdfScaleY = if (curPtsHeight > 0f) curPageHeight / curPtsHeight else 1f
-
-                                        val pdfX = ((longPressOffset.x - screenLeft) / scale) / pdfScaleX
-                                        val pdfY = ((longPressOffset.y - screenTop) / scale) / pdfScaleY
+                                        val crop = if (isLandscape) PageCrop() else getEffectiveCrop(pageIdx)
+                                        val projection = pdfSelectionProjection(
+                                            Offset(screenLeft, screenTop), scaledW, scaledH,
+                                            curPtsWidth, curPtsHeight, crop,
+                                        ) ?: break
+                                        if (!projection.visible.contains(longPressOffset)) break
+                                        val pdfPoint = projection.toPdf(longPressOffset)
 
                                         val page = pageIdx + 1
                                         val pressedScale = scale
@@ -4482,14 +4484,14 @@ fun PdfCanvasScreen(
                                                 scale != pressedScale || Offset(offsetX, offsetY) != pressedOffset ||
                                                 screenWidth != pressedWidth || screenHeight != pressedHeight) return
                                             val layer = PdfNativeTextLayer.build(
-                                                model, Offset(screenLeft, screenTop),
-                                                pdfScaleX * scale, pdfScaleY * scale,
-                                                screenWidth, screenHeight, longPressOffset,
+                                                model, projection.origin,
+                                                projection.scaleX, projection.scaleY,
+                                                screenWidth, screenHeight, longPressOffset, projection.visible,
                                             )
                                             if (layer != null) {
                                                 selectionController.clearSelection()
                                                 nativeTextLayer = layer
-                                            } else if (selectionController.selectWord(page, model, pdfX, pdfY)) {
+                                            } else if (selectionController.selectWord(page, model, pdfPoint.x, pdfPoint.y)) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
                                         }
@@ -4835,11 +4837,16 @@ fun PdfCanvasScreen(
                             savedHighlightsByPage[i + 1]?.let { bands ->
                                 val ptsW = pageDimensions.getOrNull(i)?.first?.takeIf { it > 0f } ?: pdfPointsWidth
                                 val ptsH = pageDimensions.getOrNull(i)?.second?.takeIf { it > 0f } ?: pdfPointsHeight
-                                HighlightRenderer.draw(this, bands,
-                                    if (ptsW > 0f) pageWidthAt1x / ptsW else 1f,
-                                    if (ptsH > 0f) curPageHeight / ptsH else 1f,
-                                    pageLeftAt1x, pageTopAt1x, SelectionTheme.SavedHighlight,
-                                    cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
+                                val projection = pdfSelectionProjection(Offset(pageLeftAt1x, pageTopAt1x),
+                                    pageWidthAt1x, curPageHeight, ptsW, ptsH, getEffectiveCrop(i))
+                                if (projection != null) {
+                                    clipRect(projection.visible.left, projection.visible.top,
+                                        projection.visible.right, projection.visible.bottom) {
+                                        HighlightRenderer.draw(this, bands, projection.scaleX, projection.scaleY,
+                                            projection.origin.x, projection.origin.y, SelectionTheme.SavedHighlight,
+                                            cornerRadiusPx = 2f / scale.coerceAtLeast(0.5f))
+                                    }
+                                }
                             }
 
                             val activeSelection = selectionController.currentSelection
