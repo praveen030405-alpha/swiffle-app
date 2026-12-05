@@ -74,7 +74,7 @@ class PdfXfaOfflineViewerTest {
                 evaluateInReaderDialog("document.getElementById('in').click()")
                 awaitBrowserCondition("$activePaper.clientWidth > $oldWidth")
                 evaluateInReaderDialog("document.getElementById('fit').click()")
-                awaitBrowserCondition("$activePaper.clientWidth === $oldWidth")
+                awaitBrowserCondition("Math.abs($activePaper.clientWidth - $oldWidth) <= 1 && document.getElementById('scroll').scrollLeft === 0")
                 evaluateInReaderDialog("document.getElementById('prev').click()")
                 expectRenderedPage(1, "SAVED-XFA-VALUE-139")
                 compose.onNodeWithText("Close").performClick()
@@ -118,22 +118,27 @@ class PdfXfaOfflineViewerTest {
             }
         })
         assertTrue("WebView must acknowledge a rendered frame", visualReady.await(8, TimeUnit.SECONDS))
-        val y = bounds.top + (bounds.height() * .36f).toInt()
+        // Probe multiple rows deeper in the viewport, away from form fields near
+        // the header. Neither painted text nor the page gap can hide an entire
+        // multi-row area of paper, and a clipped white header cannot pass.
+        val sampleRows = listOf(.46f, .54f, .62f).map { bounds.top + (bounds.height() * it).toInt() }
         assertTrue("A real page should use the available native viewport", bounds.height() > 400)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val deadline = android.os.SystemClock.uptimeMillis() + 5000
-        var whitePaperPixels: Int
+        var whitePaperRows: Int
         do {
             val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {
-                assertTrue(y in 0 until screenshot.height)
                 val stride = (bounds.width() / 20).coerceAtLeast(1)
-                whitePaperPixels = (4..16).count { step ->
-                    val x = (bounds.left + step * stride).coerceIn(0, screenshot.width - 1)
-                    val pixel = screenshot.getPixel(x, y)
-                    Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
+                whitePaperRows = sampleRows.count { y ->
+                    assertTrue(y in 0 until screenshot.height)
+                    (4..16).count { step ->
+                        val x = (bounds.left + step * stride).coerceIn(0, screenshot.width - 1)
+                        val pixel = screenshot.getPixel(x, y)
+                        Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
+                    } >= 9
                 }
-                if (whitePaperPixels >= 9) return
+                if (whitePaperRows >= 2) return
                 if (android.os.SystemClock.uptimeMillis() >= deadline) {
                     File(instrumentation.targetContext.cacheDir, "xfa-viewport-probe.png").outputStream().use { output ->
                         screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
@@ -143,8 +148,8 @@ class PdfXfaOfflineViewerTest {
             } finally { screenshot.recycle() }
             Thread.sleep(200)
         } while (true)
-        assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar; white samples=$whitePaperPixels, bounds=$bounds",
-            whitePaperPixels >= 9)
+        assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar; white rows=$whitePaperRows, bounds=$bounds",
+            whitePaperRows >= 2)
     }
 
     private fun awaitBrowserCondition(condition: String) {
@@ -153,7 +158,18 @@ class PdfXfaOfflineViewerTest {
             if (evaluateInReaderDialog(condition) == "true") return
             Thread.sleep(120)
         } while (android.os.SystemClock.uptimeMillis() < deadline)
-        val status = evaluateInReaderDialog("document.getElementById('status').textContent")
+        val status = evaluateInReaderDialog("""
+            (() => {
+                const s = document.getElementById('scroll');
+                return JSON.stringify({
+                    status: document.getElementById('status').textContent,
+                    count: document.getElementById('count').textContent,
+                    viewport: [innerWidth, innerHeight],
+                    scroll: [s.clientWidth, s.scrollWidth, s.scrollLeft, window.scrollY],
+                    dimensions: Array.from(document.querySelectorAll('.paper'), p => [p.clientWidth, p.clientHeight, p.dataset.renderedPage])
+                });
+            })()
+        """.trimIndent())
         assertEquals("Expected XFA page to become usable; viewer status: $status",
             "true", evaluateInReaderDialog(condition))
     }

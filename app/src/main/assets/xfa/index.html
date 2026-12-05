@@ -15,9 +15,11 @@ button { min-height: 44px; min-width: 36px; padding: 0 8px; border: 1px solid #e
 button:disabled { opacity: .48; }
 .count { min-width: 58px; padding: 0 3px; text-align: center; font-size: 13px; }
 #status { padding: 10px 12px; margin: 0; background: #fcf7fa; }
-/* The native WebView scrolls the document itself. Avoid a second, flex-sized
-   scrollport that can collapse to its padding on Android WebView. */
-#scroll { display: block; width: max-content; min-width: 100%; padding: 8px; overflow-anchor: none; }
+/* Keep vertical scrolling on the WebView document. Constrain only the
+   horizontal overflow so zoom never changes the reading viewport. */
+#scroll { display: block; width: 100%; overflow-x: auto; overflow-anchor: none; touch-action: pan-x pan-y; scrollbar-width: none; }
+#scroll::-webkit-scrollbar { display: none; }
+#page-stack { width: calc(var(--document-width) + 16px); min-width: 100%; padding: 8px; }
 .paper { position: relative; margin: 0 auto 8px; width: calc(var(--base-width) * var(--page-scale)); height: calc(var(--base-height) * var(--page-scale)); background: white; overflow: hidden; box-shadow: 0 1px 6px #51324536; }
 .paper:last-child { margin-bottom: 0; }
 .paper-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: scale(var(--page-scale)); }
@@ -34,7 +36,7 @@ button:disabled { opacity: .48; }
   <button id="in" disabled aria-label="Zoom in">+</button>
 </nav>
 <p id="status" role="status" data-stage="boot">Opening the form offline…</p>
-<main id="scroll" aria-label="XFA form pages"></main>
+<main id="scroll" aria-label="XFA form pages"><div id="page-stack"></div></main>
 <script src="./bootstrap.js"></script>
 <script type="module" src="./preview.mjs"></script>
 </body>

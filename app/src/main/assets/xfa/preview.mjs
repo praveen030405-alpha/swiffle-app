@@ -2,7 +2,7 @@ import { getDocument, GlobalWorkerOptions, XfaLayer } from './vendor/pdf.min.mjs
 
 const vendor = new URL('./vendor/', import.meta.url);
 const q = id => document.getElementById(id);
-const scroll = q('scroll'), status = q('status');
+const scroll = q('scroll'), stack = q('page-stack'), status = q('status');
 const tags = new Set('div span p br b i u s em strong sup sub a ul ol li table thead tbody tr th td label input textarea select option button svg g rect line circle ellipse polygon polyline path img'.split(' '));
 const blockedAttr = /^(on|action$|form|srcdoc$|srcset$|ping$|xlink:href$|poster$|background$|data$|codebase$|autofocus$|accesskey$|popover)/i;
 const localImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
@@ -101,7 +101,7 @@ function note(message) {
   status.hidden = !message;
 }
 const bar = document.querySelector('.bar');
-const width = () => document.documentElement.clientWidth || window.innerWidth;
+const width = () => scroll.clientWidth || document.documentElement.clientWidth || window.innerWidth;
 const pageTop = node => window.scrollY + node.getBoundingClientRect().top;
 const zoomLevel = next => Math.max(.75, Math.min(3, next));
 function currentPage() {
@@ -203,7 +203,8 @@ function applyZoom(next, x, y, anchor = anchorAt(x, y)) {
   zoom = zoomLevel(next);
   applySize();
   const rect = anchor.target.getBoundingClientRect();
-  window.scrollBy(rect.left + rect.width * anchor.x - x, rect.top + rect.height * anchor.y - y);
+  scroll.scrollLeft += rect.left + rect.width * anchor.x - x;
+  window.scrollBy(0, rect.top + rect.height * anchor.y - y);
   queueRefresh();
 }
 function buttonZoom(next) {
@@ -213,7 +214,7 @@ function jump(number) {
   const slot = pages[number - 1];
   if (!slot) return;
   render(slot);
-  window.scrollTo(window.scrollX, pageTop(slot.node) - bar.offsetHeight - 4);
+  window.scrollTo(0, pageTop(slot.node) - bar.offsetHeight - 4);
   queueRefresh();
 }
 async function setupPages() {
@@ -240,7 +241,7 @@ async function setupPages() {
     }
   }
   applySize();
-  scroll.append(fragment);
+  stack.append(fragment);
   note('');
   refreshVisible();
 }
