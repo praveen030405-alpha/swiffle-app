@@ -1,7 +1,9 @@
 package com.swiffle.app.ui.canvas
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -9,12 +11,14 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swiffle.app.theme.OrigamiPDFTheme
@@ -130,7 +134,138 @@ class PdfAndroidSelectionTest {
         }
     }
 
-    private fun fixture(): File {
+    @Test fun regularPdfHandlesCopyAndAskFollowTheDraggedRange() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val file = fixture("LEFT SWIFFLE RIGHT")
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val oldFlags = automation.serviceInfo.flags
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        try {
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfCanvasScreen(Uri.fromFile(file), "Selection handles.pdf", onBack = {})
+                }
+            }
+            var y = 0
+            compose.waitUntil(20_000) {
+                val image = compose.onRoot().captureToImage().toPixelMap()
+                y = (image.height / 3 until image.height * 3 / 4).firstOrNull { yy ->
+                    (image.width * 43 / 100 until image.width * 57 / 100).count { xx ->
+                        image[xx, yy].let { it.red < .12f && it.green < .12f && it.blue < .12f }
+                    } > image.width / 60
+                } ?: 0
+                y > 0
+            }
+            val bounds = compose.onRoot().fetchSemanticsNode().boundsInWindow
+            val origin = compose.runOnUiThread {
+                IntArray(2).also(compose.activity.window.decorView::getLocationOnScreen)
+            }
+            val press = Offset(origin[0] + bounds.center.x, origin[1] + bounds.top + y + 4f)
+            fun event(action: Int, point: Offset, down: Long) {
+                val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, point.x, point.y, 0)
+                try {
+                    e.source = InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue("Expected touchscreen injection", automation.injectInputEvent(e, true))
+                } finally { e.recycle() }
+            }
+            fun tap(point: Offset, hold: Boolean = false) {
+                val down = SystemClock.uptimeMillis()
+                event(MotionEvent.ACTION_DOWN, point, down)
+                if (hold) {
+                    compose.mainClock.advanceTimeBy(850)
+                    Thread.sleep(850)
+                }
+                event(MotionEvent.ACTION_UP, point, down)
+            }
+            fun locate(node: View): PdfNativeSelectionView? = when (node) {
+                is PdfNativeSelectionView -> node
+                is ViewGroup -> (0 until node.childCount).firstNotNullOfOrNull { locate(node.getChildAt(it)) }
+                else -> null
+            }
+            fun layer() = locate(compose.activity.window.decorView)
+            fun selectionIs(expected: String): Boolean = compose.runOnUiThread {
+                val view = layer() ?: return@runOnUiThread false
+                val from = view.selectionStart
+                val to = view.selectionEnd
+                view.selectionMode != null && from >= 0 && to > from &&
+                    view.text.subSequence(from, to).toString() == expected
+            }
+            fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+                if (node == null) return null
+                if (node.text?.toString().equals(label, true) ||
+                    node.contentDescription?.toString().equals(label, true)) return node
+                return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it), label) }
+            }
+            fun menuPoint(label: String): Offset? = automation.windows.firstNotNullOfOrNull {
+                find(it.root, label)?.let { node ->
+                    val rect = Rect()
+                    node.getBoundsInScreen(rect)
+                    if (rect.isEmpty) null else Offset(rect.exactCenterX(), rect.exactCenterY())
+                }
+            }
+            fun pressMenu(label: String) {
+                var point: Offset? = null
+                compose.waitUntil(10_000) { menuPoint(label).also { point = it } != null }
+                tap(requireNotNull(point))
+            }
+            fun handle(start: Boolean, targetIndex: Int) {
+                // Compute the anchor from the real Android layout, using the LTR Android
+                // handle hotspot, then drag its visible bulb with touchscreen events.
+                val (from, target) = compose.runOnUiThread {
+                    val view = requireNotNull(layer())
+                    val layout = requireNotNull(view.layout)
+                    val off = if (start) view.selectionStart else view.selectionEnd
+                    val pos = IntArray(2).also(view::getLocationOnScreen)
+                    val drawable = if (start) view.textSelectHandleLeft else view.textSelectHandleRight
+                    val dx = (if (start) -1f else 1f) * drawable.intrinsicWidth / 4f
+                    val dy = drawable.intrinsicHeight * .55f
+                    val x = pos[0] + view.totalPaddingLeft + layout.getPrimaryHorizontal(off) - view.scrollX
+                    val yy = pos[1] + view.totalPaddingTop +
+                        layout.getLineBottom(layout.getLineForOffset(off)) - view.scrollY
+                    val move = layout.getPrimaryHorizontal(targetIndex) - layout.getPrimaryHorizontal(off)
+                    Offset(x + dx, yy + dy) to Offset(x + dx + move, yy + dy)
+                }
+                val down = SystemClock.uptimeMillis()
+                event(MotionEvent.ACTION_DOWN, from, down)
+                for (step in 1..18) {
+                    SystemClock.sleep(25)
+                    event(MotionEvent.ACTION_MOVE, from + (target - from) * (step / 18f), down)
+                }
+                SystemClock.sleep(170)
+                event(MotionEvent.ACTION_UP, target, down)
+            }
+            @Suppress("DEPRECATION")
+            fun selectPhrase() {
+                tap(press, hold = true)
+                compose.waitUntil(15_000) { selectionIs("SWIFFLE") }
+                handle(start = true, targetIndex = 0)
+                compose.waitUntil(8_000) { selectionIs("LEFT SWIFFLE") }
+                val end = compose.runOnUiThread { requireNotNull(layer()).text.length }
+                handle(start = false, targetIndex = end)
+                compose.waitUntil(8_000) { selectionIs("LEFT SWIFFLE RIGHT") }
+            }
+
+            selectPhrase()
+            pressMenu(compose.activity.getText(android.R.string.copy).toString())
+            val clipboard = compose.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            compose.waitUntil(8_000) {
+                compose.runOnUiThread { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "LEFT SWIFFLE RIGHT" }
+            }
+
+            selectPhrase()
+            pressMenu("Ask Swiffle")
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("LEFT SWIFFLE RIGHT", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = oldFlags }
+            file.delete()
+        }
+    }
+
+    private fun fixture(text: String = "SWIFFLE"): File {
         val context = compose.activity
         PDFBoxResourceLoader.init(context)
         val file = File.createTempFile("swiffle-native-selection", ".pdf", context.cacheDir)
@@ -139,9 +274,12 @@ class PdfAndroidSelectionTest {
             doc.addPage(page)
             PDPageContentStream(doc, page).use { stream ->
                 stream.beginText()
-                stream.setFont(PDType1Font.HELVETICA_BOLD, 34f)
-                stream.newLineAtOffset(104f, 308f)
-                stream.showText("SWIFFLE")
+                val size = if (text == "SWIFFLE") 34f else 26f
+                val left = if (text == "SWIFFLE") 104f else
+                    (360f - PDType1Font.HELVETICA_BOLD.getStringWidth(text) * size / 1000f) / 2f
+                stream.setFont(PDType1Font.HELVETICA_BOLD, size)
+                stream.newLineAtOffset(left, 308f)
+                stream.showText(text)
                 stream.endText()
             }
             doc.save(file)

@@ -1,6 +1,8 @@
 package com.swiffle.app.ui.canvas
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
@@ -166,11 +168,24 @@ class PdfXfaOfflineViewerTest {
 
                 val copyLabel = context.getText(android.R.string.copy).toString()
                 compose.waitUntil(10000) { toolbar(copyLabel) != null && toolbar("Ask Swiffle") != null }
-                val ask = requireNotNull(toolbar("Ask Swiffle"))
-                val bounds = Rect()
-                ask.getBoundsInScreen(bounds)
-                assertTrue("Ask Swiffle must be visible on the native menu", !bounds.isEmpty)
-                tap(bounds.exactCenterX(), bounds.exactCenterY())
+                fun tapToolbar(label: String) {
+                    val item = requireNotNull(toolbar(label))
+                    val bounds = Rect()
+                    item.getBoundsInScreen(bounds)
+                    assertTrue("The native menu must display $label", !bounds.isEmpty)
+                    tap(bounds.exactCenterX(), bounds.exactCenterY())
+                }
+                tapToolbar(copyLabel)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                compose.waitUntil(8_000) {
+                    compose.runOnUiThread {
+                        clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "XfaSentinel"
+                    }
+                }
+                tap(x, y, 850)
+                awaitBrowserCondition("window.getSelection().toString() === 'XfaSentinel'")
+                compose.waitUntil(10_000) { toolbar("Ask Swiffle") != null }
+                tapToolbar("Ask Swiffle")
                 compose.waitUntil(15000) {
                     compose.onAllNodesWithText("XfaSentinel", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
