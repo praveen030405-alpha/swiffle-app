@@ -4,6 +4,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -11,10 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -69,7 +71,23 @@ class PdfAndroidSelectionTest {
             }
             var touch: Offset? = null
             compose.waitUntil(15_000) { printedWordPoint().also { touch = it } != null }
-            compose.onRoot().performTouchInput { longClick(requireNotNull(touch)) }
+            val windowBounds = compose.onRoot().fetchSemanticsNode().boundsInWindow
+            val point = requireNotNull(touch)
+            val decorOnScreen = compose.runOnUiThread {
+                IntArray(2).also(compose.activity.window.decorView::getLocationOnScreen)
+            }
+            val eventX = decorOnScreen[0] + windowBounds.left + point.x
+            val eventY = decorOnScreen[1] + windowBounds.top + point.y
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                if (action == MotionEvent.ACTION_UP) Thread.sleep(850)
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, eventX, eventY, 0)
+                try {
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue(automation.injectInputEvent(event, true))
+                } finally { event.recycle() }
+            }
 
             fun nativeTextView(node: View): PdfNativeSelectionView? = when (node) {
                 is PdfNativeSelectionView -> node
@@ -77,13 +95,19 @@ class PdfAndroidSelectionTest {
                 else -> null
             }
             fun layer() = nativeTextView(compose.activity.window.decorView)
-            compose.waitUntil(15_000) {
+            var diagnostic = ""
+            try { compose.waitUntil(15_000) {
                 compose.runOnUiThread {
                     val view = layer()
                     val range = view?.let { it.selectionStart to it.selectionEnd }
+                    if (view != null) {
+                        diagnostic = "layer focus=${view.hasFocus()} size=${view.width}x${view.height} range=$range mode=${view.selectionMode != null}"
+                    }
                     range != null && range.first >= 0 && range.second > range.first &&
-                        view?.selectionMode?.menu?.findItem(ASK_SWIFFLE_SELECTION_ID)?.title == "Ask Swiffle"
+                        view.selectionMode?.menu?.findItem(ASK_SWIFFLE_SELECTION_ID)?.title == "Ask Swiffle"
                 }
+            } } catch (error: AssertionError) {
+                throw AssertionError("Native text selection did not open at ($eventX,$eventY). $diagnostic", error)
             }
             compose.runOnUiThread {
                 val view = requireNotNull(layer())

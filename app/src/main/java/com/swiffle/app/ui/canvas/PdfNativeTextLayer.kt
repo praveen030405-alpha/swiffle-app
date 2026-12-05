@@ -14,6 +14,7 @@ import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.ActionMode
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -222,6 +223,8 @@ internal class PdfNativeSelectionView(
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
         val up = MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, x, y, 0)
         try {
+            down.source = InputDevice.SOURCE_TOUCHSCREEN
+            up.source = InputDevice.SOURCE_TOUCHSCREEN
             onTouchEvent(down)
             performLongClick(x, y)
             onTouchEvent(up)

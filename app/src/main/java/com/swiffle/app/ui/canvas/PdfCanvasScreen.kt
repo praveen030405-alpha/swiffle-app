@@ -4224,7 +4224,9 @@ fun PdfCanvasScreen(
                             }
                         }
                     }
-                    .pointerInput(Unit) {
+                    // The tap detector is installed before the PDF has dimensions.
+                    // Restart with current page geometry rather than keeping the empty opening viewport.
+                    .pointerInput(pdfUri, pageLayoutData, visibilityStateState, pageDimensions, pageWidthAt1x) {
 
                         detectTapGestures(
 
