@@ -58,12 +58,25 @@ class PdfXfaOfflineViewerTest {
                 compose.onNodeWithText("Preview form").performClick()
                 expectRenderedPage(1, "SAVED-XFA-VALUE-139")
                 assertPaperPaintsBeyondTheToolbar()
-                evaluateInReaderDialog("document.getElementById('next').click()")
+                awaitBrowserCondition(
+                    """document.querySelectorAll('.paper').length === 2 &&
+                       document.querySelector('.paper[data-page="2"]').offsetTop >
+                           document.querySelector('.paper[data-page="1"]').offsetTop"""
+                )
+                evaluateInReaderDialog(
+                    """window.scrollTo(0, window.scrollY + document.querySelector('.paper[data-page="2"]')
+                        .getBoundingClientRect().top - document.querySelector('.bar').offsetHeight)"""
+                )
                 expectRenderedPage(2, "SAVED-XFA-VALUE-607")
                 assertPaperPaintsBeyondTheToolbar()
-                val oldWidth = evaluateInReaderDialog("document.getElementById('paper').clientWidth")!!.toInt()
+                val activePaper = """document.querySelector('.paper[data-page="2"]')"""
+                val oldWidth = evaluateInReaderDialog("$activePaper.clientWidth")!!.toInt()
                 evaluateInReaderDialog("document.getElementById('in').click()")
-                awaitBrowserCondition("document.getElementById('paper').clientWidth > $oldWidth")
+                awaitBrowserCondition("$activePaper.clientWidth > $oldWidth")
+                evaluateInReaderDialog("document.getElementById('fit').click()")
+                awaitBrowserCondition("$activePaper.clientWidth === $oldWidth")
+                evaluateInReaderDialog("document.getElementById('prev').click()")
+                expectRenderedPage(1, "SAVED-XFA-VALUE-139")
                 compose.onNodeWithText("Close").performClick()
             }
         } finally {
@@ -74,13 +87,13 @@ class PdfXfaOfflineViewerTest {
     private fun expectRenderedPage(page: Int, expected: String) {
         awaitBrowserCondition(
             """
-                document.getElementById('paper').dataset.renderedPage === '$page' &&
+                document.querySelector('.paper[data-page="$page"]').dataset.renderedPage === '$page' &&
                 document.getElementById('count').textContent === '$page / 2' &&
                 [...document.querySelectorAll('.xfaLayer input')].some(
                     field => field.value === '$expected' && field.readOnly
                 ) && !document.querySelector('.xfaLayer a[href]') &&
                 (() => {
-                    const paper = document.getElementById('paper');
+                    const paper = document.querySelector('.paper[data-page="$page"]');
                     const r = paper.getBoundingClientRect();
                     return r.width > 200 && r.height > 240 &&
                         paper.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 160));

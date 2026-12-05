@@ -10,15 +10,18 @@
 * { box-sizing: border-box; }
 html { color-scheme: light; margin: 0; width: 100%; min-height: 100%; background: #f4eff2; }
 body { margin: 0; min-height: 100vh; background: #f4eff2; color: #2a2026; font: 15px Roboto, Arial, sans-serif; }
-.bar { position: sticky; top: 0; left: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 5px 8px; background: white; border-bottom: 1px solid #e5d7df; }
-button { min-height: 44px; padding: 0 9px; border: 1px solid #e7cddd; border-radius: 8px; background: white; color: #762446; }
+.bar { position: sticky; top: 0; left: 0; z-index: 2; display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; padding: 5px 8px; background: white; border-bottom: 1px solid #e5d7df; }
+button { min-height: 44px; min-width: 36px; padding: 0 8px; border: 1px solid #e7cddd; border-radius: 8px; background: white; color: #762446; }
 button:disabled { opacity: .48; }
-.count { min-width: 68px; padding: 0 3px; text-align: center; font-size: 13px; }
+.count { min-width: 58px; padding: 0 3px; text-align: center; font-size: 13px; }
 #status { padding: 10px 12px; margin: 0; background: #fcf7fa; }
 /* The native WebView scrolls the document itself. Avoid a second, flex-sized
    scrollport that can collapse to its padding on Android WebView. */
-#scroll { display: block; padding: 12px; }
-#paper { position: relative; margin: 0 auto; background: white; overflow: hidden; box-shadow: 0 1px 9px #51324546; }
+#scroll { display: block; width: max-content; min-width: 100%; padding: 8px; overflow-anchor: none; }
+.paper { position: relative; margin: 0 auto 8px; width: calc(var(--base-width) * var(--page-scale)); height: calc(var(--base-height) * var(--page-scale)); background: white; overflow: hidden; box-shadow: 0 1px 6px #51324536; }
+.paper:last-child { margin-bottom: 0; }
+.paper-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: scale(var(--page-scale)); }
+.paper-error { padding: 20px; }
 </style>
 </head>
 <body>
@@ -31,7 +34,7 @@ button:disabled { opacity: .48; }
   <button id="in" disabled aria-label="Zoom in">+</button>
 </nav>
 <p id="status" role="status" data-stage="boot">Opening the form offline…</p>
-<main id="scroll" aria-label="XFA form page"><div id="paper"></div></main>
+<main id="scroll" aria-label="XFA form pages"></main>
 <script src="./bootstrap.js"></script>
 <script type="module" src="./preview.mjs"></script>
 </body>

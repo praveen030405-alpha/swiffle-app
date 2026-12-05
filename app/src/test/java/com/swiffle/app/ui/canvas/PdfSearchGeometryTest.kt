@@ -33,4 +33,17 @@ class PdfSearchGeometryTest {
         assertEquals(-130f, pdfFindRevealDelta(220f, 260f, 240f, 20f, 200f), .001f)
         assertEquals(60f, pdfFindRevealDelta(40f, 350f, 50f, 20f, 200f), .001f)
     }
+
+    @Test fun findCentersThePageWhenItFitsBetweenTheToolbarAndKeyboard() {
+        assertEquals(220f, pdfFindCenterDelta(0f, 300f, 30f, 50f, 40f, 120f, 620f), .001f)
+    }
+
+    @Test fun findCentersEvenAnAlreadyVisibleMatchWhenThePageDoesNotFit() {
+        assertEquals(210f, pdfFindCenterDelta(-200f, 500f, 150f, 170f, 160f, 120f, 620f), .001f)
+        assertEquals(-130f, pdfFindCenterDelta(100f, 1100f, 490f, 510f, 500f, 120f, 620f), .001f)
+    }
+
+    @Test fun findAnchorsToTheFirstBandIfTheMatchCannotFit() {
+        assertEquals(220f, pdfFindCenterDelta(0f, 1000f, 140f, 800f, 150f, 120f, 620f), .001f)
+    }
 }

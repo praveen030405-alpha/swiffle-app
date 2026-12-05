@@ -1940,6 +1940,13 @@ fun PdfCanvasScreen(
         findSafeInsets.getTop(density).toFloat() + with(density) { 64.dp.toPx() },
     ) + with(density) { 8.dp.toPx() }
     fun findReservedBottom(): Float = maxOf(findImeInsets.getBottom(density), findSafeInsets.getBottom(density)).toFloat()
+    val findBottomClearancePx = with(density) { 10.dp.toPx() }
+    fun findViewportBottom(): Float = screenHeight - findReservedBottom() - findBottomClearancePx
+    fun findViewportMiddle(): Float {
+        val top = findReservedTop()
+        val bottom = findViewportBottom()
+        return if (bottom > top) (top + bottom) * .5f else screenHeight * .5f
+    }
 
     fun maxDocumentScroll(s: Float): Float {
         val curPageCount = pageCount
@@ -1957,16 +1964,16 @@ fun PdfCanvasScreen(
             effectiveTop + curPageCount * (safeHeight + spacingPx)
         }
 
-        // Clean natural bottom margin matching page spacing — ZERO excess empty space below last page!
-        val endMargin = with(density) { 16.dp.toPx() } + if (isSearchExpanded) findReservedBottom() else 0f
         val currentScale = if (s.isFinite() && s > 0f) s else 1.0f
         val totalScaledHeight = lastPageBottom * currentScale
-
-        return (totalScaledHeight + endMargin - screenHeight).coerceAtLeast(0f)
+        // Find reserves room beyond the final page so its last match can reach the reading area's center.
+        val scroll = if (isSearchExpanded) totalScaledHeight - findViewportMiddle()
+            else totalScaledHeight + with(density) { 16.dp.toPx() } - screenHeight
+        return scroll.coerceAtLeast(0f)
     }
 
     fun clampY(y: Float, s: Float): Float {
-        val topAllowance = if (isSearchExpanded) (findReservedTop() - getPageTopAt1x(0) * s).coerceAtLeast(0f) else 0f
+        val topAllowance = if (isSearchExpanded) (findViewportMiddle() - getPageTopAt1x(0) * s).coerceAtLeast(0f) else 0f
         return if (y.isFinite()) y.coerceIn(-maxDocumentScroll(s), topAllowance) else 0f
     }
 
@@ -2045,18 +2052,21 @@ fun PdfCanvasScreen(
         }
         val bands = match.bounds.mapNotNull { searchBandForPage(match, it) }
         val first = bands.firstOrNull()
-        // Keep an already-visible hit still. Reposition only axes that would clip it.
+        // Center the whole page if it fits; otherwise center the active highlight without changing zoom.
         activeFlingJob?.cancel()
         activeFlingJob = null
         isUserInteracting = false
         val zoom = scale
         val pageTop = getPageTopAt1x(page) * zoom + offsetY
-        val revealTop = findReservedTop()
-        val revealBottom = screenHeight - findReservedBottom() - with(density) { 10.dp.toPx() }
-        val y0 = pageTop + (bands.minOfOrNull { it.top } ?: 0f) * zoom
-        val y1 = pageTop + (bands.maxOfOrNull { it.bottom } ?: 1f) * zoom
-        val targetY = if (first != null) pageTop + first.centerY * zoom else y0
-        offsetY = clampY(offsetY + pdfFindRevealDelta(y0, y1, targetY, revealTop, revealBottom), zoom)
+        val pageBottom = pageTop + getPageHeightAt1x(page) * zoom
+        val matchTop = bands.minOfOrNull { it.top }?.let { pageTop + it * zoom }
+        val matchBottom = bands.maxOfOrNull { it.bottom }?.let { pageTop + it * zoom }
+        val firstBandCenter = first?.let { pageTop + it.centerY * zoom }
+        val deltaY = pdfFindCenterDelta(
+            pageTop, pageBottom, matchTop, matchBottom, firstBandCenter,
+            findReservedTop(), findViewportBottom(),
+        )
+        offsetY = clampY(offsetY + deltaY, zoom)
         if (first != null) {
             val base = (screenWidth - pageWidthAt1x * zoom) * .5f + offsetX + getPageLeftAt1x(page) * zoom
             val x0 = base + bands.minOf { it.left } * zoom

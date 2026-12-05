@@ -48,6 +48,25 @@ internal fun pdfFindRevealDelta(
     return (viewportStart + viewportEnd) * .5f - center
 }
 
+/**
+ * Keep a fitting page centered. At larger zoom levels, center all visible lines of the active
+ * match when possible, falling back to the first line of a match larger than the reading area.
+ */
+internal fun pdfFindCenterDelta(
+    pageStart: Float, pageEnd: Float, matchStart: Float?, matchEnd: Float?, firstBandCenter: Float?,
+    viewportStart: Float, viewportEnd: Float,
+): Float {
+    val viewportSize = viewportEnd - viewportStart
+    if (viewportSize <= 0f || pageEnd <= pageStart) return 0f
+    val anchor = when {
+        pageEnd - pageStart <= viewportSize -> (pageStart + pageEnd) * .5f
+        matchStart == null || matchEnd == null -> pageStart + viewportSize * .5f
+        matchEnd - matchStart <= viewportSize -> (matchStart + matchEnd) * .5f
+        else -> firstBandCenter ?: matchStart
+    }
+    return (viewportStart + viewportEnd) * .5f - anchor
+}
+
 internal val PdfFindOtherColor = Color(0xFFFFEC64)
 internal val PdfFindActiveColor = Color(0xFFFFAA40)
 

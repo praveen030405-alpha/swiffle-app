@@ -13,8 +13,10 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,6 +78,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -640,91 +642,72 @@ fun FluentWordViewer(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .background(paperColor)
+                        .testTag("word_reading_surface"),
+                    contentPadding = PaddingValues(start = 6.dp, top = 10.dp, end = 6.dp, bottom = 24.dp)
                 ) {
-                    item { Spacer(modifier = Modifier.height(14.dp)) }
+                    itemsIndexed(
+                        blockList,
+                        contentType = { _, block -> block::class }
+                    ) { index, block ->
+                        val isSelected = (index == selectedBlockIndex)
 
-                    item {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = (760f * zoomScale).dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, strokeColor, RoundedCornerShape(10.dp)),
-                            color = paperColor,
-                            shadowElevation = 4.dp
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(
-                                    horizontal = (22f * zoomScale).coerceIn(14f, 40f).dp,
-                                    vertical = (24f * zoomScale).coerceIn(16f, 44f).dp
-                                )
-                            ) {
-                                blockList.forEachIndexed { index, block ->
-                                    val isSelected = (index == selectedBlockIndex)
-
-                                    when (block) {
-                                        is EditableWordBlock.Paragraph -> {
-                                            WordParagraphItem(
-                                                para = block,
-                                                isSelected = isSelected,
-                                                zoomScale = zoomScale,
-                                                searchQuery = searchQuery,
-                                                textColor = textPrimary,
-                                                mutedColor = textMuted,
-                                                accentColor = readerAccent,
-                                                onSelect = { selectedBlockIndex = index },
-                                                onTextChange = { updatedText ->
-                                                    blockList[index] = block.copy(text = updatedText)
-                                                    selectedBlockIndex = index
-                                                    hasUnsavedChanges = true
-                                                }
-                                            )
-                                        }
-                                        is EditableWordBlock.Table -> {
-                                            WordTableItem(
-                                                table = block,
-                                                isSelected = isSelected,
-                                                zoomScale = zoomScale,
-                                                strokeColor = documentGridStroke,
-                                                accentColor = readerAccent,
-                                                textColor = textPrimary,
-                                                onSelect = { selectedBlockIndex = index },
-                                                onCellChange = { r, c, updated ->
-                                                    val updatedRows = block.rows.mapIndexed { rIdx, row ->
-                                                        if (rIdx == r) {
-                                                            row.mapIndexed { cIdx, oldVal -> if (cIdx == c) updated else oldVal }
-                                                        } else row
-                                                    }
-                                                    blockList[index] = block.copy(rows = updatedRows)
-                                                    selectedBlockIndex = index
-                                                    hasUnsavedChanges = true
-                                                },
-                                                onAddRow = {
-                                                    snapshotState()
-                                                    val colCount = block.rows.firstOrNull()?.size ?: 2
-                                                    val newRows = block.rows.toMutableList().apply {
-                                                        add(List(colCount) { "" })
-                                                    }
-                                                    blockList[index] = block.copy(rows = newRows)
-                                                    hasUnsavedChanges = true
-                                                },
-                                                onAddCol = {
-                                                    snapshotState()
-                                                    val newRows = block.rows.map { it + "" }
-                                                    blockList[index] = block.copy(rows = newRows)
-                                                    hasUnsavedChanges = true
-                                                }
-                                            )
-                                        }
+                        when (block) {
+                            is EditableWordBlock.Paragraph -> {
+                                WordParagraphItem(
+                                    para = block,
+                                    isSelected = isSelected,
+                                    zoomScale = zoomScale,
+                                    searchQuery = searchQuery,
+                                    textColor = textPrimary,
+                                    mutedColor = textMuted,
+                                    accentColor = readerAccent,
+                                    onSelect = { selectedBlockIndex = index },
+                                    onTextChange = { updatedText ->
+                                        blockList[index] = block.copy(text = updatedText)
+                                        selectedBlockIndex = index
+                                        hasUnsavedChanges = true
                                     }
-                                }
+                                )
+                            }
+                            is EditableWordBlock.Table -> {
+                                WordTableItem(
+                                    table = block,
+                                    isSelected = isSelected,
+                                    zoomScale = zoomScale,
+                                    strokeColor = documentGridStroke,
+                                    accentColor = readerAccent,
+                                    textColor = textPrimary,
+                                    onSelect = { selectedBlockIndex = index },
+                                    onCellChange = { r, c, updated ->
+                                        val updatedRows = block.rows.mapIndexed { rIdx, row ->
+                                            if (rIdx == r) {
+                                                row.mapIndexed { cIdx, oldVal -> if (cIdx == c) updated else oldVal }
+                                            } else row
+                                        }
+                                        blockList[index] = block.copy(rows = updatedRows)
+                                        selectedBlockIndex = index
+                                        hasUnsavedChanges = true
+                                    },
+                                    onAddRow = {
+                                        snapshotState()
+                                        val colCount = block.rows.firstOrNull()?.size ?: 2
+                                        val newRows = block.rows.toMutableList().apply {
+                                            add(List(colCount) { "" })
+                                        }
+                                        blockList[index] = block.copy(rows = newRows)
+                                        hasUnsavedChanges = true
+                                    },
+                                    onAddCol = {
+                                        snapshotState()
+                                        val newRows = block.rows.map { it + "" }
+                                        blockList[index] = block.copy(rows = newRows)
+                                        hasUnsavedChanges = true
+                                    }
+                                )
                             }
                         }
                     }
-
-                    item { Spacer(modifier = Modifier.height(64.dp)) }
                 }
             }
 
@@ -945,7 +928,7 @@ private fun WordTableItem(
     onAddRow: () -> Unit,
     onAddCol: () -> Unit
 ) {
-    val cellWidth = (128f * zoomScale).coerceIn(84f, 260f).dp
+    val minimumCellWidth = (128f * zoomScale).coerceIn(84f, 260f).dp
     val cellFontSp = (12f * zoomScale).coerceIn(9f, 24f).sp
 
     Column(
@@ -961,12 +944,10 @@ private fun WordTableItem(
             .clickable { onSelect() }
             .padding(10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        ) {
-            Column {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columns = (table.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+            val cellWidth = (maxWidth / columns).coerceAtLeast(minimumCellWidth)
+            Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 table.rows.forEachIndexed { rIdx, rowCells ->
                     Row(
                         modifier = Modifier
