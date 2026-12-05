@@ -191,18 +191,7 @@ internal fun ScanPageReview(
                 } ?: if (error == null) {
                     SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = brand.primaryAccent)
                 } else Unit
-                AnimatedVisibility(
-                    visible = showCaptureMark,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 14.dp),
-                    enter = fadeIn(tween(100)) + scaleIn(tween(170), initialScale = .76f),
-                    exit = fadeOut(tween(150))
-                ) {
-                    Surface(shape = CircleShape, color = Color(0xFF193C2B), contentColor = Color(0xFFCDF4DE)) {
-                        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Check, contentDescription = "Photo captured", Modifier.size(22.dp))
-                        }
-                    }
-                }
+                ScanCaptureMark(showCaptureMark, Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 14.dp))
             }
 
             error?.let {
@@ -262,6 +251,22 @@ internal fun ScanPageReview(
                         applyAction(Modifier.weight(1.2f))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanCaptureMark(visible: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(100)) + scaleIn(tween(170), initialScale = .76f),
+        exit = fadeOut(tween(150))
+    ) {
+        Surface(shape = CircleShape, color = Color(0xFF193C2B), contentColor = Color(0xFFCDF4DE)) {
+            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, contentDescription = "Photo captured", modifier = Modifier.size(22.dp))
             }
         }
     }
