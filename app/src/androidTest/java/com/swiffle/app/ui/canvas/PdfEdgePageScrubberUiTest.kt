@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.math.abs
 
 class PdfEdgePageScrubberUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -111,6 +112,12 @@ class PdfEdgePageScrubberUiTest {
             compose.waitUntil(20_000) {
                 compose.onAllNodesWithTag("pdf-edge-scrubber").fetchSemanticsNodes().size == 1
             }
+            val thumb = compose.onNodeWithTag("pdf-edge-scrubber")
+            val header = compose.onNodeWithTag("pdf-reader-header-row").fetchSemanticsNode().boundsInRoot
+            val zoomPill = compose.onNodeWithTag("pdf_reader_zoom_controls").fetchSemanticsNode().boundsInRoot
+            val density = compose.activity.resources.displayMetrics.density
+            val visualTop = thumb.fetchSemanticsNode().boundsInRoot.top + ReaderScrubberVisualInset.value * density
+            assertTrue("Pill starts immediately below the header", abs(visualTop - header.bottom - density) <= 2f)
             compose.onNodeWithTag("pdf-edge-scrubber").assertTextEquals("1")
                 .performTouchInput { click(center) }
             compose.onNodeWithTag("pdf_jump_page_input").assertIsDisplayed().performTextReplacement("6")
@@ -118,6 +125,17 @@ class PdfEdgePageScrubberUiTest {
             compose.waitUntil(10_000) {
                 runCatching { compose.onNodeWithTag("pdf-edge-scrubber").assertTextEquals("6") }.isSuccess
             }
+            val distance = zoomPill.top + 12f * density - thumb.fetchSemanticsNode().boundsInRoot.center.y
+            thumb.performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, distance))
+                up()
+            }
+            thumb.assertTextEquals("10")
+            val visualBottom = thumb.fetchSemanticsNode().boundsInRoot.bottom - ReaderScrubberVisualInset.value * density
+            val zoomVisualTop = zoomPill.top + (ReaderDockHitSize - ReaderDockPillHeight).value * density / 2f
+            assertTrue("Pill stops just above the zoom controls", abs(zoomVisualTop - visualBottom - density) <= 2f)
+
         } finally {
             pdf.delete()
         }

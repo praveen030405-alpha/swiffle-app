@@ -1877,17 +1877,10 @@ fun PdfCanvasScreen(
     var isUserInteracting by remember { mutableStateOf(false) }
     var isEdgeScrubbing by remember(pdfUri) { mutableStateOf(false) }
     var isDockZooming by remember(pdfUri) { mutableStateOf(false) }
-    // Reuse one source layer. During gestures the dock switches to tinted glass with
-    // no extra offscreen blur work; only the navigation pill is sampled when idle.
-    val dockCanSampleBackdrop = showUiBars && !isClosing && !isUserInteracting && !isEdgeScrubbing &&
-        !isDockZooming && !navigatorOpen && !showGoToPageDialog && !showDetailsDialog &&
-        !showAskSwiffleSheet && !isSearchExpanded && selectedEditableObject == null
+    // Only the overflow and Ask Swiffle request a sampled PDF backdrop.
     val askSwiffleBackdrop = rememberPdfPillBackdrop(
-        dockCanSampleBackdrop || askSwiffleCloudRequest != null || headerOverflowVisible
+        askSwiffleCloudRequest != null || headerOverflowVisible
     )
-
-
-
 
     val renderMutex = remember { kotlinx.coroutines.sync.Mutex() }
 
@@ -6099,6 +6092,14 @@ fun PdfCanvasScreen(
             derivedStateOf { (scale > 0.76f) to (scale < 9.99f) }
         }
         val allowReaderScrub by remember { derivedStateOf { scale <= 1.05f } }
+        val readerInsets = WindowInsets.safeDrawing.asPaddingValues()
+        val readerHeaderBottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + ReaderHeaderRowHeight
+        val zoomPillTopFromBottom = readerInsets.calculateBottomPadding() + ReaderDockBottomMargin +
+            (ReaderDockHitSize + ReaderDockPillHeight) / 2
+        val railDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+        // The rail lengths describe the visible pill; the transparent target extends past it.
+        val railTop = readerHeaderBottom + 1.dp - ReaderScrubberVisualInset
+        val railBottom = zoomPillTopFromBottom + 1.dp - ReaderScrubberVisualInset
         PdfEdgePageScrubber(
             currentPage = visibilityStateState.value.currentPage,
             pageCount = pageCount,
@@ -6139,7 +6140,10 @@ fun PdfCanvasScreen(
                     isEdgeScrubbing = false
                 }
             },
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(.64f).zIndex(4f),
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(top = railTop, bottom = railBottom,
+                    end = readerInsets.calculateEndPadding(railDirection) + ReaderDockSideMargin)
+                .fillMaxHeight().zIndex(4f),
         )
 
         PdfBottomDock(
@@ -6147,19 +6151,9 @@ fun PdfCanvasScreen(
                 showDockDuringAskSwiffle && pageCount > 0 && selectedEditableObject == null &&
                 !showGoToPageDialog && !showDetailsDialog && !navigatorOpen &&
                 !showAskSwiffleSheet && !isSearchExpanded,
-            currentPage = visibilityStateState.value.currentPage,
-            pageCount = pageCount,
             isDark = isDark,
             canZoomOut = readerZoomControls.first,
             canZoomIn = readerZoomControls.second,
-            onPreviousPage = {
-                val previousPageIndex = visibilityStateState.value.currentPage - 2
-                if (!isEdgeScrubbing && !isDockZooming && previousPageIndex >= 0) scrollToPage(previousPageIndex)
-            },
-            onNextPage = {
-                val nextPageIndex = visibilityStateState.value.currentPage
-                if (!isEdgeScrubbing && !isDockZooming && nextPageIndex < pageCount) scrollToPage(nextPageIndex)
-            },
             onZoomOut = {
                 scope.launch {
                     if (!isUserInteracting && screenWidth > 0 && screenHeight > 0) {
@@ -6177,7 +6171,6 @@ fun PdfCanvasScreen(
                 }
             },
             onOpenThumbnails = { pageNavigator = PdfNavigatorTab.PAGES },
-            backdrop = askSwiffleBackdrop.takeIf { dockCanSampleBackdrop },
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(5f)
         )
 

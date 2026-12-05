@@ -6,40 +6,46 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.SwiffleMotion
+
+internal val ReaderDockHitSize = 48.dp
+internal val ReaderDockPillHeight = 34.dp
+internal val ReaderDockBottomMargin = 6.dp
+internal val ReaderDockSideMargin = 8.dp
 
 @Composable
 internal fun PdfBottomDock(
     visible: Boolean,
-    currentPage: Int,
-    pageCount: Int,
     isDark: Boolean,
     canZoomOut: Boolean = true,
     canZoomIn: Boolean = true,
-    onPreviousPage: () -> Unit = {},
-    onNextPage: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onZoomIn: () -> Unit = {},
     onOpenThumbnails: () -> Unit = {},
     modifier: Modifier = Modifier,
-    backdrop: PdfPillBackdrop? = null
 ) {
     val colors = ReaderPanelColors(isDark)
 
@@ -51,24 +57,20 @@ internal fun PdfBottomDock(
         Row(
             Modifier.fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(start = ReaderDockSideMargin, end = ReaderDockSideMargin, bottom = ReaderDockBottomMargin)
                 .testTag("pdf_reader_dock"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReaderDockPill(colors, "pdf_reader_page_controls", backdrop) {
-                ReaderDockButton(Icons.AutoMirrored.Rounded.ArrowBack, "Previous page",
-                    "pdf_reader_previous", currentPage > 1, onPreviousPage)
+            ReaderDockPill(colors, "pdf_reader_page_controls") {
                 ReaderDockButton(Icons.Outlined.GridView, "Page navigator",
-                    "pdf_reader_pages", pageCount > 0, onOpenThumbnails)
-                ReaderDockButton(Icons.AutoMirrored.Rounded.ArrowForward, "Next page",
-                    "pdf_reader_next", currentPage < pageCount, onNextPage)
+                    "pdf_reader_pages", true, colors, onOpenThumbnails)
             }
             ReaderDockPill(colors, "pdf_reader_zoom_controls") {
                 ReaderDockButton(Icons.Rounded.ZoomOut, "Zoom out",
-                    "pdf_reader_zoom_out", canZoomOut, onZoomOut)
+                    "pdf_reader_zoom_out", canZoomOut, colors, onZoomOut)
                 ReaderDockButton(Icons.Rounded.ZoomIn, "Zoom in",
-                    "pdf_reader_zoom_in", canZoomIn, onZoomIn)
+                    "pdf_reader_zoom_in", canZoomIn, colors, onZoomIn)
             }
         }
     }
@@ -78,30 +80,44 @@ internal fun PdfBottomDock(
 private fun ReaderDockPill(
     colors: ReaderPanelColors,
     tag: String,
-    backdrop: PdfPillBackdrop? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(50)
-    val glass = if (backdrop == null) Modifier else Modifier.clip(shape).then(backdrop.cropBehind(blurRadius = 8.dp))
-    Surface(
-        modifier = Modifier.testTag(tag).then(glass),
-        shape = shape,
-        color = colors.surface.copy(alpha = if (backdrop == null) .94f else .82f),
-        contentColor = colors.ink,
-        border = BorderStroke(1.dp, colors.line),
-        shadowElevation = 2.dp,
-    ) {
-        Row(
-            Modifier.padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
+    // Draw only the rounded tint, not a sampled PDF crop or an elevated surface.
+    // The transparent perimeter keeps the full-sized targets without painting a box.
+    Row(
+        Modifier.testTag(tag).drawBehind {
+            val h = ReaderDockPillHeight.toPx()
+            val x = 3.dp.toPx()
+            val y = (size.height - h) / 2f
+            val w = size.width - 2 * x
+            val stroke = 1.dp.toPx()
+            drawRoundRect(colors.surface.copy(alpha = .96f), Offset(x, y), Size(w, h), CornerRadius(h / 2))
+            drawRoundRect(colors.line, Offset(x + stroke / 2, y + stroke / 2), Size(w - stroke, h - stroke),
+                CornerRadius((h - stroke) / 2), style = Stroke(stroke))
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable
-private fun ReaderDockButton(icon: ImageVector, description: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).testTag(tag)) {
-        Icon(icon, description, Modifier.size(21.dp))
+private fun ReaderDockButton(
+    icon: ImageVector, description: String, tag: String, enabled: Boolean,
+    colors: ReaderPanelColors, onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        Modifier.size(ReaderDockHitSize).testTag(tag).clickable(
+            interactionSource = interaction, indication = null, enabled = enabled,
+            role = Role.Button, onClick = onClick,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, Modifier.size(19.dp), tint = when {
+            !enabled -> colors.muted.copy(alpha = .55f)
+            pressed -> colors.accent
+            else -> colors.ink
+        })
     }
 }

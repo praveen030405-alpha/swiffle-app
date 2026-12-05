@@ -3,6 +3,8 @@ package com.swiffle.app.ui.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -49,6 +51,10 @@ internal fun edgeScrubPage(fraction: Float, pageCount: Int): Int {
 
 internal fun edgeScrubFraction(page: Int, count: Int): Float =
     if (count <= 1) 0f else (page.coerceIn(1, count) - 1).toFloat() / (count - 1)
+
+internal val ReaderScrubberHitHeight = 48.dp
+internal val ReaderScrubberPillHeight = 30.dp
+internal val ReaderScrubberVisualInset = (ReaderScrubberHitHeight - ReaderScrubberPillHeight) / 2
 
 /** One compact target: taps open the jump sheet and vertical drags move through the document. */
 @Composable
@@ -110,29 +116,31 @@ fun PdfEdgePageScrubber(
     val ink = if (isDark) Color(0xFFFFE6EE) else Color(0xFF532438)
     val border = if (isDark) Color(0xFF70485A) else Color(0xFFDDC0CD)
     val grip = if (isDark) Color(0xFFF192B1) else Color(0xFF963253)
-    val targetHeight = 48.dp
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
 
     BoxWithConstraints(modifier.width(72.dp), contentAlignment = Alignment.TopEnd) {
-        val travel = with(density) { (maxHeight - targetHeight).toPx().coerceAtLeast(0f) }
+        val travel = with(density) { (maxHeight - ReaderScrubberHitHeight).toPx().coerceAtLeast(0f) }
         if (travel <= 1f) return@BoxWithConstraints
         Box(
             Modifier.offset {
                 // Scroll updates move the pill during placement, without recomposing the reader.
                 IntOffset(0, ((if (dragging) displayed else currentFraction()) * travel).roundToInt())
             }
-                .widthIn(min = 48.dp).height(targetHeight)
+                .widthIn(min = 48.dp).height(ReaderScrubberHitHeight)
                 .drawBehind {
-                    val h = (if (dragging) 34.dp else 29.dp).toPx()
-                    val inset = 2.dp.toPx()
+                    val h = ReaderScrubberPillHeight.toPx()
+                    val inset = 3.dp.toPx()
                     val top = (size.height - h) / 2f
                     val line = 1.dp.toPx()
                     drawRoundRect(surface, Offset(inset, top), Size(size.width - 2 * inset, h), CornerRadius(h / 2f))
-                    drawRoundRect(border, Offset(inset + line / 2f, top + line / 2f),
+                    drawRoundRect(if (pressed || dragging) grip else border, Offset(inset + line / 2f, top + line / 2f),
                         Size(size.width - 2 * inset - line, h - line),
                         CornerRadius((h - line) / 2f), style = Stroke(line))
                 }
                 .testTag("pdf-edge-scrubber")
-                .clickable(role = Role.Button, onClickLabel = "Go to page", onClick = onOpenJumpSheet)
+                .clickable(interactionSource = interaction, indication = null,
+                    role = Role.Button, onClickLabel = "Go to page", onClick = onOpenJumpSheet)
                 .semantics {
                     contentDescription = "Go to page, current page $preview of $pageCount"
                     progressBarRangeInfo = ProgressBarRangeInfo(preview.toFloat(), 1f..pageCount.toFloat())

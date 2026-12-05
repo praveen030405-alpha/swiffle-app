@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.theme.GoogleSans
 
+internal val ReaderHeaderRowHeight = 56.dp
+
 /**
  * High-Class Native Material 4 / Material 3 Pro Top App Bar for PDF Immersion Canvas:
  * - Authentic edge-to-edge system architecture spanning the full status bar width
@@ -153,7 +155,8 @@ internal fun PdfHeaderToolbar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(ReaderHeaderRowHeight)
+                        .testTag("pdf-reader-header-row")
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
