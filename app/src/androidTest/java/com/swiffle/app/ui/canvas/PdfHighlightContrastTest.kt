@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -103,6 +105,13 @@ class PdfHighlightContrastTest {
             compose.runOnIdle { assertEquals(1, active.intValue) }
             compose.onNodeWithTag("pdf_search_previous").performClick()
             compose.runOnIdle { assertEquals(0, active.intValue) }
+            compose.onNodeWithTag("pdf_search_previous").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertTextEquals("3 of 3")
+            compose.onNodeWithTag("pdf_search_next").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertTextEquals("1 of 3")
+            compose.onNodeWithTag("pdf_search_clear").performClick()
+            compose.onNodeWithTag("pdf_search_next").assertDoesNotExist()
+            compose.runOnIdle { assertTrue(hits.isEmpty()) }
             field.performTextReplacement("missing")
             compose.waitUntil(10_000) { compose.onAllNodesWithText("No matches").fetchSemanticsNodes().size == 1 }
             compose.runOnIdle { assertTrue(hits.isEmpty()) }
@@ -117,13 +126,15 @@ class PdfHighlightContrastTest {
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(page.asImageBitmap()), Size(80f, 60f)) {
                 drawRect(Color.White)
                 drawRect(Color.Black, topLeft = Offset(22f, 15f), size = Size(6f, 10f))
-                drawPdfSearchBand(SearchBand(12f, 10f, 38f, 30f), 0f, 0f, 1f, true)
-                drawPdfSearchBand(SearchBand(12f, 35f, 38f, 55f), 0f, 0f, 1f, false)
+                drawPdfSearchBand(SearchBand(12f, 10f, 38f, 30f), 0f, 0f, true)
+                drawPdfSearchBand(SearchBand(12f, 35f, 38f, 55f), 0f, 0f, false)
             }
             assertEquals(android.graphics.Color.BLACK, page.getPixel(25, 20))
             assertEquals(android.graphics.Color.WHITE, page.getPixel(65, 20))
-            assertNotEquals(android.graphics.Color.WHITE, page.getPixel(33, 20))
-            assertNotEquals(page.getPixel(33, 20), page.getPixel(33, 45))
+            assertEquals(PdfFindActiveColor.toArgb(), page.getPixel(33, 20))
+            assertEquals(PdfFindOtherColor.toArgb(), page.getPixel(33, 45))
+            assertEquals(PdfFindActiveColor.toArgb(), page.getPixel(12, 10))
+            assertEquals(android.graphics.Color.WHITE, page.getPixel(11, 10))
         } finally {
             page.recycle()
         }
@@ -180,7 +191,7 @@ class PdfHighlightContrastTest {
     }
 
     @Test
-    fun readerPaintsTheActiveFindOutlineOnTheActualPdfCanvas() {
+    fun readerPaintsAmberAndYellowFindBandsOnTheActualPdfCanvas() {
         val file = fixture()
         try {
             compose.setContent {
@@ -200,12 +211,15 @@ class PdfHighlightContrastTest {
             val start = image.height / 7
             val end = image.height * 5 / 6
             val xEnd = image.width * 9 / 10
-            var outlinePixels = 0
+            var amber = 0
+            var yellow = 0
             for (y in start until end) for (x in 0 until xEnd) {
                 val pixel = image[x, y]
-                if (pixel.red in .77f..0.86f && pixel.green in .48f..0.58f && pixel.blue < .15f) outlinePixels++
+                if (pixel.red > .95f && pixel.green in .62f..0.72f && pixel.blue in .18f..0.31f) amber++
+                if (pixel.red > .95f && pixel.green in .88f..0.97f && pixel.blue in .34f..0.45f) yellow++
             }
-            assertTrue("An active match must paint its outline in the document, not just increment the count", outlinePixels > 15)
+            assertTrue("Active match should be visibly amber on the PDF", amber > 15)
+            assertTrue("Other visible matches should be yellow on the PDF", yellow > 15)
         } finally { file.delete() }
     }
 

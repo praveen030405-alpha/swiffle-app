@@ -1422,16 +1422,17 @@ fun PdfCanvasScreen(
 
     var xfaNoticeVisible by remember(pdfUri) { mutableStateOf(false) }
     var dismissedXfaNotice by rememberSaveable(pdfUri) { mutableStateOf(false) }
-    LaunchedEffect(pdfUri, pageCount, submittedPassword) {
-        // Dynamic XFA's compatibility document is ordinarily a single placeholder page.
-        // Probe only after a page is available; normal multipage reading pays no parsing cost.
-        if (pageCount == 1 && !dismissedXfaNotice) {
-            xfaNoticeVisible = withContext(Dispatchers.IO) {
-                probeXfaCompatibility(context, pdfUri, submittedPassword)
-            }
+    var canOpenXfa by remember(pdfUri) { mutableStateOf(false) }
+    val xfaProbeReady = !needsPassword && (pageCount > 0 || pdfLoadError != null)
+    LaunchedEffect(pdfUri, xfaProbeReady, submittedPassword) {
+        if (!xfaProbeReady) return@LaunchedEffect
+        // Recognize multipage XFA and forms rejected outright by the regular renderer.
+        canOpenXfa = withContext(Dispatchers.IO) {
+            probeXfaCompatibility(context, pdfUri, submittedPassword)
         }
+        if (canOpenXfa && !dismissedXfaNotice) xfaNoticeVisible = true
     }
-    if (xfaNoticeVisible && !dismissedXfaNotice) {
+    if (xfaNoticeVisible) {
         PdfXfaCompatibilityDialog(context, pdfUri, allowOfflinePreview = submittedPassword.isNullOrEmpty()) {
             dismissedXfaNotice = true
             xfaNoticeVisible = false
@@ -2014,6 +2015,8 @@ fun PdfCanvasScreen(
         return pdfSearchBand(rect, match.pageWidth, match.pageHeight, pageWidthAt1x, getPageHeightAt1x(index), crop)
     }
 
+    val findImeInsets = WindowInsets.ime
+
     fun navigateToSearchMatch(index: Int) {
         val match = searchMatchesList.getOrNull(index) ?: return
         currentSearchIndex = index
@@ -2026,19 +2029,28 @@ fun PdfCanvasScreen(
             // The renderer may still have the first page's placeholder size for a distant page.
             pageDimensions = pageDimensions.toMutableList().also { it[page] = actual }
         }
-        val band = match.bounds.firstNotNullOfOrNull { searchBandForPage(match, it) }
-        // Keep every rendered layer cached. Search navigation is positioning, not a zoom reset.
+        val bands = match.bounds.mapNotNull { searchBandForPage(match, it) }
+        val first = bands.firstOrNull()
+        // Keep an already-visible hit still. Reposition only axes that would clip it.
         activeFlingJob?.cancel()
         activeFlingJob = null
         isUserInteracting = false
         val zoom = scale
-        val localY = band?.centerY ?: 0f
-        val preferredY = maxOf(screenHeight * .42f, minOf(topPaddingPx, screenHeight * .55f))
-        offsetY = clampY(preferredY - (getPageTopAt1x(page) + localY) * zoom, zoom)
-        if (band != null) {
-            val onPageX = getPageLeftAt1x(page) + band.centerX
-            val baseLeft = (screenWidth - pageWidthAt1x * zoom) * .5f
-            offsetX = clampX(screenWidth * .5f - baseLeft - onPageX * zoom, zoom)
+        val pageTop = getPageTopAt1x(page) * zoom + offsetY
+        val ime = findImeInsets.getBottom(density).toFloat()
+        val revealTop = minOf(topPaddingPx, screenHeight * .30f)
+        val revealBottom = maxOf(revealTop + 1f, screenHeight - ime - with(density) { 16.dp.toPx() })
+        val y0 = pageTop + (bands.minOfOrNull { it.top } ?: 0f) * zoom
+        val y1 = pageTop + (bands.maxOfOrNull { it.bottom } ?: 1f) * zoom
+        val targetY = if (first != null) pageTop + first.centerY * zoom else y0
+        offsetY = clampY(offsetY + pdfFindRevealDelta(y0, y1, targetY, revealTop, revealBottom), zoom)
+        if (first != null) {
+            val base = (screenWidth - pageWidthAt1x * zoom) * .5f + offsetX + getPageLeftAt1x(page) * zoom
+            val x0 = base + bands.minOf { it.left } * zoom
+            val x1 = base + bands.maxOf { it.right } * zoom
+            val padding = with(density) { 8.dp.toPx() }
+            offsetX = clampX(offsetX + pdfFindRevealDelta(x0, x1, base + first.centerX * zoom,
+                padding, screenWidth - padding), zoom)
         }
         settledOffsetX = offsetX
         settledOffsetY = offsetY
@@ -4713,10 +4725,19 @@ fun PdfCanvasScreen(
                                 }
                             }
 
-                            // Native match bands share the raster's page fit and crop.
-                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
-                                for (rect in match.value.bounds) searchBandForPage(match.value, rect)?.let { band ->
-                                    drawPdfSearchBand(band, pageLeftAt1x, pageTopAt1x, scale, match.index == currentSearchIndex)
+                            // Draw the current result last if two match bands overlap.
+                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.let { matches ->
+                                var current: PdfFindMatch? = null
+                                for (hit in matches) {
+                                    if (hit.index == currentSearchIndex) current = hit.value
+                                    else for (rect in hit.value.bounds) searchBandForPage(hit.value, rect)?.let { band ->
+                                        drawPdfSearchBand(band, pageLeftAt1x, pageTopAt1x, active = false)
+                                    }
+                                }
+                                current?.let { match ->
+                                    for (rect in match.bounds) searchBandForPage(match, rect)?.let { band ->
+                                        drawPdfSearchBand(band, pageLeftAt1x, pageTopAt1x, active = true)
+                                    }
                                 }
                             }
 
@@ -5195,10 +5216,19 @@ fun PdfCanvasScreen(
                                 }
                             }
 
-                            // Native match bands share the raster's page fit and crop.
-                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.forEach { match ->
-                                for (rect in match.value.bounds) searchBandForPage(match.value, rect)?.let { band ->
-                                    drawPdfSearchBand(band, 0f, 0f, scale, match.index == currentSearchIndex)
+                            // Draw the current result last if two match bands overlap.
+                            if (isSearchExpanded) searchMatchesByPage[i + 1]?.let { matches ->
+                                var current: PdfFindMatch? = null
+                                for (hit in matches) {
+                                    if (hit.index == currentSearchIndex) current = hit.value
+                                    else for (rect in hit.value.bounds) searchBandForPage(hit.value, rect)?.let { band ->
+                                        drawPdfSearchBand(band, 0f, 0f, active = false)
+                                    }
+                                }
+                                current?.let { match ->
+                                    for (rect in match.bounds) searchBandForPage(match, rect)?.let { band ->
+                                        drawPdfSearchBand(band, 0f, 0f, active = true)
+                                    }
                                 }
                             }
 
@@ -5630,6 +5660,9 @@ fun PdfCanvasScreen(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 32.dp)
                         )
+                        if (canOpenXfa) Button(onClick = { xfaNoticeVisible = true }) {
+                            Text("View XFA form")
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = { triggerClose() }) {
                                 Icon(Icons.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -5752,6 +5785,8 @@ fun PdfCanvasScreen(
 
             onOpenDetails = { showDetailsDialog = true },
 
+            onOpenXfa = if (canOpenXfa) ({ xfaNoticeVisible = true }) else null,
+
             onSaveToDevice = {
                 val cleanName = if (pdfTitle.endsWith(".pdf", ignoreCase = true)) pdfTitle else "$pdfTitle.pdf"
                 saveToDeviceLauncher.launch(cleanName)
@@ -5849,6 +5884,7 @@ fun PdfCanvasScreen(
             matches = searchMatchesList,
 
             pageCount = pageCount,
+            activePage = searchMatchesList.getOrNull(currentSearchIndex)?.page,
 
             onPageSelected = { p -> searchMatchesByPage[p]?.firstOrNull()?.let { navigateToSearchMatch(it.index) } },
 

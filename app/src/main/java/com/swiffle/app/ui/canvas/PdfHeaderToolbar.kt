@@ -82,7 +82,8 @@ internal fun PdfHeaderToolbar(
     onSaveEditedPdf: () -> Unit = {},
     modifier: Modifier = Modifier,
     overflowBackdrop: PdfPillBackdrop? = null,
-    onOverflowVisibilityChanged: (Boolean) -> Unit = {}
+    onOverflowVisibilityChanged: (Boolean) -> Unit = {},
+    onOpenXfa: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showOverflow by remember { mutableStateOf(false) }
@@ -486,6 +487,19 @@ internal fun PdfHeaderToolbar(
                                     )
                                 },
                                 modifier = Modifier.height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            )
+
+                            if (onOpenXfa != null) DropdownMenuItem(
+                                text = { Text("View XFA form", color = textPrimary, fontFamily = GoogleSans) },
+                                onClick = {
+                                    showOverflow = false
+                                    onOpenXfa()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Info, null, tint = brandAccent, modifier = Modifier.size(24.dp))
+                                },
+                                modifier = Modifier.height(48.dp).testTag("pdf_reader_view_xfa"),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
                             )
 

@@ -1,12 +1,10 @@
 package com.swiffle.app.ui.canvas
 
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.min
 
 internal data class SearchBand(val left: Float, val top: Float, val right: Float, val bottom: Float) {
@@ -40,21 +38,28 @@ internal fun pdfSearchBand(
     return SearchBand(left, top, right, bottom)
 }
 
+/** Returns no movement for an already-visible result. For an oversized match
+ * use its first band as the anchor rather than trying to fit by changing zoom. */
+internal fun pdfFindRevealDelta(
+    start: Float, end: Float, firstBandCenter: Float, viewportStart: Float, viewportEnd: Float,
+): Float {
+    if (viewportEnd <= viewportStart || (start >= viewportStart && end <= viewportEnd)) return 0f
+    val center = if (end - start > viewportEnd - viewportStart) firstBandCenter else (start + end) * .5f
+    return (viewportStart + viewportEnd) * .5f - center
+}
+
+internal val PdfFindOtherColor = Color(0xFFFFEC64)
+internal val PdfFindActiveColor = Color(0xFFFFAA40)
+
 internal fun DrawScope.drawPdfSearchBand(
-    band: SearchBand, pageLeft: Float, pageTop: Float, zoom: Float, active: Boolean,
+    band: SearchBand, pageLeft: Float, pageTop: Float, active: Boolean,
 ) {
-    val start = Offset(pageLeft + band.left, pageTop + band.top)
-    val size = Size(band.right - band.left, band.bottom - band.top)
-    val pixel = 1f / zoom.coerceAtLeast(.5f)
-    val radius = CornerRadius(min(3f * pixel, size.height * .25f))
-    drawRoundRect(
-        color = if (active) Color(0x58FFBA26) else Color(0x3DFFD84D),
-        topLeft = start, size = size, cornerRadius = radius, blendMode = BlendMode.Multiply,
+    // Find marks are flat and confined to the text line; Multiply preserves
+    // ink edges instead of covering them with a translucent foreground.
+    drawRect(
+        color = if (active) PdfFindActiveColor else PdfFindOtherColor,
+        topLeft = Offset(pageLeft + band.left, pageTop + band.top),
+        size = Size(band.right - band.left, band.bottom - band.top),
+        blendMode = BlendMode.Multiply,
     )
-    if (active) {
-        drawRoundRect(
-            color = Color(0xFFD18400), topLeft = start, size = size,
-            cornerRadius = radius, style = Stroke(width = 1.6f * pixel),
-        )
-    }
 }

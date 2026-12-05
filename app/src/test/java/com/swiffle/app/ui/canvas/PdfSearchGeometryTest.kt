@@ -28,4 +28,9 @@ class PdfSearchGeometryTest {
         assertNull(pdfSearchBand(hit.copy(y = 40f), 100f, 200f, 180f, 200f, crop))
         assertNull(pdfSearchBand(hit.copy(w = Float.NaN), 100f, 200f, 180f, 200f, crop))
     }
+    @Test fun findDoesNotMoveVisibleHitsAndCentersTheFirstBandOfAnOversizedMatch() {
+        assertEquals(0f, pdfFindRevealDelta(90f, 110f, 100f, 20f, 200f), .001f)
+        assertEquals(-130f, pdfFindRevealDelta(220f, 260f, 240f, 20f, 200f), .001f)
+        assertEquals(60f, pdfFindRevealDelta(40f, 350f, 50f, 20f, 200f), .001f)
+    }
 }

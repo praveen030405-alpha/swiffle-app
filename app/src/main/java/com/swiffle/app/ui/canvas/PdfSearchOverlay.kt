@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,7 +22,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -33,11 +36,23 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -50,6 +65,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import android.os.SystemClock
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @Composable
 internal fun PdfSearchOverlay(
@@ -81,6 +97,16 @@ internal fun PdfSearchOverlay(
     val navigate by rememberUpdatedState(onNavigateToMatch)
     val openSource by rememberUpdatedState(openSearch)
     val query = searchQuery.trim()
+
+    fun step(delta: Int): Boolean {
+        val count = searchMatchesList.size
+        if (count <= 1) return false
+        keyboardController?.hide()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val active = currentMatchIndex.coerceIn(0, count - 1)
+        navigate((active + count + delta) % count)
+        return true
+    }
 
     LaunchedEffect(visible) {
         if (visible) focusRequester.requestFocus() else searchQuery = ""
@@ -166,13 +192,25 @@ internal fun PdfSearchOverlay(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = effectiveTopPadding, start = 16.dp + cutoutStart, end = 16.dp + cutoutEnd),
+                .padding(top = effectiveTopPadding, start = 8.dp + cutoutStart, end = 8.dp + cutoutEnd),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 modifier = Modifier
-                    .widthIn(max = if (isLandscape) 720.dp else 1200.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyUp) false
+                        else when (event.key) {
+                            Key.F3 -> step(if (event.isShiftPressed) -1 else 1)
+                            Key.Escape -> {
+                                keyboardController?.hide()
+                                onClose()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     .clip(RoundedCornerShape(23.dp))
                     .background(if (isDark) Color(0xFF141414) else Color(0xFFFFFFFF))
                     .border(
@@ -181,7 +219,7 @@ internal fun PdfSearchOverlay(
                         RoundedCornerShape(23.dp)
                     )
                     .padding(
-                        horizontal = if (isLandscape) 10.dp else 12.dp,
+                        horizontal = 6.dp,
                         vertical = if (isLandscape) 5.dp else 6.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically
@@ -207,8 +245,8 @@ internal fun PdfSearchOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Filled.ArrowBack,
-                        contentDescription = "Close",
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Close find",
                         tint = if (isDark) Color.White else Color.Black,
                         modifier = Modifier.size(22.dp)
                     )
@@ -239,7 +277,7 @@ internal fun PdfSearchOverlay(
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    "Search document...",
+                                    "Find in PDF",
                                     color = Color.Gray,
                                     fontSize = 16.sp,
                                     fontFamily = GoogleSans
@@ -250,7 +288,24 @@ internal fun PdfSearchOverlay(
                     }
                 )
 
+                if (searchQuery.isNotEmpty()) {
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            searchQuery = ""
+                            searchMatchesList = emptyList()
+                            publishResults(emptyList())
+                            focusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
+                        modifier = Modifier.size(44.dp).testTag("pdf_search_clear"),
+                    ) {
+                        Icon(Icons.Filled.Clear, "Clear search", Modifier.size(18.dp), tint = pillText)
+                    }
+                }
                 if (query.isNotEmpty()) {
+                    val countSemantics = Modifier.testTag("pdf_search_count").semantics {
+                        if (!isSearching) liveRegion = LiveRegionMode.Polite
+                    }
                     when {
                         searchMatchesList.isNotEmpty() -> {
                             val count = searchMatchesList.size
@@ -261,26 +316,18 @@ internal fun PdfSearchOverlay(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = GoogleSans,
-                                modifier = Modifier.testTag("pdf_search_count"),
+                                modifier = countSemantics,
                             )
                             androidx.compose.material3.IconButton(
-                                onClick = {
-                                    keyboardController?.hide()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    navigate(if (active == 0) count - 1 else active - 1)
-                                },
-                                modifier = Modifier.size(48.dp).testTag("pdf_search_previous"),
+                                onClick = { step(-1) },
+                                modifier = Modifier.size(44.dp).testTag("pdf_search_previous"),
                                 enabled = count > 1,
                             ) {
                                 Icon(Icons.Filled.KeyboardArrowUp, "Previous match", tint = accentRed)
                             }
                             androidx.compose.material3.IconButton(
-                                onClick = {
-                                    keyboardController?.hide()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    navigate((active + 1) % count)
-                                },
-                                modifier = Modifier.size(48.dp).testTag("pdf_search_next"),
+                                onClick = { step(1) },
+                                modifier = Modifier.size(44.dp).testTag("pdf_search_next"),
                                 enabled = count > 1,
                             ) {
                                 Icon(Icons.Filled.KeyboardArrowDown, "Next match", tint = accentRed)
@@ -292,7 +339,7 @@ internal fun PdfSearchOverlay(
                         else -> Text(
                             if (searchUnavailable || documentKey == null) "Text search unavailable" else "No matches",
                             color = Color.Gray, fontSize = 13.sp, fontFamily = GoogleSans,
-                            modifier = Modifier.testTag("pdf_search_count"),
+                            modifier = countSemantics,
                         )
                     }
                 }
@@ -308,36 +355,48 @@ internal fun PdfSearchOverlay(
 internal fun SearchHeatmapStrip(
     matches: List<PdfFindMatch>,
     pageCount: Int,
+    activePage: Int?,
     onPageSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     if (matches.isEmpty() || pageCount <= 0) return
 
-    val matchPages = remember(matches) { matches.map { it.page }.toSet() }
-
-    val density = LocalDensity.current
-    val cutoutEnd = with(density) { WindowInsets.displayCutout.asPaddingValues().calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) }
+    val pages = remember(matches) { matches.map { it.page }.distinct().sorted().toIntArray() }
+    val latestTap by rememberUpdatedState(onPageSelected)
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-
-    BoxWithConstraints(
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val yInset = if (isLandscape) 58.dp else 116.dp
+    Canvas(
         modifier = modifier
-            .width(7.dp)
+            .padding(top = yInset, bottom = yInset, end = insets.calculateEndPadding(direction))
+            .width(12.dp)
             .fillMaxHeight()
-            .padding(top = if (isLandscape) 48.dp else 120.dp, bottom = if (isLandscape) 48.dp else 120.dp, end = cutoutEnd)
+            .pointerInput(pages, pageCount) {
+                detectTapGestures { at ->
+                    if (size.height <= 0) return@detectTapGestures
+                    val approximate = 1f + (at.y / size.height).coerceIn(0f, 1f) * (pageCount - 1)
+                    val nearest = pages.minByOrNull { abs(it - approximate) } ?: return@detectTapGestures
+                    val pxPerPage = size.height.toFloat() / (pageCount - 1).coerceAtLeast(1)
+                    if (abs(nearest - approximate) * pxPerPage <= 18.dp.toPx()) latestTap(nearest)
+                }
+            }
+            .testTag("pdf_search_marks"),
     ) {
-        val travel = (maxHeight - 3.dp).coerceAtLeast(0.dp)
-        matchPages.forEach { p ->
-            val fraction = (p - 1).toFloat() / (pageCount - 1).coerceAtLeast(1)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .align(Alignment.TopCenter)
-                    .offset(y = travel * fraction)
-                    .background(Color(0xFFFFC107).copy(alpha = 0.85f), RoundedCornerShape(2.dp))
-                    .clickable { onPageSelected(p) }
+        val line = 2.dp.toPx()
+        val travel = (size.height - 4.dp.toPx()).coerceAtLeast(0f)
+        fun drawMarker(page: Int, active: Boolean) {
+            val width = (if (active) 9.dp else 5.dp).toPx()
+            val height = if (active) line * 2 else line
+            val y = (page - 1f) / (pageCount - 1).coerceAtLeast(1) * travel
+            drawRect(
+                if (active) PdfFindActiveColor else Color(0xFFE1AC21),
+                topLeft = Offset(size.width - width, y),
+                size = Size(width, height),
             )
         }
+        pages.forEach { if (it != activePage) drawMarker(it, false) }
+        activePage?.let { drawMarker(it, true) }
     }
 }
