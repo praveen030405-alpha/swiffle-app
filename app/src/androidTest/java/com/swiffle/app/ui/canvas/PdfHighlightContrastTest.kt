@@ -289,6 +289,87 @@ class PdfHighlightContrastTest {
         } finally { file.delete() }
     }
 
+    @Test fun findJumpsToInkOnADistantMixedSizePageWithoutChangingZoom() {
+        val context = compose.activity
+        PDFBoxResourceLoader.init(context)
+        val file = File.createTempFile("swiffle-find-distant", ".pdf", context.cacheDir)
+        try {
+            PDDocument().use { document ->
+                for (pageNumber in 1..43) {
+                    val size = when (pageNumber) {
+                        42 -> PDRectangle(420f, 940f)
+                        43 -> PDRectangle(360f, 1560f)
+                        else -> PDRectangle(360f, 480f)
+                    }
+                    val page = PDPage(size)
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use { stream ->
+                        stream.beginText()
+                        stream.setFont(PDType1Font.HELVETICA_BOLD, 21f)
+                        stream.newLineAtOffset(
+                            if (pageNumber == 43) 226f else 86f,
+                            if (pageNumber == 43) 94f else 270f,
+                        )
+                        stream.showText(if (pageNumber == 1 || pageNumber == 43) "WAYPOINT" else "Background text")
+                        stream.endText()
+                    }
+                }
+                document.save(file)
+            }
+            compose.setContent {
+                OrigamiPDFTheme(darkTheme = false) {
+                    PdfCanvasScreen(Uri.fromFile(file), "Distant mixed page.pdf", onBack = {})
+                }
+            }
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("Zoom in").fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithContentDescription("Zoom in").performClick()
+            compose.waitUntil(8_000) { compose.onAllNodesWithText("150%").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Search Document").performClick()
+            compose.onNodeWithTag("pdf_search_input").performTextReplacement("WAYPOINT")
+            compose.waitUntil(25_000) { compose.onAllNodesWithText("1 of 2").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("pdf_search_next").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertTextEquals("2 of 2")
+
+            fun centeredAmberWithPrintedInk(): Boolean {
+                val bar = compose.onNodeWithTag("pdf_search_bar").fetchSemanticsNode().boundsInRoot
+                val image = compose.onRoot().captureToImage().toPixelMap()
+                val viewportTop = (bar.bottom.toInt() + 6).coerceIn(0, image.height - 1)
+                var left = image.width
+                var right = 0
+                var top = image.height
+                var bottom = 0
+                var amber = 0
+                for (y in viewportTop until image.height - 5) for (x in 0 until image.width) {
+                    val c = image[x, y]
+                    if (c.red > .95f && c.green in .62f..0.72f && c.blue in .18f..0.31f) {
+                        amber++
+                        left = minOf(left, x)
+                        right = maxOf(right, x)
+                        top = minOf(top, y)
+                        bottom = maxOf(bottom, y)
+                    }
+                }
+                if (amber < 40 || right - left < 40) return false
+                val center = (top + bottom) * .5f
+                val viewportHeight = image.height - viewportTop
+                if (kotlin.math.abs(center - (viewportTop + viewportHeight * .5f)) > viewportHeight * .15f) return false
+                var ink = 0
+                for (y in top..bottom) for (x in left..right) {
+                    val c = image[x, y]
+                    if (c.red < .12f && c.green < .12f && c.blue < .12f) ink++
+                }
+                return ink > 40
+            }
+            compose.waitUntil(14_000) { centeredAmberWithPrintedInk() }
+            assertTrue("Jump must retain 150% zoom", compose.onAllNodesWithText("150%").fetchSemanticsNodes().isNotEmpty())
+            compose.onNodeWithTag("pdf_search_previous").performClick()
+            compose.onNodeWithTag("pdf_search_count").assertTextEquals("1 of 2")
+            compose.waitUntil(14_000) { centeredAmberWithPrintedInk() }
+        } finally { file.delete() }
+    }
+
     @Test
     fun realMlKitSearchFindsImageOnlyWordsAndReturnsInkAlignedBoxes() = runBlocking(Dispatchers.IO) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

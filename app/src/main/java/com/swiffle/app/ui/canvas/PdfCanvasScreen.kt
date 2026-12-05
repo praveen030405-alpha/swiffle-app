@@ -1632,7 +1632,9 @@ fun PdfCanvasScreen(
 
 
 
-    var currentSearchIndex by remember { mutableIntStateOf(0) }
+    var currentSearchIndex by remember(pdfUri) { mutableIntStateOf(0) }
+    var searchJump by remember(pdfUri) { mutableStateOf<PdfFindMatch?>(null) }
+    var searchJumpSequence by remember(pdfUri) { mutableIntStateOf(0) }
     var searchMatchesList by remember { mutableStateOf<List<PdfFindMatch>>(emptyList()) }
     val searchMatchesByPage = remember(searchMatchesList) {
         searchMatchesList.withIndex().groupBy { it.value.page }
@@ -1958,6 +1960,8 @@ fun PdfCanvasScreen(
 
     fun scrollToPage(targetPageIdx: Int, passageY: Float? = null) {
 
+        searchJump = null
+
         activeFlingJob?.cancel()
 
         activeFlingJob = null
@@ -2022,54 +2026,69 @@ fun PdfCanvasScreen(
 
     fun navigateToSearchMatch(index: Int) {
         val match = searchMatchesList.getOrNull(index) ?: return
-        currentSearchIndex = index
         val page = match.page - 1
-        val actual = match.pageWidth to match.pageHeight
-        val previous = pageDimensions.getOrNull(page)
-        if (previous != null && (kotlin.math.abs(previous.first - actual.first) > 1f ||
-                kotlin.math.abs(previous.second - actual.second) > 1f)
-        ) {
-            // The renderer may still have the first page's placeholder size for a distant page.
-            pageDimensions = pageDimensions.toMutableList().also { it[page] = actual }
-        }
-        val bands = match.bounds.mapNotNull { searchBandForPage(match, it) }
-        val first = bands.firstOrNull()
-        // Center the whole page if it fits; otherwise center the active highlight without changing zoom.
+        if (page !in 0 until pageCount) return
+        currentSearchIndex = index
         activeFlingJob?.cancel()
         activeFlingJob = null
         isUserInteracting = false
+
+        // Far-away pages may still be sized like page one. Use the search
+        // engine's dimensions until the renderer publishes its measured page.
+        // The jump itself runs after Compose installs the resulting layout.
+        val previous = pageDimensions.getOrNull(page)
+        if (previous != null && pageBitmaps[page]?.isRecycled != false &&
+            match.pageWidth > 0f && match.pageHeight > 0f &&
+            (abs(previous.first - match.pageWidth) > 1f || abs(previous.second - match.pageHeight) > 1f)
+        ) {
+            pageDimensions = pageDimensions.toMutableList().also { it[page] = match.pageWidth to match.pageHeight }
+        }
+        searchJump = match
+        searchJumpSequence++
+    }
+
+    val jump = searchJump
+    val jumpPage = jump?.page?.minus(1) ?: -1
+    // Track only geometry that can change the destination. In particular, a
+    // late measurement of a preceding page can change this page's top.
+    val jumpTop = pageLayoutData.tops.getOrNull(jumpPage)
+    val jumpHeight = pageLayoutData.heights.getOrNull(jumpPage)
+    val jumpBands = jump?.let { match -> match.bounds.mapNotNull { searchBandForPage(match, it) } }.orEmpty()
+    val jumpViewportTop = findReservedTop()
+    val jumpViewportBottom = findViewportBottom()
+    val findPaddingPx = with(density) { 8.dp.toPx() }
+    LaunchedEffect(
+        isSearchExpanded, searchJumpSequence, jump, jumpTop, jumpHeight, jumpBands,
+        jumpViewportTop, jumpViewportBottom, screenWidth,
+    ) {
+        if (!isSearchExpanded || jump == null || searchJump !== jump ||
+            jumpTop == null || jumpHeight == null || jumpViewportBottom <= jumpViewportTop
+        ) return@LaunchedEffect
         val zoom = scale
-        val pageTop = getPageTopAt1x(page) * zoom + offsetY
-        val pageBottom = pageTop + getPageHeightAt1x(page) * zoom
-        val matchTop = bands.minOfOrNull { it.top }?.let { pageTop + it * zoom }
-        val matchBottom = bands.maxOfOrNull { it.bottom }?.let { pageTop + it * zoom }
-        val firstBandCenter = first?.let { pageTop + it.centerY * zoom }
+        val pageTop = jumpTop * zoom + offsetY
+        val pageBottom = pageTop + jumpHeight * zoom
+        val first = jumpBands.firstOrNull()
+        val matchTop = jumpBands.minOfOrNull { it.top }?.let { pageTop + it * zoom }
+        val matchBottom = jumpBands.maxOfOrNull { it.bottom }?.let { pageTop + it * zoom }
         val deltaY = pdfFindCenterDelta(
-            pageTop, pageBottom, matchTop, matchBottom, firstBandCenter,
-            findReservedTop(), findViewportBottom(),
+            pageTop, pageBottom, matchTop, matchBottom, first?.let { pageTop + it.centerY * zoom },
+            jumpViewportTop, jumpViewportBottom,
         )
         offsetY = clampY(offsetY + deltaY, zoom)
         if (first != null) {
-            val base = (screenWidth - pageWidthAt1x * zoom) * .5f + offsetX + getPageLeftAt1x(page) * zoom
-            val x0 = base + bands.minOf { it.left } * zoom
-            val x1 = base + bands.maxOf { it.right } * zoom
-            val padding = with(density) { 8.dp.toPx() }
+            val base = (screenWidth - pageWidthAt1x * zoom) * .5f + offsetX + getPageLeftAt1x(jumpPage) * zoom
+            val x0 = base + jumpBands.minOf { it.left } * zoom
+            val x1 = base + jumpBands.maxOf { it.right } * zoom
             offsetX = clampX(offsetX + pdfFindRevealDelta(x0, x1, base + first.centerX * zoom,
-                padding, screenWidth - padding), zoom)
+                findPaddingPx, screenWidth - findPaddingPx), zoom)
         }
         settledOffsetX = offsetX
         settledOffsetY = offsetY
     }
 
-    // Recheck after the Find bar settles or the keyboard changes the available viewport.
-    // Ordinary PDF scrolling does not retrigger this effect.
-    LaunchedEffect(isSearchExpanded, findChromeBottom, findReservedBottom(), screenHeight) {
-        if (isSearchExpanded) {
-            if (searchMatchesList.isNotEmpty()) {
-                delay(80)
-                navigateToSearchMatch(currentSearchIndex)
-            }
-        } else {
+    LaunchedEffect(isSearchExpanded) {
+        if (!isSearchExpanded) {
+            searchJump = null
             findChromeBottom = 0f
             offsetY = clampY(offsetY, scale)
             settledOffsetY = offsetY
@@ -2116,6 +2135,7 @@ fun PdfCanvasScreen(
 
     suspend fun animatedZoom(targetScale: Float, pivot: Offset) {
         if (isEdgeScrubbing) return
+        searchJump = null
 
         val startScale = scale
 
@@ -2816,7 +2836,7 @@ fun PdfCanvasScreen(
                 viewBottom = (-y + screenHeight) / zoom,
                 bufferTop = (-y - padding) / zoom,
                 bufferBottom = (-y + screenHeight + padding) / zoom,
-                focal = (pdfViewportFocalY(screenHeight.toFloat()) - y) / zoom,
+                focal = ((if (isSearchExpanded) findViewportMiddle() else pdfViewportFocalY(screenHeight)) - y) / zoom,
             )
         }
     }
@@ -3818,6 +3838,7 @@ fun PdfCanvasScreen(
 
                                     if (!wasZooming && !selectionController.isHandleDragging && draggingHandle == null && !isTouchNearHandle && (abs(zoom - 1f) > 0.01f || pan.getDistance() > 3f)) {
                                         selectionReadJob?.cancel()
+                                        searchJump = null
                                         wasZooming = true
                                     }
 
@@ -5882,7 +5903,10 @@ fun PdfCanvasScreen(
 
             onMatchesUpdated = { matches ->
                 searchMatchesList = matches
-                if (matches.isEmpty()) currentSearchIndex = 0
+                if (matches.isEmpty()) {
+                    currentSearchIndex = 0
+                    searchJump = null
+                }
             },
 
             modifier = Modifier.align(Alignment.TopCenter).zIndex(6f)
