@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -180,9 +179,13 @@ internal fun ReaderUtilitySheet(
                                 orientation = Orientation.Vertical,
                                 enabled = shown.targetState,
                                 onDragStopped = { velocity -> drag.release(scope, dismissDistance, velocity, dismissVelocity, close) }
+                            ).clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClickLabel = "Dismiss $title",
+                                onClick = close,
                             ).testTag("pdf_outline_drag_handle").semantics {
                                 contentDescription = "Dismiss $title"
-                                onClick(label = "Dismiss $title") { close(); true }
                             } else Modifier.pointerInput(shown) {
                                 var traveled = 0f
                                 detectVerticalDragGestures(onDragStart = { traveled = 0f }, onDragEnd = {
