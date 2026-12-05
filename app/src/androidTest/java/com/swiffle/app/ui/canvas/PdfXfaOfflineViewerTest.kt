@@ -1,6 +1,8 @@
 package com.swiffle.app.ui.canvas
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Rect
 import android.view.View
 import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.hamcrest.Matcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -54,8 +57,10 @@ class PdfXfaOfflineViewerTest {
                 }
                 compose.onNodeWithText("Preview form").performClick()
                 expectRenderedPage(1, "SAVED-XFA-VALUE-139")
+                assertPaperPaintsBeyondTheToolbar()
                 evaluateInReaderDialog("document.getElementById('next').click()")
                 expectRenderedPage(2, "SAVED-XFA-VALUE-607")
+                assertPaperPaintsBeyondTheToolbar()
                 val oldWidth = evaluateInReaderDialog("document.getElementById('paper').clientWidth")!!.toInt()
                 evaluateInReaderDialog("document.getElementById('in').click()")
                 awaitBrowserCondition("document.getElementById('paper').clientWidth > $oldWidth")
@@ -73,9 +78,43 @@ class PdfXfaOfflineViewerTest {
                 document.getElementById('count').textContent === '$page / 2' &&
                 [...document.querySelectorAll('.xfaLayer input')].some(
                     field => field.value === '$expected' && field.readOnly
-                ) && !document.querySelector('.xfaLayer a[href]')
+                ) && !document.querySelector('.xfaLayer a[href]') &&
+                (() => {
+                    const paper = document.getElementById('paper');
+                    const r = paper.getBoundingClientRect();
+                    return r.width > 200 && r.height > 240 &&
+                        paper.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 160));
+                })()
             """.trimIndent()
         )
+    }
+
+    private fun assertPaperPaintsBeyondTheToolbar() {
+        val bounds = Rect()
+        onView(isAssignableFrom(WebView::class.java)).inRoot(isDialog()).perform(object : ViewAction {
+            override fun getConstraints(): Matcher<View> = isAssignableFrom(WebView::class.java)
+            override fun getDescription(): String = "Locate the native XFA drawing surface on screen"
+            override fun perform(uiController: UiController, view: View) {
+                val xy = IntArray(2)
+                view.getLocationOnScreen(xy)
+                bounds.set(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+                uiController.loopMainThreadForAtLeast(160)
+            }
+        })
+        val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        try {
+            val y = bounds.top + (bounds.height() * .36f).toInt()
+            assertTrue("A real page should use the available native viewport", bounds.height() > 400)
+            assertTrue(y in 0 until screenshot.height)
+            val stride = (bounds.width() / 20).coerceAtLeast(1)
+            val whitePaperPixels = (4..16).count { step ->
+                val x = (bounds.left + step * stride).coerceIn(0, screenshot.width - 1)
+                val pixel = screenshot.getPixel(x, y)
+                Color.red(pixel) >= 249 && Color.green(pixel) >= 249 && Color.blue(pixel) >= 249
+            }
+            assertTrue("The form paper, not the blank viewer background, must be painted well below the toolbar",
+                whitePaperPixels >= 9)
+        } finally { screenshot.recycle() }
     }
 
     private fun awaitBrowserCondition(condition: String) {

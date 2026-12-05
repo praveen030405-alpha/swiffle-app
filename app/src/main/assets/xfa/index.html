@@ -8,14 +8,16 @@
 <link rel="stylesheet" href="./vendor/xfa-viewer.css">
 <style>
 * { box-sizing: border-box; }
-html,body { margin: 0; width: 100%; height: 100%; }
-body { display: flex; flex-direction: column; background: #f4eff2; color: #2a2026; font: 15px system-ui, sans-serif; }
-.bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 5px 8px; background: white; border-bottom: 1px solid #e5d7df; }
+html { margin: 0; width: 100%; min-height: 100%; background: #f4eff2; }
+body { margin: 0; min-height: 100vh; background: #f4eff2; color: #2a2026; font: 15px Roboto, Arial, sans-serif; }
+.bar { position: sticky; top: 0; left: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 5px 8px; background: white; border-bottom: 1px solid #e5d7df; }
 button { min-height: 44px; padding: 0 9px; border: 1px solid #e7cddd; border-radius: 8px; background: white; color: #762446; }
 button:disabled { opacity: .48; }
 .count { min-width: 68px; padding: 0 3px; text-align: center; font-size: 13px; }
 #status { padding: 10px 12px; margin: 0; background: #fcf7fa; }
-#scroll { flex: 1; overflow: auto; padding: 12px; }
+/* The native WebView scrolls the document itself. Avoid a second, flex-sized
+   scrollport that can collapse to its padding on Android WebView. */
+#scroll { display: block; padding: 12px; }
 #paper { position: relative; margin: 0 auto; background: white; overflow: hidden; box-shadow: 0 1px 9px #51324546; }
 </style>
 </head>

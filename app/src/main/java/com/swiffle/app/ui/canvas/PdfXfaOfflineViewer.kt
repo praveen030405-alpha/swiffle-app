@@ -82,7 +82,9 @@ internal fun PdfXfaOfflineViewer(
                         Text("This form could not be displayed here. Share the original or try a compatible desktop PDF viewer.")
                     }
                 } else {
-                    AndroidView(factory = { view }, modifier = Modifier.weight(1f).fillMaxWidth())
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        AndroidView(factory = { view }, modifier = Modifier.matchParentSize())
+                    }
                 }
             }
         }
@@ -94,6 +96,7 @@ private fun createOfflineXfaView(context: Context, uri: Uri, onRendererFailed: (
     val pdfPath = "/document/${UUID.randomUUID()}"
     return WebView(context).apply {
         setBackgroundColor(Color.WHITE)
+        settings.textZoom = 100 // PDF metrics should not inherit the browser's text scaling.
         settings.javaScriptEnabled = true // bundled PDF.js only; no native bridge is exposed
         settings.allowFileAccess = false
         settings.allowContentAccess = false

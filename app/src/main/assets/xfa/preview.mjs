@@ -2,7 +2,7 @@ import { getDocument, GlobalWorkerOptions, XfaLayer } from './vendor/pdf.min.mjs
 
 const vendor = new URL('./vendor/', import.meta.url);
 const q = id => document.getElementById(id);
-const paper = q('paper'), scroller = q('scroll'), status = q('status');
+const paper = q('paper'), status = q('status');
 const tags = new Set('div span p br b i u s em strong sup sub a ul ol li table thead tbody tr th td label input textarea select option button svg g rect line circle ellipse polygon polyline path img'.split(' '));
 const blockedAttr = /^(on|action$|form|srcdoc$|srcset$|ping$|xlink:href$|poster$|background$|data$|codebase$|autofocus$|accesskey$|popover)/i;
 const localImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
@@ -107,7 +107,10 @@ async function renderPage() {
     if (ticket !== generation) return;
     if (!tree) throw Error('No visual form page');
     const base = page.getViewport({ scale: 1 });
-    const scale = Math.max(1, scroller.clientWidth - 24) / base.width * zoom;
+    // Measure the viewport, not the paper or a nested scroll area, so rotation
+    // and Fit cannot inherit a zero/previous page size.
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const scale = Math.max(1, viewportWidth - 24) / base.width * zoom;
     const vp = page.getViewport({ scale }).clone({ dontFlip: true });
     const layer = document.createElement('div');
     XfaLayer.render({ div: layer, xfaHtml: tree, viewport: vp, linkService: { addLinkAttributes() {} } });
@@ -129,11 +132,11 @@ async function renderPage() {
     note('This form page could not be displayed. Share the original to open it in a compatible desktop reader.');
   }
 }
-q('prev').onclick = () => { current--; scroller.scrollTop = 0; renderPage(); };
-q('next').onclick = () => { current++; scroller.scrollTop = 0; renderPage(); };
+q('prev').onclick = () => { current--; window.scrollTo(0, 0); renderPage(); };
+q('next').onclick = () => { current++; window.scrollTo(0, 0); renderPage(); };
 q('out').onclick = () => { zoom = Math.max(.75, zoom - .25); renderPage(); };
 q('in').onclick = () => { zoom = Math.min(2.5, zoom + .25); renderPage(); };
-q('fit').onclick = () => { zoom = 1; scroller.scrollLeft = 0; renderPage(); };
+q('fit').onclick = () => { zoom = 1; window.scrollTo(0, window.scrollY); renderPage(); };
 window.addEventListener('resize', renderPage);
 window.addEventListener('pagehide', () => {
   generation++;
