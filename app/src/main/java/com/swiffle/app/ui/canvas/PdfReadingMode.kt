@@ -28,7 +28,7 @@ internal enum class PdfReadingMode(
 ) {
     ORIGINAL("original", "Original", "Keep the PDF’s original colours", Color.White, Color(0xFF202020)),
     SEPIA("sepia", "Sepia", "Warm paper with dark ink", Color(0xFFF3E5CB), Color(0xFF221A14)),
-    NIGHT("night", "Night", "Dark paper with light ink", Color(0xFF141820), Color(0xFFE0E6EF));
+    NIGHT("night", "Night", "True black paper with light ink", Color.Black, Color(0xFFE0E6EF));
 
     // The same draw-time mapping is used for the base bitmap, thumbnail and zoom
     // tiles. Source bitmaps remain unchanged for OCR, rendering cache and export.

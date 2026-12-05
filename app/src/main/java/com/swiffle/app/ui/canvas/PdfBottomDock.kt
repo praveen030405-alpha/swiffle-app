@@ -32,8 +32,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.swiffle.app.theme.SwiffleMotion
 
-internal val ReaderDockHitSize = 48.dp
-internal val ReaderDockPillHeight = 34.dp
+internal val ReaderDockHitSize = 52.dp
+internal val ReaderDockPillHeight = 42.dp
 internal val ReaderDockBottomMargin = 6.dp
 internal val ReaderDockSideMargin = 8.dp
 
@@ -117,7 +117,7 @@ private fun ReaderDockButton(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, Modifier.size(19.dp), tint = when {
+        Icon(icon, description, Modifier.size(21.dp), tint = when {
             !enabled -> colors.muted.copy(alpha = .55f)
             pressed || active -> colors.accent
             else -> colors.ink

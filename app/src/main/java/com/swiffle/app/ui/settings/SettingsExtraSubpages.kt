@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,12 +21,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
 import com.swiffle.app.ai.client.ManagedAiSession
+import com.swiffle.app.ai.client.NvidiaTrialSession
 import com.swiffle.app.theme.GoogleSans
 import com.swiffle.app.theme.ThemeManager
 import com.swiffle.app.theme.LocalSwiffleColors
@@ -58,6 +61,11 @@ fun GoogleCloudAndAiProvidersSubpage(
     var openRouterKeyInput by remember {
         mutableStateOf(SwiffleAiConfig.getOpenRouterApiKeySync(context))
     }
+    var nvidiaInput by remember { mutableStateOf("") }
+    var nvidiaTrialConfirmed by remember { mutableStateOf(false) }
+    var nvidiaError by remember { mutableStateOf(false) }
+    var nvidiaEnabled by remember { mutableStateOf(NvidiaTrialSession.isEnabled()) }
+    var managedActive by remember { mutableStateOf(ManagedAiSession.endpoint(context).isNotBlank()) }
     var managedUrl by remember { mutableStateOf(ManagedAiSession.endpoint(context)) }
     var managedToken by remember { mutableStateOf("") }
     var managedError by remember { mutableStateOf(false) }
@@ -105,16 +113,69 @@ fun GoogleCloudAndAiProvidersSubpage(
                     Button(onClick = {
                         managedError = !ManagedAiSession.save(context, managedUrl, managedToken.trim())
                         if (!managedError) {
+                            managedActive = true
+                            NvidiaTrialSession.clear()
+                            nvidiaEnabled = false
+                            nvidiaInput = ""
+                            nvidiaTrialConfirmed = false
                             managedToken = ""
                             Toast.makeText(context, "AI server settings saved for this session", Toast.LENGTH_SHORT).show()
                         }
                     }, enabled = managedUrl.isNotBlank() && managedToken.isNotBlank()) { Text("Use this server") }
-                    if (managedUrl.isNotBlank()) TextButton(onClick = {
+                    if (managedActive || managedUrl.isNotBlank()) TextButton(onClick = {
                         ManagedAiSession.save(context, "", "")
+                        managedActive = false
                         managedUrl = ""
                         managedToken = ""
                         managedError = false
                     }) { Text("Clear server setup") }
+                }
+            }
+
+            Surface(
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("NVIDIA NIM API key", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (managedActive) "Your private server handles NVIDIA. Direct keys aren’t used while it’s selected."
+                        else if (nvidiaEnabled) "Direct NVIDIA NIM is enabled until this app process closes. The saved key isn’t displayed."
+                        else "Optional personal key. It stays in memory until the app process closes and isn’t stored in the APK.",
+                        color = textMuted
+                    )
+                    if (!managedActive) {
+                        OutlinedTextField(nvidiaInput, { nvidiaInput = it; nvidiaError = false },
+                            label = { Text("Personal NVIDIA NIM key") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            isError = nvidiaError,
+                            modifier = Modifier.fillMaxWidth().testTag("nvidia_nim_api_key_input"))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = nvidiaTrialConfirmed, onCheckedChange = { nvidiaTrialConfirmed = it })
+                            Text("I’ve confirmed free NVIDIA NIM trial access for this key.", color = textPrimary)
+                        }
+                        Text("Direct mode sends your prompt and selected excerpts to NVIDIA or your configured fallback providers. Don’t send confidential documents to provider trials.",
+                            color = textMuted, style = MaterialTheme.typography.bodySmall)
+                        if (nvidiaError) Text("That doesn’t look like a valid NVIDIA NIM key.", color = MaterialTheme.colorScheme.error)
+                        Button(onClick = {
+                            nvidiaError = !NvidiaTrialSession.enable(nvidiaInput, nvidiaTrialConfirmed)
+                            if (!nvidiaError) {
+                                nvidiaEnabled = true
+                                nvidiaInput = ""
+                                nvidiaTrialConfirmed = false
+                            }
+                        }, enabled = nvidiaInput.isNotBlank() && nvidiaTrialConfirmed,
+                            modifier = Modifier.testTag("use_nvidia_trial")) { Text("Use NVIDIA for this session") }
+                        if (nvidiaEnabled) TextButton(onClick = {
+                            NvidiaTrialSession.clear()
+                            nvidiaEnabled = false
+                            nvidiaInput = ""
+                            nvidiaTrialConfirmed = false
+                        }) { Text("Clear NVIDIA key") }
+                    }
                 }
             }
 

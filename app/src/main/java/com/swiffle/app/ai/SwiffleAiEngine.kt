@@ -3,6 +3,10 @@ package com.swiffle.app.ai
 import android.content.Context
 import com.swiffle.app.ai.client.GeminiApiClient
 import com.swiffle.app.ai.client.GroqApiClient
+import com.swiffle.app.ai.client.NVIDIA_CONTENT_BLOCKED
+import com.swiffle.app.ai.client.NVIDIA_NIM_MODEL
+import com.swiffle.app.ai.client.NvidiaNimClient
+import com.swiffle.app.ai.client.NvidiaTrialSession
 import com.swiffle.app.ai.client.ManagedAiSession
 import com.swiffle.app.ai.client.ManagedSwiffleAiClient
 import com.swiffle.app.ai.client.OpenRouterApiClient
@@ -42,6 +46,7 @@ class SwiffleAiEngine(
 ) {
 
     private val managedClient = ManagedSwiffleAiClient()
+    private val nvidiaClient = NvidiaNimClient()
 
     /**
      * Public entry-point: Queries Swiffle AI with contextual document grounding.
@@ -110,6 +115,53 @@ class SwiffleAiEngine(
                     )
                 )
             )
+            return@flow
+        }
+
+        val nvidiaKey = NvidiaTrialSession.activeKey()
+        if (nvidiaKey.isNotBlank()) {
+            var producedAnswer = false
+            var finished = false
+            var nvidiaFailure: SwiffleAiException? = null
+            val deep = modelTier == SwiffleModelTier.ULTRA || !documentContext.isNullOrBlank() ||
+                task == SwiffleAiTask.Summarize || task == SwiffleAiTask.ExtractTables
+            if (!SwiffleAiConfig.isModelInCooldown(context, NVIDIA_NIM_MODEL)) {
+                nvidiaClient.stream(nvidiaKey, messages, deep).collect { event ->
+                    when (event) {
+                        is SwiffleAiStreamEvent.Token -> {
+                            producedAnswer = producedAnswer || event.text.isNotBlank()
+                            emit(event)
+                        }
+                        is SwiffleAiStreamEvent.Completed -> {
+                            finished = true
+                            SwiffleAiConfig.recordDetailedUsage(
+                                context = context, modelId = NVIDIA_NIM_MODEL, provider = "NVIDIA NIM",
+                                promptTokens = event.promptTokens, outputTokens = event.outputTokens,
+                                thoughtTokens = event.thoughtTokens, totalTokens = event.totalTokens,
+                                latencyMs = event.latencyMs
+                            )
+                            emit(event)
+                        }
+                        is SwiffleAiStreamEvent.Error -> nvidiaFailure = event.error
+                        else -> Unit
+                    }
+                }
+            }
+            if (finished) return@flow
+            val failure = nvidiaFailure
+            if (failure is SwiffleAiException.RateLimitExhausted) {
+                SwiffleAiConfig.recordRateLimitHit(context, NVIDIA_NIM_MODEL, "NVIDIA NIM",
+                    failure.retryAfterSec, "NVIDIA NIM reached its rate limit.")
+            }
+            if (producedAnswer || failure === NVIDIA_CONTENT_BLOCKED) {
+                emit(SwiffleAiStreamEvent.Error(failure ?: SwiffleAiException.StreamInterrupted("The answer was interrupted.")))
+                return@flow
+            }
+            // Trial route falls back only before any answer and only to explicitly configured providers.
+            if (openRouterApiKey.isNotBlank() && executeOpenRouterFreePool(openRouterApiKey, messages, task, modelTier)) return@flow
+            if (groqApiKey.isNotBlank() && executeGroqFreePool(groqApiKey, messages, task, modelTier)) return@flow
+            if (geminiApiKey.isNotBlank() && executeGeminiFreePool(geminiApiKey, messages, task, modelTier, geminiDiscoveryBudgetMs)) return@flow
+            emit(SwiffleAiStreamEvent.Error(failure ?: SwiffleAiException.ModelUnavailable("NVIDIA NIM")))
             return@flow
         }
 

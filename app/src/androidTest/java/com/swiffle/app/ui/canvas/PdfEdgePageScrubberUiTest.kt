@@ -1,8 +1,10 @@
 package com.swiffle.app.ui.canvas
 
+import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -96,6 +100,25 @@ class PdfEdgePageScrubberUiTest {
         pill.assertTextEquals("3")
     }
 
+    @Test fun nightFilterPaintsWhitePixelsPureBlackAndKeepsInkLegible() {
+        val bitmap = Bitmap.createBitmap(16, 8, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.WHITE)
+            for (y in 0 until height) {
+                for (x in width / 2 until width) setPixel(x, y, android.graphics.Color.BLACK)
+            }
+        }.asImageBitmap()
+        compose.setContent {
+            Image(
+                bitmap = bitmap, contentDescription = null,
+                modifier = Modifier.size(80.dp, 40.dp).testTag("night_filter_sample"),
+                colorFilter = PdfReadingMode.NIGHT.colorFilter(),
+            )
+        }
+        val pixels = compose.onNodeWithTag("night_filter_sample").captureToImage().toPixelMap()
+        assertEquals(Color.Black.toArgb(), pixels[pixels.width / 4, pixels.height / 2].toArgb())
+        assertEquals(PdfReadingMode.NIGHT.ink.toArgb(), pixels[pixels.width * 3 / 4, pixels.height / 2].toArgb())
+    }
+
     @Test fun readerPageNumberShowsOnlyCurrentPageAndOpensTheExistingJumpSheet() {
         val pdf = File.createTempFile("scrubber", ".pdf", compose.activity.cacheDir)
         try {
@@ -121,6 +144,9 @@ class PdfEdgePageScrubberUiTest {
             val header = compose.onNodeWithTag("pdf-reader-header-row").fetchSemanticsNode().boundsInRoot
             val zoomPill = compose.onNodeWithTag("pdf_reader_unified_pill").fetchSemanticsNode().boundsInRoot
             val density = compose.activity.resources.displayMetrics.density
+            assertTrue("The centered dock keeps four full-size touch targets",
+                abs(zoomPill.width - 4 * ReaderDockHitSize.value * density) <= 4f &&
+                    abs(zoomPill.height - ReaderDockHitSize.value * density) <= 2f)
             val visualTop = thumb.fetchSemanticsNode().boundsInRoot.top + ReaderScrubberVisualInset.value * density
             assertTrue("Pill starts immediately below the header", abs(visualTop - header.bottom - density) <= 2f)
             compose.onNodeWithTag("pdf-edge-scrubber").assertTextEquals("1")
