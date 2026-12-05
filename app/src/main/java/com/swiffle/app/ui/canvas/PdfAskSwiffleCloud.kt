@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
@@ -223,8 +224,16 @@ internal fun PdfAskSwiffleCloud(
         thinkingAuroraRim(rimAlpha, motionEnabled)
     } else Modifier
     val busy = response.thinking || response.streaming || closing
-    val responseAurora = if (expanded && busy && !closing) {
-        responseAuroraFill(isDark, motionEnabled)
+    val auroraPhase = when {
+        !expanded || closing || response.failure != null -> PdfResponseAuroraPhase.Hidden
+        response.streaming -> PdfResponseAuroraPhase.Streaming
+        response.text.isNotBlank() -> PdfResponseAuroraPhase.Complete
+        else -> PdfResponseAuroraPhase.Hidden
+    }
+    val auroraOpacity = rememberPdfResponseAuroraOpacity(turn.id, auroraPhase, motionEnabled)
+    val hasAurora by remember(auroraOpacity) { derivedStateOf { auroraOpacity.value > 0f } }
+    val responseAurora = if (hasAurora && auroraPhase != PdfResponseAuroraPhase.Hidden) {
+        responseAuroraFill(isDark, motionEnabled, auroraOpacity)
     } else Modifier
     val showReply = showPdfSelectionReply(response, closing, tooLong)
     val onSend: () -> Unit = {
@@ -383,9 +392,42 @@ private fun thinkingAuroraRim(alpha: Float, motionEnabled: Boolean): Modifier {
     }
 }
 
+private const val ReplyAuroraHoldMillis = 5_000
+private const val ReplyAuroraFadeMillis = 5_000
+
+internal enum class PdfResponseAuroraPhase { Hidden, Streaming, Complete }
+
+/** Fresh opacity per reply. Dismissal or a new turn cancels the previous afterglow. */
+@Composable
+internal fun rememberPdfResponseAuroraOpacity(
+    turnId: Int,
+    phase: PdfResponseAuroraPhase,
+    motionEnabled: Boolean,
+): State<Float> {
+    val opacity = remember(turnId) { Animatable(0f) }
+    LaunchedEffect(opacity, phase, motionEnabled) {
+        when (phase) {
+            PdfResponseAuroraPhase.Hidden -> opacity.snapTo(0f)
+            PdfResponseAuroraPhase.Streaming -> opacity.snapTo(1f)
+            PdfResponseAuroraPhase.Complete -> if (motionEnabled) {
+                opacity.snapTo(1f)
+                opacity.animateTo(0f, tween(
+                    durationMillis = ReplyAuroraFadeMillis,
+                    delayMillis = ReplyAuroraHoldMillis,
+                    easing = SwiffleMotion.Standard,
+                ))
+            } else {
+                // No post-answer decorative motion when system animations are disabled.
+                opacity.snapTo(0f)
+            }
+        }
+    }
+    return opacity.asState()
+}
+
 /** Soft bands travel inside the glass and are always drawn underneath the answer. */
 @Composable
-private fun responseAuroraFill(isDark: Boolean, motionEnabled: Boolean): Modifier {
+private fun responseAuroraFill(isDark: Boolean, motionEnabled: Boolean, opacity: State<Float>): Modifier {
     val phase = if (motionEnabled) {
         rememberInfiniteTransition(label = "ask_response_aurora").animateFloat(
             initialValue = 0f,
@@ -418,14 +460,16 @@ private fun responseAuroraFill(isDark: Boolean, motionEnabled: Boolean): Modifie
         )
         onDrawBehind {
             // Read animation state only during drawing; answer text does not recompose per frame.
+            val alpha = opacity.value
+            if (alpha <= 0f) return@onDrawBehind
             val angle = (phase?.value ?: 0.24f) * 2f * PI
             val wave = sin(angle).toFloat()
             val drift = sin(angle + PI / 2).toFloat()
             translate(left = span * (0.34f + 0.26f * wave), top = depth * (0.10f + 0.22f * drift)) {
-                drawCircle(glow, radius = radius, center = Offset.Zero)
+                drawCircle(glow, radius = radius, center = Offset.Zero, alpha = alpha)
             }
             translate(left = span * (0.76f - 0.27f * wave), top = depth * (0.85f - 0.18f * drift)) {
-                drawCircle(reflection, radius = reflectedRadius, center = Offset.Zero)
+                drawCircle(reflection, radius = reflectedRadius, center = Offset.Zero, alpha = alpha)
             }
         }
     }

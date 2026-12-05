@@ -128,7 +128,7 @@ fun PdfEdgePageScrubber(
                     val x = 3.dp.toPx()
                     val y = (size.height - h) / 2f
                     val line = 1.dp.toPx()
-                    // Two filled paths make the tab continuous right up to the edge.
+                    // The fill reaches the screen edge too, leaving the outline open there.
                     // No stroke, ripple, or shadow is drawn outside the rounded face.
                     fun edgePath(left: Float, top: Float, right: Float, bottom: Float) = Path().apply {
                         val curve = CornerRadius((bottom - top) / 2f)
@@ -139,7 +139,7 @@ fun PdfEdgePageScrubber(
                         ))
                     }
                     val outline = edgePath(x, y, size.width, y + h)
-                    val fill = edgePath(x + line, y + line, size.width - line, y + h - line)
+                    val fill = edgePath(x + line, y + line, size.width, y + h - line)
                     onDrawBehind {
                         drawPath(outline, if (pressed || dragging) activeBorder else border)
                         drawPath(fill, surface)

@@ -208,7 +208,7 @@ class PdfEdgePageScrubberUiTest {
         }
     }
 
-    @Test fun outlineTouchesScreenEdgeWithoutAnInteriorGripOrRectangularBackground() {
+    @Test fun outlineMeetsScreenEdgeWithoutAVerticalLine() {
         val canvas = Color(0xFF096095)
         compose.setContent {
             Box(Modifier.size(220.dp, 360.dp).background(canvas).testTag("edge-test-canvas")) {
@@ -223,8 +223,19 @@ class PdfEdgePageScrubberUiTest {
         val pixels = area.captureToImage().toPixelMap()
         val middleY = (tab.center.y - bounds.top).toInt()
         val density = compose.activity.resources.displayMetrics.density
-        assertEquals(ReaderChromeColors.Accent, pixels[pixels.width - 1, middleY])
-        assertEquals(Color(0xFFFFF9FB), pixels[pixels.width - (12f * density).toInt(), middleY])
+        val edgeX = pixels.width - 1
+        val bodyX = pixels.width - (12f * density).toInt()
+        val fill = Color(0xFFFFF9FB)
+        assertEquals(fill, pixels[edgeX, middleY])
+        assertEquals(fill, pixels[bodyX, middleY])
+        // The top and bottom outline must still continue right up to the screen.
+        fun outlineAt(y: Int): Boolean {
+            val edge = pixels[edgeX, y]
+            val body = pixels[bodyX, y]
+            return edge == body && edge.red - edge.green > .25f
+        }
+        assertTrue((0 until middleY).any(::outlineAt))
+        assertTrue((middleY + 1 until pixels.height).any(::outlineAt))
         assertEquals(canvas, pixels[pixels.width - 1, 2])
     }
 

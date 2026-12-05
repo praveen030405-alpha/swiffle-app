@@ -26,6 +26,29 @@ class ReaderUtilitySheetTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun replyAuroraHoldsFiveSecondsAndFadesOverTheNextFive() {
+        val request = mutableStateOf(PdfResponseAuroraPhase.Streaming)
+        lateinit var opacity: androidx.compose.runtime.State<Float>
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                opacity = rememberPdfResponseAuroraOpacity(0, request.value, motionEnabled = true)
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { assertEquals(1f, opacity.value, .01f) }
+            compose.runOnIdle { request.value = PdfResponseAuroraPhase.Complete }
+            compose.mainClock.advanceTimeBy(4_920)
+            compose.runOnIdle { assertEquals(1f, opacity.value, .01f) }
+            compose.mainClock.advanceTimeBy(2_580)
+            compose.runOnIdle { assertTrue(opacity.value > .01f && opacity.value < .99f) }
+            compose.mainClock.advanceTimeBy(2_700)
+            compose.runOnIdle { assertEquals(0f, opacity.value, .01f) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun managedAiParsesRealSseRecordsWithoutLeakingProviderMetadata() {
         val raw = """
             : ping
