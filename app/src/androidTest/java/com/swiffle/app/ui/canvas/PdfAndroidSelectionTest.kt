@@ -256,6 +256,14 @@ class PdfAndroidSelectionTest {
                 compose.runOnUiThread { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "LEFT SWIFFLE RIGHT" }
             }
 
+            // Android displays a transient system clipboard overlay. A first touch
+            // can dismiss that window instead of starting selection in the reader.
+            // Wait until Copy closes its action mode, then dismiss the system overlay
+            // with a separate short tap before the next real long-press.
+            compose.waitUntil(8_000) { compose.runOnUiThread { layer() == null } }
+            tap(Offset(press.x, origin[1] + bounds.top + bounds.height * .72f))
+            SystemClock.sleep(750)
+            compose.waitForIdle()
             selectPhrase()
             pressMenu("Ask Swiffle")
             compose.waitUntil(15_000) {
