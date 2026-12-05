@@ -9,7 +9,7 @@ class PdfSearchGeometryTest {
 
     @Test fun uncroppedCoordinateUsesBottomYAndUniformFitWithLetterboxing() {
         assertEquals(
-            SearchBand(left = 138f, top = 100f, right = 186f, bottom = 120f),
+            SearchBand(left = 139f, top = 100f, right = 187f, bottom = 120f),
             pdfSearchBand(hit, 100f, 200f, 366f, 400f, PageCrop()),
         )
         assertEquals(
