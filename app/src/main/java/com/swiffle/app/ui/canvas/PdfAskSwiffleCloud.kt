@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
 import com.swiffle.app.ai.SwiffleAiEngine
+import com.swiffle.app.ai.client.DictionaryEvidence
 import com.swiffle.app.ai.client.SelectionWebEvidenceClient
 import com.swiffle.app.ai.SwiffleAiTask
 import com.swiffle.app.ai.SwiffleModelTier
@@ -103,6 +104,7 @@ internal fun PdfAskSwiffleCloud(
     thinkingBottomInset: Dp,
     answerBottomInset: Dp,
     modifier: Modifier = Modifier,
+    lookupDictionaryWord: (suspend (String) -> DictionaryEvidence?)? = null,
     onOpenSource: (PdfAnswerSource) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -119,7 +121,7 @@ internal fun PdfAskSwiffleCloud(
     var draft by remember(request) { mutableStateOf("") }
     var queryToApprove by remember(request) { mutableStateOf<String?>(null) }
     var dictionary by remember(request, turn.id) {
-        mutableStateOf<com.swiffle.app.ai.client.DictionaryEvidence?>(null)
+        mutableStateOf<DictionaryEvidence?>(null)
     }
     var provision by remember(request, turn.id) {
         mutableStateOf<com.swiffle.app.ai.client.ProvisionEvidence?>(null)
@@ -172,16 +174,13 @@ internal fun PdfAskSwiffleCloud(
         }
         val word = request.dictionaryWord
         if (active.followUp == null && word != null) {
-            val entry = web.lookupWord(word)
+            val entry = if (lookupDictionaryWord != null) lookupDictionaryWord(word) else web.lookupWord(word)
             if (entry == null || entry.definitions.isEmpty()) {
                 response = PdfSelectionAnswerState(thinking = false, failure =
                     "The web dictionary didn’t return a verified definition. You can retry or ask Swiffle to explain the term from the PDF.")
             } else {
                 dictionary = entry
-                val inline = entry.definitions.joinToString("\n\n") {
-                    if (it.partOfSpeech.isBlank()) it.definition else "**${it.partOfSpeech}**: ${it.definition}"
-                }
-                response = PdfSelectionAnswerState(text = "**${entry.term}**\n\n$inline", thinking = false)
+                response = PdfSelectionAnswerState(text = entry.briefMeaning().definition, thinking = false)
             }
             return@LaunchedEffect
         }
@@ -225,9 +224,10 @@ internal fun PdfAskSwiffleCloud(
         )
     }
     val blocks = remember(parsed.answer, response.streaming, provision, dictionary) {
-        val answer = if (provision != null || dictionary != null) parsed.answer
-            else naturalSelectionWording(parsed.answer)
-        pdfAnswerBlocks(answer.trimStart(), finished = !response.streaming, revealOpeningSentence = true)
+        if (dictionary != null) emptyList() else {
+            val answer = if (provision != null) parsed.answer else naturalSelectionWording(parsed.answer)
+            pdfAnswerBlocks(answer.trimStart(), finished = !response.streaming, revealOpeningSentence = true)
+        }
     }
     val expanded = !response.thinking &&
         (blocks.isNotEmpty() || response.failure != null || !response.streaming)
@@ -414,13 +414,22 @@ internal fun PdfAskSwiffleCloud(
                                 }
                             }
                         }
-                        if (blocks.isNotEmpty() || response.failure != null) {
+                        if (blocks.isNotEmpty() || dictionary != null || response.failure != null) {
                             key(turn.id) {
                                 Column(Modifier.heightIn(max = maxAnswerHeight).verticalScroll(rememberScrollState())) {
                                     if (blocks.isNotEmpty()) {
                                         PdfAnswerBlockContent(blocks, isDark, textPrimary, accent)
                                     }
                                     dictionary?.let { entry ->
+                                        val meaning = remember(entry) { entry.briefMeaning() }
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(meaning.definition, color = textPrimary, fontFamily = GoogleSans,
+                                                fontSize = 15.sp, lineHeight = 22.sp)
+                                            meaning.example?.let { example ->
+                                                Text("Example: $example", color = textPrimary, fontFamily = GoogleSans,
+                                                    fontSize = 15.sp, lineHeight = 22.sp)
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             TextButton(onClick = { runCatching { uriHandler.openUri(entry.sourceUrl) } }) {
                                                 Text("Wiktionary source", color = accent)

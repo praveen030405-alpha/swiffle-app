@@ -26,7 +26,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-internal data class DictionaryDefinition(val partOfSpeech: String, val definition: String)
+internal data class DictionaryDefinition(
+    val partOfSpeech: String,
+    val definition: String,
+    val example: String? = null,
+)
 internal data class DictionaryEvidence(
     val term: String,
     val definitions: List<DictionaryDefinition>,
@@ -147,6 +151,7 @@ private fun JsonElement?.integer() = (this as? JsonPrimitive)?.intOrNull
 
 internal fun parseDictionaryEvidence(term: String, json: JsonElement): DictionaryEvidence? {
     val definitions = mutableListOf<DictionaryDefinition>()
+    val seenDefinitions = mutableSetOf<Pair<String, String>>()
     var wikiSource: String? = null
     var license: String? = null
     for (entry in json.arr().take(8)) {
@@ -167,14 +172,16 @@ internal fun parseDictionaryEvidence(term: String, json: JsonElement): Dictionar
             val data = meaning.obj() ?: continue
             val part = data["partOfSpeech"].text()?.trim()?.takeIf { it.length in 1..24 && it.all(Char::isLetter) } ?: continue
             for (value in data["definitions"].arr().take(8)) {
-                val definition = value.obj()?.get("definition").text()?.trim()
+                val sense = value.obj() ?: continue
+                val definition = sense["definition"].text()?.trim()
                     ?.takeIf { it.length in 1..500 && it.none(Char::isISOControl) } ?: continue
-                val next = DictionaryDefinition(part, definition)
-                if (next !in definitions) {
-                    definitions += next
+                val example = sense["example"].text()?.trim()
+                    ?.takeIf { it.length in 1..320 && it.none(Char::isISOControl) }
+                if (seenDefinitions.add(part to definition)) {
+                    definitions += DictionaryDefinition(part, definition, example)
                     wikiSource = entrySource
                     license = entryLicense.newBuilder().scheme("https").port(443).build().toString()
-                    if (definitions.size >= 4) return DictionaryEvidence(term, definitions.toList(), wikiSource, license)
+                    if (definitions.size >= 24) return DictionaryEvidence(term, definitions.toList(), wikiSource, license)
                 }
             }
         }

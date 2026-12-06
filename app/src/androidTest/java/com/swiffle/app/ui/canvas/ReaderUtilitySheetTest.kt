@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import com.swiffle.app.ai.client.DictionaryDefinition
+import com.swiffle.app.ai.client.DictionaryEvidence
 import com.swiffle.app.theme.OrigamiPDFTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +26,29 @@ import org.junit.Test
 class ReaderUtilitySheetTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun wordAnswerShowsMeaningAndExampleAsSeparateParagraphs() {
+        val request = requireNotNull(PdfSelectionAsk.from("manifest"))
+        val entry = DictionaryEvidence("manifest", listOf(
+            DictionaryDefinition("noun", "A list of goods."),
+            DictionaryDefinition("verb", "To show plainly.", "His confidence manifested itself."),
+            DictionaryDefinition("adjective", "Obvious to the understanding."),
+        ), "https://en.wiktionary.org/wiki/manifest", "https://creativecommons.org/licenses/by-sa/4.0")
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                PdfAskSwiffleCloud(
+                    request, backdrop = null, dismissRequested = false, onDismiss = {},
+                    onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
+                    lookupDictionaryWord = { entry },
+                )
+            }
+        }
+        compose.onNodeWithText("Manifest means clearly evident or obvious.").assertIsDisplayed()
+        compose.onNodeWithText("Example: Her disappointment was manifest on her face.").assertIsDisplayed()
+        compose.onNodeWithText("A list of goods.", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Wiktionary source").assertExists()
+    }
 
     @Test
     fun selectingASentenceOffersActionsBeforeAskingAnyProvider() {

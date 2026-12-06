@@ -52,6 +52,16 @@ class SelectionWebEvidenceClientTest {
         assertNull(parseDictionaryEvidence("another", data))
     }
 
+    @Test fun dictionaryKeepsExamplesAttachedToTheirOwnSenses() {
+        val data = Json.parseToJsonElement(dictionary.replace(
+            "\"definition\":\"The edge of a river.\"",
+            "\"definition\":\"The edge of a river.\",\"example\":\"We sat on the bank.\"",
+        ))
+        val definition = parseDictionaryEvidence("bank", data)!!.definitions.single()
+        assertEquals("The edge of a river.", definition.definition)
+        assertEquals("We sat on the bank.", definition.example)
+    }
+
     @Test fun dictionarySendsOneEnglishWordOnly() = runBlocking {
         var asked = 0
         val c = OkHttpClient.Builder().addInterceptor { chain ->
