@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: swiffle-native-excel-windows-preview
@@ -41,8 +42,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
           $files = [ordered]@{
-            'Swiffle-Excel-Pro-v7.7-Native-32.xll' = 0x14c
-            'Swiffle-Excel-Pro-v7.7-Native-64.xll' = 0x8664
+            'Swiffle-Excel-Pro-v7.8-Native-32.xll' = 0x14c
+            'Swiffle-Excel-Pro-v7.8-Native-64.xll' = 0x8664
             'Swiffle.WinUI.Dialogs.exe' = 0x8664
           }
           foreach ($item in $files.GetEnumerator()) {
@@ -65,11 +66,37 @@ jobs:
       - name: Probe the WinUI popups with a synthetic owner
         shell: pwsh
         continue-on-error: true
-        run: pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
+        run: |
+          $capture = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'swiffle-dialog-captures')
+          pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release (Join-Path $env:RUNNER_TEMP 'swiffle-native-release') -CaptureDirectory $capture.FullName -Stage after
+      - name: Download prior v7.7 for same-host comparison
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: Swiffle-Excel-v7.7-Native-Windows
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 47691443606
+          path: ${{ runner.temp }}/swiffle-dialog-before
+      - name: Capture original v7.7 popups
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $before = Join-Path $env:RUNNER_TEMP 'swiffle-dialog-before'
+          if (Test-Path (Join-Path $before 'Swiffle.WinUI.Dialogs.exe')) {
+            pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release $before -CaptureDirectory (Join-Path $env:RUNNER_TEMP 'swiffle-dialog-captures') -Stage before -PicturesOnly
+          }
+      - name: Upload dialogue captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swiffle-Excel-v7.8-Dialog-Screens
+          path: ${{ runner.temp }}/swiffle-dialog-captures
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload native Excel preview package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.7-Native-Windows
+          name: Swiffle-Excel-v7.8-Native-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
