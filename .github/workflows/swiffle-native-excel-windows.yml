@@ -1,0 +1,68 @@
+name: Swiffle native Excel Windows preview
+on:
+  push:
+    branches: [swiffle-native-excel-winui-preview]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiffle-native-excel-windows-preview
+  cancel-in-progress: false
+
+jobs:
+  windows-xll:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out the isolated source branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Unpack the reviewed Excel source
+        shell: pwsh
+        run: Expand-Archive -LiteralPath excel-build-src.zip -DestinationPath .
+      - name: Verify launcher routing and export choices
+        shell: pwsh
+        run: dotnet run --project excel/native-winui/validation/protocol/Protocol.Tests.csproj
+      - name: Build WinUI companion and both Excel XLLs
+        shell: pwsh
+        run: ./excel/native-winui/Build-Windows.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
+      - name: Verify the three Windows executables and stage the download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
+          $files = [ordered]@{
+            'Swiffle-Excel-Pro-v7.5-Native-32.xll' = 0x14c
+            'Swiffle-Excel-Pro-v7.5-Native-64.xll' = 0x8664
+            'Swiffle.WinUI.Dialogs.exe' = 0x8664
+          }
+          foreach ($item in $files.GetEnumerator()) {
+            $p = Join-Path $release $item.Key
+            $stream = [System.IO.File]::OpenRead($p)
+            try {
+              $r = [System.IO.BinaryReader]::new($stream)
+              if ($r.ReadUInt16() -ne 0x5a4d) { throw "Missing DOS header: $($item.Key)" }
+              $stream.Position = 0x3c
+              $offset = $r.ReadInt32()
+              if ($offset -lt 64 -or $offset -gt ($stream.Length - 8)) { throw "Invalid PE header offset" }
+              $stream.Position = $offset
+              if ($r.ReadUInt32() -ne 0x4550 -or $r.ReadUInt16() -ne $item.Value) { throw "Unexpected PE architecture: $($item.Key)" }
+            } finally { $stream.Dispose() }
+          }
+          Get-ChildItem -LiteralPath $release -File | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt')
+          Copy-Item -LiteralPath excel/INSTALL.txt -Destination $release
+      - name: Upload native Excel preview package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swiffle-Excel-v7.5-Native-Windows
+          path: ${{ runner.temp }}/swiffle-native-release
+          if-no-files-found: error
+          retention-days: 7
