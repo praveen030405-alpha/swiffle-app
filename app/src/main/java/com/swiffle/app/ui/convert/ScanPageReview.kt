@@ -14,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +57,7 @@ import kotlinx.coroutines.delay
 private val CropHandleInk = Color(0xFFF6F2F3)
 private val CropOverlayAccent = Color(0xFFFFACC4)
 private val ReviewFill = Color(0xFFA71946)
+private enum class ScanReviewTool(val label: String) { CROP("Crop"), FILTERS("Filters"), SIZE("Size") }
 private val CornerLabels = listOf("Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner")
 
 @Composable
@@ -72,6 +75,11 @@ internal fun ScanPageReview(
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
     var startingCorners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
     var corners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
+    var tool by remember(uri) { mutableStateOf(ScanReviewTool.CROP) }
+    var filter by remember(uri) { mutableStateOf(ScanFilter.ORIGINAL) }
+    var outputSize by remember(uri) { mutableStateOf(ScanSize.DETAIL) }
+    var renderedPreview by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var previewUnavailable by remember(uri) { mutableStateOf(false) }
     var busy by remember(uri) { mutableStateOf(false) }
     var showCaptureMark by remember(uri) { mutableStateOf(false) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
@@ -97,6 +105,20 @@ internal fun ScanPageReview(
         }
     }
 
+    LaunchedEffect(bitmap, corners, filter, outputSize, tool) {
+        val photo = bitmap ?: return@LaunchedEffect
+        if (tool == ScanReviewTool.CROP) return@LaunchedEffect
+        previewUnavailable = false
+        try {
+            renderedPreview = ScanPerspective.previewEdits(photo, corners, filter, outputSize)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            renderedPreview = null
+            previewUnavailable = true
+        }
+    }
+
     LaunchedEffect(bitmap) {
         if (bitmap != null) {
             showCaptureMark = true
@@ -117,22 +139,24 @@ internal fun ScanPageReview(
         latestAdd(uri)
     }
 
-    fun commitCrop() {
+    fun commitEdits() {
         if (busy || bitmap == null || !ScanPerspective.valid(corners)) return
         val selected = corners
-        if (selected == ScanPerspective.fullFrame) {
+        if (selected == ScanPerspective.fullFrame && filter == ScanFilter.ORIGINAL && outputSize == ScanSize.DETAIL) {
             commitOriginal()
             return
         }
+        val selectedFilter = filter
+        val selectedSize = outputSize
         busy = true
         error = null
         scope.launch {
             val output = try {
-                ScanPerspective.export(context, uri, selected)
+                ScanPerspective.export(context, uri, selected, selectedFilter, selectedSize)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "Couldn’t apply the crop. Try adjusting the corners or use the original."
+                error = "Couldn’t apply the edits. Try again or use the original."
                 busy = false
                 return@launch
             }
@@ -158,40 +182,87 @@ internal fun ScanPageReview(
                     Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold
                 )
-                TextButton(onClick = { corners = startingCorners; error = null },
-                    enabled = bitmap != null && !busy && corners != startingCorners,
+                TextButton(onClick = {
+                    when (tool) {
+                        ScanReviewTool.CROP -> corners = startingCorners
+                        ScanReviewTool.FILTERS -> filter = ScanFilter.ORIGINAL
+                        ScanReviewTool.SIZE -> outputSize = ScanSize.DETAIL
+                    }
+                    error = null
+                }, enabled = bitmap != null && !busy && when (tool) {
+                    ScanReviewTool.CROP -> corners != startingCorners
+                    ScanReviewTool.FILTERS -> filter != ScanFilter.ORIGINAL
+                    ScanReviewTool.SIZE -> outputSize != ScanSize.DETAIL
+                },
                     colors = ButtonDefaults.textButtonColors(contentColor = brand.primaryAccent),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("scan_reset_corners")) {
                     Text("Reset")
                 }
             }
             HorizontalDivider(color = brand.borderDefault)
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (replacing) "Adjust the corners. Your current page stays until you confirm."
-                    else "Drag the corners to frame the page.",
-                    Modifier.weight(1f).padding(vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary
-                )
-                TextButton(
-                    onClick = { corners = ScanPerspective.fullFrame; error = null },
-                    enabled = bitmap != null && !busy && corners != ScanPerspective.fullFrame,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("scan_crop_full_page"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = brand.primaryAccent)
-                ) { Text("Full page") }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScanReviewTool.entries.forEach { item ->
+                    FilterChip(
+                        selected = item == tool, enabled = bitmap != null && !busy,
+                        onClick = { tool = item; error = null },
+                        label = { Text(item.label) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .testTag("scan_tool_${item.name.lowercase()}"),
+                    )
+                }
+            }
+            if (tool == ScanReviewTool.CROP) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (replacing) "Adjust the corners. Your current page stays until you confirm."
+                        else "Drag the corners to frame the page.",
+                        Modifier.weight(1f).padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = brand.textSecondary
+                    )
+                    TextButton(
+                        onClick = { corners = ScanPerspective.fullFrame; error = null },
+                        enabled = bitmap != null && !busy && corners != ScanPerspective.fullFrame,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("scan_crop_full_page"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = brand.primaryAccent)
+                    ) { Text("Full page") }
+                }
             }
 
             Box(
                 Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                bitmap?.let { image ->
-                    ScanCornerEditor(image, corners, enabled = !busy, onCornersChanged = { corners = it })
-                } ?: if (error == null) {
-                    SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = brand.primaryAccent)
-                } else Unit
+                val image = bitmap
+                val edited = renderedPreview
+                when {
+                    image == null && error == null ->
+                        SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Opening scan preview", tint = brand.primaryAccent)
+                    image != null && tool == ScanReviewTool.CROP ->
+                        ScanCornerEditor(image, corners, enabled = !busy, onCornersChanged = { corners = it })
+                    edited != null ->
+                        Image(remember(edited) { edited.asImageBitmap() }, "Edited page preview",
+                            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp).testTag("scan_edited_preview"),
+                            contentScale = ContentScale.Fit)
+                    image != null && !previewUnavailable ->
+                        SwiffleBrandedLoadingIndicator(size = 34.dp, label = "Updating preview", tint = brand.primaryAccent)
+                    previewUnavailable ->
+                        Text("Couldn’t display the edited preview.", color = brand.textSecondary)
+                }
                 ScanCaptureMark(showCaptureMark, Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 14.dp))
+            }
+            if (tool == ScanReviewTool.FILTERS) {
+                ScanFinishingOptions(
+                    values = ScanFilter.entries, selected = filter, enabled = !busy, label = { it.label },
+                    detail = filter.description, tag = "filter", onSelect = { filter = it },
+                )
+            } else if (tool == ScanReviewTool.SIZE) {
+                ScanFinishingOptions(
+                    values = ScanSize.entries, selected = outputSize, enabled = !busy, label = { it.label },
+                    detail = "${outputSize.detail} Proportions stay the same.", tag = "size",
+                    onSelect = { outputSize = it },
+                )
             }
 
             error?.let {
@@ -220,7 +291,7 @@ internal fun ScanPageReview(
                 }
                 val applyAction: @Composable (Modifier) -> Unit = { buttonModifier ->
                     Button(
-                        onClick = ::commitCrop, enabled = bitmap != null && !busy,
+                        onClick = ::commitEdits, enabled = bitmap != null && !busy,
                         modifier = buttonModifier.heightIn(min = 48.dp).testTag("scan_review_add"),
                         shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ReviewFill, contentColor = Color.White)
@@ -253,6 +324,33 @@ internal fun ScanPageReview(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun <T : Enum<T>> ScanFinishingOptions(
+    values: List<T>,
+    selected: T,
+    enabled: Boolean,
+    label: (T) -> String,
+    detail: String,
+    tag: String,
+    onSelect: (T) -> Unit,
+) {
+    val brand = LocalSwiffleColors.current
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            values.forEach { option ->
+                FilterChip(selected = option == selected, onClick = { onSelect(option) },
+                    enabled = enabled, label = { Text(label(option)) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("scan_${tag}_${option.name.lowercase()}"))
+            }
+        }
+        Text(detail, Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp),
+            style = MaterialTheme.typography.bodySmall, color = brand.textSecondary)
     }
 }
 

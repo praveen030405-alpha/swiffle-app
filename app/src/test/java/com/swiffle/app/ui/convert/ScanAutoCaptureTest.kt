@@ -25,6 +25,73 @@ class ScanAutoCaptureTest {
         }
     }
 
+    @Test fun handheldTremorWithIntermittentDetectorMissesKeepsCornersAndCaptures() {
+        val gate = ScanAutoCaptureGate()
+        val jitter = listOf(.014f, -.013f, .018f, -.009f, 0f, .012f, -.014f, .010f, -.017f, 0f, .012f)
+        var captures = 0
+        jitter.forEachIndexed { i, shift ->
+            // Simulates partial losses as specular glare or mild shake crosses a corner.
+            val frame = if (i == 4 || i == 9) null else move(shift)
+            val decision = gate.observe(frame, 1_000L + i * 62L)
+            if (i == 4 || i == 9) {
+                assertTrue("A one-frame miss must not erase tracked corners", gate.displayedQuad != null)
+                assertTrue("Never fire on cached geometry", decision != ScanReadiness.CAPTURE)
+            }
+            if (decision == ScanReadiness.CAPTURE) captures++
+        }
+        assertTrue("Alternating mild tremor and a missed frame should not prevent capture", captures > 0)
+    }
+
+    @Test fun softOrClippedEdgesCannotAutoCaptureAndLongLossClearsTracking() {
+        val blurred = ScanAutoCaptureGate()
+        val clipped = ScanAutoCaptureGate()
+        val manual = ScanAutoCaptureGate()
+        for (i in 0..12) {
+            val now = 1_000L + i * 65L
+            assertTrue(blurred.observe(page.copy(edgeSharpness = .41f), now) != ScanReadiness.CAPTURE)
+            assertTrue(clipped.observe(move(-.191f), now) != ScanReadiness.CAPTURE)
+            assertTrue(manual.observe(page, now, autoEnabled = false) != ScanReadiness.CAPTURE)
+        }
+        assertTrue(blurred.displayedQuad != null)
+        for (i in 0..4) blurred.observe(null, 1_870L + i * 65L)
+        assertEquals(null, blurred.displayedQuad)
+    }
+
+    @Test fun rotatedPaddedLumaFramesExerciseDetectionAndCaptureTogether() {
+        val gate = ScanAutoCaptureGate()
+        val width = 160
+        val height = 120
+        val rowStride = 176
+        var observed = 0
+        var captured = false
+        // Paper text, camera row padding, rotation, translation, and two dropped edges.
+        for (i in 0..13) {
+            val jitter = if (i % 2 == 0) 2 else -2
+            val data = ByteArray(rowStride * height) { index ->
+                val x = index % rowStride
+                val y = index / rowStride
+                val lighting = y / 8 + (i % 3) * 2
+                val inside = x in 26 + jitter..133 + jitter && y in 22..97
+                val simulatedText = inside && x in 46..110 && y in 40..80 && y % 7 == 0
+                (lighting + when {
+                    x >= width -> 0
+                    i == 4 || i == 8 -> 45
+                    simulatedText -> 58
+                    inside -> 180
+                    else -> 40
+                }).toByte()
+            }
+            val frame = analyzeFrameForDocument(ByteBuffer.wrap(data), width, height, rowStride, 1, 90)
+            if (frame.isDetected) {
+                observed++
+                assertTrue(frame.edgeSharpness >= .60f)
+            }
+            if (gate.observe(frame, 1_000L + i * 65L) == ScanReadiness.CAPTURE) captured = true
+        }
+        assertTrue(observed >= 10)
+        assertTrue(captured)
+    }
+
     @Test fun shakeAndSlowDriftDoNotSettle() {
         val moving = ScanAutoCaptureGate()
         val shaking = ScanAutoCaptureGate()

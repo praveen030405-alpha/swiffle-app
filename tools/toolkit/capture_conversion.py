@@ -242,6 +242,8 @@ def inspect_image_and_camera():
         tap("While using the app", retries=1)
     except RuntimeError:
         pass
+    # The in-app scanner defaults to Auto. This fixture tests the separate manual path.
+    tap("Auto", "~Auto capture on", retries=12)
     find(("Edges detected", "Point the camera at a page"), retries=12)
     capture("08-camera", "Capture page")
     tap("Capture page")
@@ -253,6 +255,12 @@ def inspect_image_and_camera():
     capture("09b-retake-cleared", "Capture page")
     tap("Capture page")
     find(("Captured page",), retries=10)
+    tap("Filters")
+    tap("Auto color")
+    capture("09c-filter-preview", "Edited page preview")
+    tap("Size")
+    tap("Compact")
+    capture("09d-compact-preview", "Edited page preview")
     tap("Add page")
     capture("09-camera-captured", "Review · 1", "~Review 1 captured")
     tap("~Review")
@@ -314,6 +322,8 @@ def inspect_light_camera():
     tap("Image to PDF")
     capture("15-light-image-to-pdf", "Choose images")
     tap("Scan with camera")
+    # The in-app scanner defaults to Auto. This fixture tests the separate manual path.
+    tap("Auto", "~Auto capture on", retries=12)
     find(("Edges detected", "Point the camera at a page"), retries=12)
     capture("16-light-camera", "Capture page")
     tap("Capture page")

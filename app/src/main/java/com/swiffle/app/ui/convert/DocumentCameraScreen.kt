@@ -82,11 +82,12 @@ data class DetectedQuad(
     val pTR: Offset = Offset(0.90f, 0.18f),
     val pBR: Offset = Offset(0.90f, 0.82f),
     val pBL: Offset = Offset(0.10f, 0.82f),
-    val isDetected: Boolean = false
+    val isDetected: Boolean = false,
+    val edgeSharpness: Float = 1f,
 )
 
-private data class FrameEdge(val along: Float, val across: Float, val strength: Int)
-private data class FrameLine(val slope: Float, val intercept: Float)
+private data class FrameEdge(val along: Float, val across: Float, val strength: Int, val sharpness: Float)
+private data class FrameLine(val slope: Float, val intercept: Float, val sharpness: Float)
 
 internal fun analyzeFrameForDocument(
     buffer: java.nio.ByteBuffer,
@@ -112,8 +113,8 @@ internal fun analyzeFrameForDocument(
         highLuma = maxOf(highLuma, luma)
     }
     val dynamicRange = highLuma - lowLuma
-    if (dynamicRange < 40) return DetectedQuad()
-    val minimumEdge = (dynamicRange * 0.16f).toInt().coerceIn(17, 34)
+    if (dynamicRange < 30) return DetectedQuad()
+    val minimumEdge = (dynamicRange * 0.135f).toInt().coerceIn(12, 30)
     fun lum(px: Float, py: Float): Int {
         val x = (px * high).toInt().coerceIn(0, high)
         val y = (py * high).toInt().coerceIn(0, high)
@@ -139,8 +140,21 @@ internal fun analyzeFrameForDocument(
                 // Require a narrow, lasting transition, not a lone bright pixel.
                 val shoulder = read((step + 3) / grid.toFloat()) - read((step - 2) / grid.toFloat())
                 if (kotlin.math.abs(shoulder) < minimumEdge || shoulder * strength <= 0) continue
-                val position = step / grid.toFloat()
-                add(FrameEdge(along, if (fromFarEdge) 1f - position else position, strength))
+                // Refine within the same border instead of following the first quantized luma hit.
+                var bestStep = step
+                var bestStrength = strength
+                for (neighbor in step + 1..minOf(step + 2, 52)) {
+                    val delta = read((neighbor + 1) / grid.toFloat()) - read((neighbor - 1) / grid.toFloat())
+                    if (delta * strength > 0 && kotlin.math.abs(delta) > kotlin.math.abs(bestStrength)) {
+                        bestStep = neighbor
+                        bestStrength = delta
+                    }
+                }
+                val wide = read((bestStep + 3) / grid.toFloat()) - read((bestStep - 2) / grid.toFloat())
+                val sharpness = if (wide * bestStrength > 0)
+                    kotlin.math.abs(bestStrength.toFloat() / wide).coerceAtMost(1f) else 0f
+                val position = bestStep / grid.toFloat()
+                add(FrameEdge(along, if (fromFarEdge) 1f - position else position, bestStrength, sharpness))
                 break
             }
         }
@@ -168,7 +182,7 @@ internal fun analyzeFrameForDocument(
         val variance = inliers.sumOf { ((it.along - x) * (it.along - x)).toDouble() }.toFloat()
         if (variance <= .0001f) return null
         val slope = inliers.sumOf { ((it.along - x) * (it.across - y)).toDouble() }.toFloat() / variance
-        return FrameLine(slope, y - slope * x)
+        return FrameLine(slope, y - slope * x, inliers.map { it.sharpness }.sorted()[inliers.size / 2])
     }
     val left = fit(sides[0]) ?: return DetectedQuad()
     val top = fit(sides[1]) ?: return DetectedQuad()
@@ -188,13 +202,15 @@ internal fun analyzeFrameForDocument(
         minOf(tr.x - tl.x, br.x - bl.x, bl.y - tl.y, br.y - tr.y) < .29f ||
         !ScanPerspective.valid(points)
     ) return DetectedQuad()
-    return DetectedQuad(tl, tr, br, bl, true)
+    val sharpness = listOf(left, top, right, bottom).map { it.sharpness }.sorted()[1]
+    return DetectedQuad(tl, tr, br, bl, true, sharpness)
 }
 
 @Composable
 fun FluentCameraScannerSheet(
     initialMode: ScannerMode = ScannerMode.DOCS,
     replaceSinglePage: Boolean = false,
+    enableAutoByDefault: Boolean = false,
     onCapture: (Uri) -> Unit,
     onChoosePhotos: (() -> Unit)? = null,
     onClose: () -> Unit
@@ -221,7 +237,7 @@ fun FluentCameraScannerSheet(
     var cameraError by remember { mutableStateOf(false) }
     var cameraGeneration by remember { mutableIntStateOf(0) }
     var waitingForDifferentPage by remember { mutableStateOf(false) }
-    var isAutoCapture by remember { mutableStateOf(false) }
+    var isAutoCapture by remember { mutableStateOf(enableAutoByDefault && !replaceSinglePage && initialMode == ScannerMode.DOCS) }
     var capturedCount by remember { mutableIntStateOf(0) }
     var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
     var isCapturingNow by remember { mutableStateOf(false) }
@@ -246,7 +262,6 @@ fun FluentCameraScannerSheet(
 
     // Dynamic Document Detection & Tracking
     var detectedQuad by remember { mutableStateOf(DetectedQuad()) }
-    var consecutiveDetections by remember { mutableIntStateOf(0) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     val scanGate = remember { ScanAutoCaptureGate() }
     var isDocStable by remember { mutableStateOf(false) }
@@ -318,11 +333,13 @@ fun FluentCameraScannerSheet(
         }
     }
 
-    fun triggerPhotoCapture() {
+    fun triggerPhotoCapture(automatic: Boolean = false, sharpFrame: DetectedQuad? = null) {
         val ic = imageCapture ?: return
+        if (automatic && (sharpFrame == null || sharpFrame.edgeSharpness < .60f)) return
         if (isCapturingNow || pendingScan != null || launchingAutoCrop || !active.get()) return
-        scanGate.captured(detectedQuad, android.os.SystemClock.elapsedRealtime())
-        waitingForDifferentPage = detectedQuad.isDetected
+        val captureQuad = sharpFrame ?: detectedQuad.takeIf { it.isDetected }
+        scanGate.captured(captureQuad, android.os.SystemClock.elapsedRealtime())
+        waitingForDifferentPage = captureQuad != null
         isCapturingNow = true
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
@@ -377,7 +394,6 @@ fun FluentCameraScannerSheet(
         hasTorch = false
         isTorchOn = false
         detectedQuad = DetectedQuad()
-        consecutiveDetections = 0
         waitingForDifferentPage = false
         scanGate.retake(android.os.SystemClock.elapsedRealtime())
         cameraGeneration++
@@ -399,31 +415,18 @@ fun FluentCameraScannerSheet(
                 (p.x * scaledWidth - (scaledWidth - width) / 2f) / width,
                 (p.y * scaledHeight - (scaledHeight - height) / 2f) / height
             )
-            DetectedQuad(project(raw.pTL), project(raw.pTR), project(raw.pBR), project(raw.pBL), true)
-                .takeIf { quad -> quad.points().all { it.x in 0.018f..0.982f && it.y in 0.018f..0.982f } }
+            raw.copy(pTL = project(raw.pTL), pTR = project(raw.pTR),
+                pBR = project(raw.pBR), pBL = project(raw.pBL))
         } else null
-        consecutiveDetections = if (frame != null) (consecutiveDetections + 1).coerceAtMost(2) else 0
-        val confirmed = frame?.takeIf { consecutiveDetections >= 2 }
-        val lastShown = detectedQuad
-        detectedQuad = when {
-            confirmed == null -> DetectedQuad()
-            !lastShown.isDetected -> confirmed
-            else -> {
-                fun follow(a: Offset, b: Offset) = a + (b - a) * .76f
-                DetectedQuad(follow(lastShown.pTL, confirmed.pTL), follow(lastShown.pTR, confirmed.pTR),
-                    follow(lastShown.pBR, confirmed.pBR), follow(lastShown.pBL, confirmed.pBL), true)
-            }
-        }
-        val stale = android.os.SystemClock.elapsedRealtime() - timestamp > 230
-        if (!isAutoCapture || stale || imageCapture == null) {
-            isDocStable = false
-            scanGate.resetHold()
-            return
-        }
-        val readiness = scanGate.observe(confirmed, timestamp)
+        val age = android.os.SystemClock.elapsedRealtime() - timestamp
+        if (age !in 0..220L) return
+        val readiness = scanGate.observe(frame, timestamp, autoEnabled = isAutoCapture && imageCapture != null)
+        detectedQuad = scanGate.displayedQuad ?: DetectedQuad()
         waitingForDifferentPage = readiness == ScanReadiness.CHANGE_PAGE
         isDocStable = readiness == ScanReadiness.STEADY || readiness == ScanReadiness.CAPTURE
-        if (readiness == ScanReadiness.CAPTURE) triggerPhotoCapture()
+        if (readiness == ScanReadiness.CAPTURE && age <= 125L) {
+            triggerPhotoCapture(automatic = true, sharpFrame = frame)
+        }
     }
 
     val configuration = LocalConfiguration.current
@@ -435,7 +438,7 @@ fun FluentCameraScannerSheet(
         launchingAutoCrop -> "Opening auto crop…"
         scannerMode == ScannerMode.ID_CARD && currentIdSide == IdCardSide.BACK -> "Turn the card over"
         waitingForDifferentPage && isAutoCapture -> "Move to the next page"
-        isDocStable && isAutoCapture -> "Hold steady"
+        isDocStable && isAutoCapture -> "Page ready"
         detectedQuad.isDetected -> "Edges detected"
         else -> "Point the camera at a page"
     }

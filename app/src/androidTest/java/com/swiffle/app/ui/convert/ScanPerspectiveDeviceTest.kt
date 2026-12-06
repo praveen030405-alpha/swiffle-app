@@ -67,6 +67,51 @@ class ScanPerspectiveDeviceTest {
         }
     }
 
+    @Test fun editedFullFrameAppliesGrayscaleAndTheSelectedPixelLimitWithoutChangingSource() = runBlocking {
+        val bitmap = Bitmap.createBitmap(2400, 1200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(195, 62, 94))
+        }
+        val source = write("finish", bitmap)
+        bitmap.recycle()
+        try {
+            val before = source.readBytes()
+            val original = uri(source)
+            val output = ScanPerspective.export(context, original, ScanPerspective.fullFrame,
+                ScanFilter.GRAYSCALE, ScanSize.COMPACT)
+            try {
+                assertNotEquals(original, output)
+                assertTrue(before.contentEquals(source.readBytes()))
+                val image = context.contentResolver.openInputStream(output).use { BitmapFactory.decodeStream(it) }!!
+                try {
+                    assertEquals(1600, image.width)
+                    assertEquals(800, image.height)
+                    val pixel = image.getPixel(800, 400)
+                    assertTrue(kotlin.math.abs(Color.red(pixel) - Color.green(pixel)) < 3)
+                    assertTrue(kotlin.math.abs(Color.red(pixel) - Color.blue(pixel)) < 3)
+                } finally { image.recycle() }
+            } finally { context.contentResolver.delete(output, null, null) }
+        } finally { source.delete() }
+    }
+
+    @Test fun allFinishingFiltersRenderAnEditablePreviewWithoutWritingToTheSource() = runBlocking {
+        val source = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(201, 178, 143))
+        }
+        try {
+            val original = source.getPixel(120, 80)
+            for (filter in ScanFilter.entries) {
+                val edited = ScanPerspective.previewEdits(source, ScanPerspective.fullFrame, filter, ScanSize.BALANCED)
+                try {
+                    assertEquals(240, edited.width)
+                    assertEquals(160, edited.height)
+                    assertEquals(original, source.getPixel(120, 80))
+                    if (filter == ScanFilter.ORIGINAL) assertEquals(original, edited.getPixel(120, 80))
+                    else assertNotEquals(original, edited.getPixel(120, 80))
+                } finally { edited.recycle() }
+            }
+        } finally { source.recycle() }
+    }
+
     @Test fun previewAppliesExifRotation() = runBlocking {
         val bitmap = Bitmap.createBitmap(120, 64, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.BLUE)

@@ -1,6 +1,7 @@
 package com.swiffle.app.ui.convert
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -92,6 +94,50 @@ class ScanPageReviewTest {
             compose.onNodeWithTag("scan_review_add").performClick()
             compose.runOnIdle { assertEquals(source, accepted) }
         } finally { photo.delete() }
+    }
+
+    @Test
+    fun cameraReviewAppliesChosenFilterAndSizeToThePageItAdds() {
+        val photo = File.createTempFile("scan_review_finishing", ".jpg", compose.activity.cacheDir)
+        val image = Bitmap.createBitmap(1800, 900, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(195, 62, 94))
+        }
+        photo.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        image.recycle()
+        val source = Uri.fromFile(photo)
+        val accepted = java.util.concurrent.atomic.AtomicReference<Uri?>()
+        try {
+            compose.setContent {
+                OrigamiPDFTheme {
+                    ScanPageReview(source, onRetake = {}, onAddPage = { accepted.set(it) },
+                        initialCorners = ScanPerspective.fullFrame)
+                }
+            }
+            val filters = compose.onNodeWithTag("scan_tool_filters")
+            compose.waitUntil(5_000) { runCatching { filters.assertIsEnabled() }.isSuccess }
+            filters.performClick()
+            // The filter strip can scroll, but Grayscale need not be visible on narrow screens.
+            compose.onNodeWithTag("scan_filter_grayscale").performScrollTo().performClick()
+            compose.onNodeWithTag("scan_tool_size").performClick()
+            compose.onNodeWithTag("scan_size_compact").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                runCatching { compose.onNodeWithTag("scan_edited_preview").assertIsDisplayed() }.isSuccess
+            }
+            compose.onNodeWithTag("scan_review_add").performClick()
+            compose.waitUntil(8_000) { accepted.get() != null }
+            val output = requireNotNull(accepted.get())
+            val decoded = compose.activity.contentResolver.openInputStream(output).use { BitmapFactory.decodeStream(it) }!!
+            try {
+                assertEquals(1600, decoded.width)
+                assertEquals(800, decoded.height)
+                val center = decoded.getPixel(800, 400)
+                assertTrue(kotlin.math.abs(android.graphics.Color.red(center) - android.graphics.Color.green(center)) < 3)
+                assertTrue(photo.exists())
+            } finally { decoded.recycle() }
+        } finally {
+            accepted.get()?.takeIf { it != source }?.let { compose.activity.contentResolver.delete(it, null, null) }
+            photo.delete()
+        }
     }
 
     @Test

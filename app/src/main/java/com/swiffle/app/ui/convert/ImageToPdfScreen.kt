@@ -420,6 +420,7 @@ fun ImageToPdfScreen(
                 FluentCameraScannerSheet(
                     initialMode = ScannerMode.DOCS,
                     replaceSinglePage = replacementId != null,
+                    enableAutoByDefault = replacementId == null,
                     onCapture = { uri ->
                         if (replacementId == null) vm.addImage(uri) else vm.replaceImage(replacementId, uri)
                     },

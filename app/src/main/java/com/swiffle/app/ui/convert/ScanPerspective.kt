@@ -24,6 +24,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** The corner editor operates on normalized TL, TR, BR, BL coordinates in the upright image. */
@@ -64,42 +65,79 @@ internal object ScanPerspective {
         }
     }
 
-    suspend fun export(context: Context, uri: Uri, corners: List<Offset>): Uri = withContext(Dispatchers.IO) {
+    suspend fun previewEdits(source: Bitmap, corners: List<Offset>, filter: ScanFilter, size: ScanSize): Bitmap =
+        withContext(Dispatchers.Default) {
+            val cancel = { coroutineContext.ensureActive() }
+            render(source, corners, filter, size, preview = true, checkCancellation = cancel)
+        }
+
+    suspend fun export(
+        context: Context,
+        uri: Uri,
+        corners: List<Offset>,
+        filter: ScanFilter = ScanFilter.ORIGINAL,
+        size: ScanSize = ScanSize.DETAIL,
+    ): Uri = withContext(Dispatchers.IO) {
         require(valid(corners)) { "Move the corners into a four-sided page shape." }
-        if (corners == fullFrame) return@withContext uri
-        val source = decode(context, uri, 3200, 8_000_000)
+        if (corners == fullFrame && filter == ScanFilter.ORIGINAL && size == ScanSize.DETAIL) return@withContext uri
+        val source = decode(context, uri, ScanSize.DETAIL.maxEdge, ScanSize.DETAIL.maxPixels)
         try {
-            val pixels = corners.map { Offset(it.x * source.width, it.y * source.height) }
-            val (width, height) = outputSize(pixels)
-            val sourcePoints = FloatArray(8) { index ->
-                if (index % 2 == 0) pixels[index / 2].x else pixels[index / 2].y
-            }
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val projective = Matrix()
-            if (!projective.setPolyToPoly(sourcePoints, 0, floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, 4)) {
-                throw IOException("The selected corners could not be straightened.")
-            }
-            val corrected = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val cancel = { coroutineContext.ensureActive() }
+            val corrected = render(source, corners, filter, size, preview = false, checkCancellation = cancel)
             try {
-                corrected.eraseColor(Color.WHITE)
-                val selected = Path().apply {
-                    moveTo(pixels[0].x, pixels[0].y)
-                    for (i in 1..3) lineTo(pixels[i].x, pixels[i].y)
-                    close()
-                }
-                Canvas(corrected).apply {
-                    concat(projective)
-                    // Don't draw source regions outside the quad across a projective horizon.
-                    clipPath(selected)
-                    drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                }
+                cancel()
                 writeJpeg(context, corrected)
             } finally {
                 corrected.recycle()
             }
         } finally {
             source.recycle()
+        }
+    }
+
+    private fun render(
+        source: Bitmap,
+        corners: List<Offset>,
+        filter: ScanFilter,
+        size: ScanSize,
+        preview: Boolean,
+        checkCancellation: () -> Unit,
+    ): Bitmap {
+        require(valid(corners)) { "Move the corners into a four-sided page shape." }
+        val pixels = corners.map { Offset(it.x * source.width, it.y * source.height) }
+        val (nativeWidth, nativeHeight) = outputSize(pixels)
+        val (width, height) = boundedSize(nativeWidth, nativeHeight,
+            if (preview) minOf(900, size.maxEdge) else size.maxEdge,
+            if (preview) minOf(810_000, size.maxPixels) else size.maxPixels)
+        val sourcePoints = FloatArray(8) { index ->
+            if (index % 2 == 0) pixels[index / 2].x else pixels[index / 2].y
+        }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val projective = Matrix()
+        if (!projective.setPolyToPoly(sourcePoints, 0, floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, 4)) {
+            throw IOException("The selected corners could not be straightened.")
+        }
+        val corrected = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            corrected.eraseColor(Color.WHITE)
+            val selected = Path().apply {
+                moveTo(pixels[0].x, pixels[0].y)
+                for (i in 1..3) lineTo(pixels[i].x, pixels[i].y)
+                close()
+            }
+            Canvas(corrected).apply {
+                concat(projective)
+                // Don't draw source regions outside the quad across a projective horizon.
+                clipPath(selected)
+                drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
+            applyScanFilter(corrected, filter, checkCancellation)
+            checkCancellation()
+            return corrected
+        } catch (e: Exception) {
+            corrected.recycle()
+            throw e
         }
     }
 
