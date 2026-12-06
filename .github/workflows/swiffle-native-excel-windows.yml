@@ -38,8 +38,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
           $files = [ordered]@{
-            'Swiffle-Excel-Pro-v7.5-Native-32.xll' = 0x14c
-            'Swiffle-Excel-Pro-v7.5-Native-64.xll' = 0x8664
+            'Swiffle-Excel-Pro-v7.6-Native-32.xll' = 0x14c
+            'Swiffle-Excel-Pro-v7.6-Native-64.xll' = 0x8664
             'Swiffle.WinUI.Dialogs.exe' = 0x8664
           }
           foreach ($item in $files.GetEnumerator()) {
@@ -59,10 +59,14 @@ jobs:
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
             Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt')
           Copy-Item -LiteralPath excel/INSTALL.txt -Destination $release
+      - name: Probe the WinUI popups with a synthetic owner
+        shell: pwsh
+        continue-on-error: true
+        run: pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
       - name: Upload native Excel preview package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.5-Native-Windows
+          name: Swiffle-Excel-v7.6-Native-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
