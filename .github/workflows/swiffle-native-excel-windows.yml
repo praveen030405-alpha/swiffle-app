@@ -29,6 +29,9 @@ jobs:
       - name: Verify launcher routing and export choices
         shell: pwsh
         run: dotnet run --project excel/native-winui/validation/protocol/Protocol.Tests.csproj
+      - name: Verify combined workbook Markdown export
+        shell: pwsh
+        run: dotnet run --project excel/tests-markdown-workbook
       - name: Build WinUI companion and both Excel XLLs
         shell: pwsh
         run: ./excel/native-winui/Build-Windows.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
