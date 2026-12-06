@@ -24,6 +24,9 @@ jobs:
       - name: Verify workbook composition
         shell: pwsh
         run: dotnet run --project excel/tests-markdown-workbook -p:NuGetAudit=false
+      - name: Verify PDF document and table scopes
+        shell: pwsh
+        run: dotnet run --project excel/tests-pdf-scope -p:NuGetAudit=false
       - name: Build themed native 32-bit and 64-bit Excel XLLs
         shell: pwsh
         run: ./excel/native-winui/Build-NativeWindows.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
@@ -33,7 +36,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $r = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
           foreach ($n in 32,64) {
-            $p = Join-Path $r "Swiffle-Excel-Pro-v7.12-Native-$n.xll"
+            $p = Join-Path $r "Swiffle-Excel-Pro-v7.13-Native-$n.xll"
             $f = [System.IO.File]::OpenRead($p)
             try {
               $b = [System.IO.BinaryReader]::new($f)
@@ -62,13 +65,13 @@ jobs:
       - name: Upload real native dialog screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.12-Themed-Screens
+          name: Swiffle-Excel-v7.13-Themed-Screens
           path: ${{ runner.temp }}/swiffle-native-captures
           if-no-files-found: error
       - name: Upload verified Excel XLL package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.12-Themed-Windows
+          name: Swiffle-Excel-v7.13-Themed-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
