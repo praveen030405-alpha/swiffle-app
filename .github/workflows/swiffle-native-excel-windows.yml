@@ -33,7 +33,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $r = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
           foreach ($n in 32,64) {
-            $p = Join-Path $r "Swiffle-Excel-Pro-v7.9-Native-$n.xll"
+            $p = Join-Path $r "Swiffle-Excel-Pro-v7.10-Native-$n.xll"
             $f = [System.IO.File]::OpenRead($p)
             try {
               $b = [System.IO.BinaryReader]::new($f)
@@ -62,13 +62,13 @@ jobs:
       - name: Upload real native dialog screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.9-Native-Screens
+          name: Swiffle-Excel-v7.10-Native-Screens
           path: ${{ runner.temp }}/swiffle-native-captures
           if-no-files-found: error
       - name: Upload verified Excel XLL package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.9-Native-Windows
+          name: Swiffle-Excel-v7.10-Native-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
