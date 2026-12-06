@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
 import com.swiffle.app.ai.SwiffleAiEngine
+import com.swiffle.app.ai.client.DictionaryCredit
 import com.swiffle.app.ai.client.DictionaryEvidence
 import com.swiffle.app.ai.client.SelectionWebEvidenceClient
 import com.swiffle.app.ai.SwiffleAiTask
@@ -179,6 +180,7 @@ internal fun PdfAskSwiffleCloud(
                 response = PdfSelectionAnswerState(thinking = false, failure =
                     "The web dictionary didn’t return a verified definition. You can retry or ask Swiffle to explain the term from the PDF.")
             } else {
+                DictionaryCredit.record(entry)
                 dictionary = entry
                 response = PdfSelectionAnswerState(text = entry.briefMeaning().definition, thinking = false)
             }
@@ -428,16 +430,6 @@ internal fun PdfAskSwiffleCloud(
                                             meaning.example?.let { example ->
                                                 Text("Example: $example", color = textPrimary, fontFamily = GoogleSans,
                                                     fontSize = 15.sp, lineHeight = 22.sp)
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            TextButton(onClick = { runCatching { uriHandler.openUri(entry.sourceUrl) } }) {
-                                                Text("Wiktionary source", color = accent)
-                                            }
-                                            entry.licenseUrl?.let { license ->
-                                                TextButton(onClick = { runCatching { uriHandler.openUri(license) } }) {
-                                                    Text("CC BY-SA", color = accent)
-                                                }
                                             }
                                         }
                                     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swiffle.app.ai.SwiffleAiConfig
+import com.swiffle.app.ai.client.DictionaryCredit
 import com.swiffle.app.ai.client.ManagedAiSession
 import com.swiffle.app.ai.client.NvidiaTrialSession
 import com.swiffle.app.theme.GoogleSans
@@ -306,6 +308,8 @@ fun AboutSwiffleSubpage(
 ) {
     val isDark = ThemeManager.isDarkThemeActive()
     val scrollState = rememberScrollState()
+    val uriHandler = LocalUriHandler.current
+    val dictionaryCredit = remember { DictionaryCredit.latest }
     val winUiCanvas = MaterialTheme.colorScheme.surface
     val textPrimary = if (isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
     val textMuted = if (isDark) Color(0xFF8A8A8A) else Color(0xFF6E6E6E)
@@ -357,6 +361,30 @@ fun AboutSwiffleSubpage(
                         fontSize = 13.5.sp,
                         color = textMuted
                     )
+                }
+            }
+            Surface(
+                shape = settingsCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Dictionary credits", fontFamily = GoogleSans, fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp, color = textPrimary)
+                    Text(
+                        "Definitions and examples from English Wiktionary contributors via Free Dictionary API. " +
+                            "Swiffle selects one meaning and may simplify wording or provide its own example.",
+                        fontFamily = GoogleSans, fontSize = 13.sp, color = textMuted,
+                    )
+                    TextButton(onClick = {
+                        runCatching { uriHandler.openUri(dictionaryCredit?.sourceUrl ?: "https://en.wiktionary.org/wiki/Wiktionary:Main_Page") }
+                    }) {
+                        Text(if (dictionaryCredit == null) "English Wiktionary" else "Open latest entry")
+                    }
+                    TextButton(onClick = {
+                        runCatching { uriHandler.openUri(dictionaryCredit?.licenseUrl ?: "https://creativecommons.org/licenses/by-sa/4.0/") }
+                    }) { Text("CC BY-SA license") }
                 }
             }
         }

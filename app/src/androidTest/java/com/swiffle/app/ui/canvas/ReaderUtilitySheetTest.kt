@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.swiffle.app.ai.client.DictionaryDefinition
 import com.swiffle.app.ai.client.DictionaryEvidence
 import com.swiffle.app.theme.OrigamiPDFTheme
+import com.swiffle.app.ui.settings.AboutSwiffleSubpage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,7 +48,19 @@ class ReaderUtilitySheetTest {
         compose.onNodeWithText("Manifest means clearly evident or obvious.").assertIsDisplayed()
         compose.onNodeWithText("Example: Her disappointment was manifest on her face.").assertIsDisplayed()
         compose.onNodeWithText("A list of goods.", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Wiktionary source").assertExists()
+        compose.onNodeWithText("Wiktionary source").assertDoesNotExist()
+        compose.onNodeWithText("CC BY-SA").assertDoesNotExist()
+    }
+
+    @Test
+    fun dictionaryCreditsAreAvailableInAbout() {
+        compose.setContent {
+            OrigamiPDFTheme(darkTheme = false) {
+                AboutSwiffleSubpage(onBack = {})
+            }
+        }
+        compose.onNodeWithText("Dictionary credits").assertIsDisplayed()
+        compose.onNodeWithText("CC BY-SA license").assertIsDisplayed()
     }
 
     @Test

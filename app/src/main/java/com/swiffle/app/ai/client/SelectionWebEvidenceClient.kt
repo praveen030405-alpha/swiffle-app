@@ -37,6 +37,19 @@ internal data class DictionaryEvidence(
     val sourceUrl: String,
     val licenseUrl: String?,
 )
+/** Keep only the latest displayed entry's credit in memory, never a lookup history. */
+internal object DictionaryCredit {
+    data class Entry(val sourceUrl: String, val licenseUrl: String?)
+
+    @Volatile
+    var latest: Entry? = null
+        private set
+
+    fun record(entry: DictionaryEvidence) {
+        latest = Entry(entry.sourceUrl, entry.licenseUrl)
+    }
+}
+
 internal data class ProvisionSource(val title: String, val url: String)
 internal data class ProvisionEvidence(
     val answer: String,
