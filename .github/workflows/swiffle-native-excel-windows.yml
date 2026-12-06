@@ -1,102 +1,74 @@
-name: Swiffle native Excel Windows preview
+name: Swiffle classic native Excel Windows preview
 on:
   push:
     branches: [swiffle-native-excel-winui-preview]
-
 permissions:
   contents: read
-  actions: read
-
 concurrency:
   group: swiffle-native-excel-windows-preview
   cancel-in-progress: false
-
 jobs:
   windows-xll:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
-      - name: Check out the isolated source branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
       - name: Unpack the reviewed Excel source
         shell: pwsh
         run: Expand-Archive -LiteralPath excel-build-src.zip -DestinationPath .
-      - name: Verify launcher routing and export choices
+      - name: Verify workbook composition
         shell: pwsh
-        run: dotnet run --project excel/native-winui/validation/protocol/Protocol.Tests.csproj
-      - name: Verify combined workbook Markdown export
+        run: dotnet run --project excel/tests-markdown-workbook -p:NuGetAudit=false
+      - name: Build native-only 32-bit and 64-bit Excel XLLs
         shell: pwsh
-        run: dotnet run --project excel/tests-markdown-workbook
-      - name: Build WinUI companion and both Excel XLLs
-        shell: pwsh
-        run: ./excel/native-winui/Build-Windows.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
-      - name: Verify the three Windows executables and stage the download
+        run: ./excel/native-winui/Build-NativeWindows.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'swiffle-native-release')
+      - name: Verify Excel binaries and prepare ZIP contents
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $release = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
-          $files = [ordered]@{
-            'Swiffle-Excel-Pro-v7.8-Native-32.xll' = 0x14c
-            'Swiffle-Excel-Pro-v7.8-Native-64.xll' = 0x8664
-            'Swiffle.WinUI.Dialogs.exe' = 0x8664
-          }
-          foreach ($item in $files.GetEnumerator()) {
-            $p = Join-Path $release $item.Key
-            $stream = [System.IO.File]::OpenRead($p)
+          $r = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
+          foreach ($n in 32,64) {
+            $p = Join-Path $r "Swiffle-Excel-Pro-v7.9-Native-$n.xll"
+            $f = [System.IO.File]::OpenRead($p)
             try {
-              $r = [System.IO.BinaryReader]::new($stream)
-              if ($r.ReadUInt16() -ne 0x5a4d) { throw "Missing DOS header: $($item.Key)" }
-              $stream.Position = 0x3c
-              $offset = $r.ReadInt32()
-              if ($offset -lt 64 -or $offset -gt ($stream.Length - 8)) { throw "Invalid PE header offset" }
-              $stream.Position = $offset
-              if ($r.ReadUInt32() -ne 0x4550 -or $r.ReadUInt16() -ne $item.Value) { throw "Unexpected PE architecture: $($item.Key)" }
-            } finally { $stream.Dispose() }
+              $b = [System.IO.BinaryReader]::new($f)
+              if ($b.ReadUInt16() -ne 0x5a4d) { throw 'Missing PE header' }
+              $f.Position = 0x3c
+              $f.Position = $b.ReadInt32()
+              $machine = if ($n -eq 32) { 0x14c } else { 0x8664 }
+              if ($b.ReadUInt32() -ne 0x4550 -or $b.ReadUInt16() -ne $machine) { throw "Wrong $n-bit architecture" }
+            } finally { $f.Dispose() }
           }
-          Get-ChildItem -LiteralPath $release -File | Get-FileHash -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
-            Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt')
-          Copy-Item -LiteralPath excel/INSTALL.txt -Destination $release
-      - name: Probe the WinUI popups with a synthetic owner
+          Get-ChildItem -LiteralPath $r -Filter '*.xll' | Get-FileHash -Algorithm SHA256 |
+             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
+             Set-Content -LiteralPath (Join-Path $r 'SHA256SUMS.txt')
+          Copy-Item -LiteralPath excel/INSTALL.txt -Destination $r
+      - name: Build the synthetic native-dialog test host
         shell: pwsh
-        continue-on-error: true
         run: |
-          $capture = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'swiffle-dialog-captures')
-          pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release (Join-Path $env:RUNNER_TEMP 'swiffle-native-release') -CaptureDirectory $capture.FullName -Stage after
-      - name: Download prior v7.7 for same-host comparison
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: Swiffle-Excel-v7.7-Native-Windows
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: 47691443606
-          path: ${{ runner.temp }}/swiffle-dialog-before
-      - name: Capture original v7.7 popups
+          dotnet build excel/native-winui/validation/native-dialogs -c Release -p:NuGetAudit=false
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run common-dialog and property-sheet smoke tests
         shell: pwsh
-        continue-on-error: true
         run: |
-          $before = Join-Path $env:RUNNER_TEMP 'swiffle-dialog-before'
-          if (Test-Path (Join-Path $before 'Swiffle.WinUI.Dialogs.exe')) {
-            pwsh -STA -NoProfile -File excel/native-winui/validation/Test-OwnedPopup.ps1 -Release $before -CaptureDirectory (Join-Path $env:RUNNER_TEMP 'swiffle-dialog-captures') -Stage before -PicturesOnly
-          }
-      - name: Upload dialogue captures
+          $p = (Resolve-Path excel/native-winui/validation/native-dialogs/bin/Release/net8.0-windows/NativeDialogProbe.exe).Path
+          pwsh -STA -NoProfile -File excel/native-winui/validation/Test-Classic.ps1 -Probe $p -Pictures (Join-Path $env:RUNNER_TEMP 'swiffle-native-captures')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload real native dialog screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.8-Dialog-Screens
-          path: ${{ runner.temp }}/swiffle-dialog-captures
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload native Excel preview package
+          name: Swiffle-Excel-v7.9-Native-Screens
+          path: ${{ runner.temp }}/swiffle-native-captures
+          if-no-files-found: error
+      - name: Upload verified Excel XLL package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.8-Native-Windows
+          name: Swiffle-Excel-v7.9-Native-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
