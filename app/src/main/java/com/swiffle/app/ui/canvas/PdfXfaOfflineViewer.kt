@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,12 +65,15 @@ internal fun PdfXfaOfflineViewer(
     var rendererFailed by remember(uri) { mutableStateOf(false) }
     var askRequest by remember(uri) { mutableStateOf<PdfSelectionAsk?>(null) }
     var askSession by remember(uri) { mutableStateOf(0) }
+    var askMinimized by remember(uri) { mutableStateOf(false) }
+    val askHistory = remember(uri) { mutableStateListOf<PdfSelectionExchange>() }
     val view = remember(uri) { runCatching {
         createOfflineXfaView(
             context, uri,
             onRendererFailed = { rendererFailed = true },
             onAskSelection = { request ->
                 askSession++
+                askMinimized = false
                 askRequest = request
             }
         )
@@ -108,8 +112,10 @@ internal fun PdfXfaOfflineViewer(
                                 PdfAskSwiffleCloud(
                                     request = request,
                                     backdrop = null,
-                                    dismissRequested = false,
-                                    onDismiss = { askRequest = null },
+                                    minimized = askMinimized,
+                                    onMinimize = { askMinimized = true },
+                                    onRestore = { askMinimized = false },
+                                    history = askHistory,
                                     onDockVisibilityChange = {},
                                     thinkingBottomInset = 16.dp,
                                     answerBottomInset = 16.dp,
@@ -117,7 +123,7 @@ internal fun PdfXfaOfflineViewer(
                                         .navigationBarsPadding().imePadding().padding(horizontal = 16.dp),
                                     onOpenSource = { source ->
                                         view.revealXfaPage(source.page)
-                                        askRequest = null
+                                        askMinimized = true
                                     }
                                 )
                             }

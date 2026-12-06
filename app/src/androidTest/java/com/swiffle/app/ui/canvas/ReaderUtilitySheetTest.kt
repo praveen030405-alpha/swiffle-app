@@ -2,6 +2,8 @@ package com.swiffle.app.ui.canvas
 
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,8 +17,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
-import com.swiffle.app.ai.client.DictionaryDefinition
-import com.swiffle.app.ai.client.DictionaryEvidence
+import com.swiffle.app.ai.SwiffleAiStreamEvent
+import kotlinx.coroutines.flow.flowOf
 import com.swiffle.app.theme.OrigamiPDFTheme
 import com.swiffle.app.ui.settings.AboutSwiffleSubpage
 import org.junit.Assert.assertEquals
@@ -29,27 +31,54 @@ class ReaderUtilitySheetTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun wordAnswerShowsMeaningAndExampleAsSeparateParagraphs() {
-        val request = requireNotNull(PdfSelectionAsk.from("manifest"))
-        val entry = DictionaryEvidence("manifest", listOf(
-            DictionaryDefinition("noun", "A list of goods."),
-            DictionaryDefinition("verb", "To show plainly.", "His confidence manifested itself."),
-            DictionaryDefinition("adjective", "Obvious to the understanding."),
-        ), "https://en.wiktionary.org/wiki/manifest", "https://creativecommons.org/licenses/by-sa/4.0")
+    fun wordAnswerShowsGeneralMeaningAndKeepsTheDocumentChatWhenMinimized() {
+        val request = mutableStateOf(requireNotNull(PdfSelectionAsk.from("manifest")).copy(sourcePage = 2))
+        val minimized = mutableStateOf(false)
+        val history = mutableStateListOf<PdfSelectionExchange>()
+        val queries = mutableListOf<PdfSelectionModelInput>()
         compose.setContent {
             OrigamiPDFTheme(darkTheme = false) {
-                PdfAskSwiffleCloud(
-                    request, backdrop = null, dismissRequested = false, onDismiss = {},
-                    onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
-                    lookupDictionaryWord = { entry },
-                )
+                key(request.value) {
+                    val current = request.value
+                    PdfAskSwiffleCloud(
+                        current, backdrop = null, minimized = minimized.value,
+                        onMinimize = { minimized.value = true }, onRestore = { minimized.value = false },
+                        onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
+                        history = history,
+                        queryModel = { input ->
+                            queries.add(input)
+                            val answer = if (current.excerpt == "manifest")
+                                "Clearly evident or obvious.\n\n**Example:** Her disappointment was manifest on her face."
+                            else "Done carefully and with great attention to detail."
+                            flowOf(SwiffleAiStreamEvent.Completed(answer, "mock", 1))
+                        },
+                    )
+                }
             }
         }
-        compose.onNodeWithText("Manifest means clearly evident or obvious.").assertIsDisplayed()
-        compose.onNodeWithText("Example: Her disappointment was manifest on her face.").assertIsDisplayed()
-        compose.onNodeWithText("A list of goods.", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("ask_swiffle_definition_term").assertIsDisplayed()
+        compose.onNodeWithText("Clearly evident or obvious.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Wiktionary source").assertDoesNotExist()
-        compose.onNodeWithText("CC BY-SA").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Minimize Swiffle AI").performClick()
+        compose.onNodeWithTag("ask_swiffle_resume").assertIsDisplayed()
+        compose.onNodeWithTag("ask_swiffle_definition_term").assertDoesNotExist()
+        compose.onNodeWithTag("ask_swiffle_resume").performClick()
+        compose.onNodeWithTag("ask_swiffle_definition_term").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, queries.size) }
+        compose.onNodeWithContentDescription("Minimize Swiffle AI").performClick()
+        compose.runOnIdle {
+            request.value = requireNotNull(PdfSelectionAsk.from("meticulous")).copy(sourcePage = 4)
+            minimized.value = false
+        }
+        compose.onNodeWithText("Done carefully and with great attention to detail.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Earlier in this chat").assertExists()
+        compose.runOnIdle {
+            assertEquals(2, history.size)
+            assertEquals(2, queries.size)
+            assertTrue(queries.all { it.documentContext == null })
+            assertTrue(queries.last().prompt.endsWith("meticulous"))
+            assertTrue(!queries.last().prompt.contains("manifest"))
+        }
     }
 
     @Test
@@ -69,7 +98,7 @@ class ReaderUtilitySheetTest {
         compose.setContent {
             OrigamiPDFTheme(darkTheme = false) {
                 PdfAskSwiffleCloud(
-                    request, backdrop = null, dismissRequested = false, onDismiss = {},
+                    request, backdrop = null, minimized = false, onMinimize = {},
                     onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
                 )
             }
@@ -87,7 +116,7 @@ class ReaderUtilitySheetTest {
         compose.setContent {
             OrigamiPDFTheme(darkTheme = false) {
                 PdfAskSwiffleCloud(
-                    request, backdrop = null, dismissRequested = false, onDismiss = {},
+                    request, backdrop = null, minimized = false, onMinimize = {},
                     onDockVisibilityChange = {}, thinkingBottomInset = 0.dp, answerBottomInset = 0.dp,
                 )
             }

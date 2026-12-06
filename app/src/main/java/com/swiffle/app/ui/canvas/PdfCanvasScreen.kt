@@ -1135,14 +1135,15 @@ fun PdfCanvasScreen(
 
     var askSwiffleCloudRequest by remember(pdfUri) { mutableStateOf<PdfSelectionAsk?>(null) }
     var askSwiffleCloudSession by remember(pdfUri) { mutableIntStateOf(0) }
+    val askSwiffleHistory = remember(pdfUri) { mutableStateListOf<PdfSelectionExchange>() }
     var showDockDuringAskSwiffle by remember(pdfUri) { mutableStateOf(true) }
-    var closeAskSwiffleRequested by remember(pdfUri) { mutableStateOf(false) }
+    var askSwiffleMinimized by remember(pdfUri) { mutableStateOf(false) }
     var headerOverflowVisible by remember { mutableStateOf(false) }
 
     fun askAboutSelection(text: String, page: Int) {
         val request = PdfSelectionAsk.from(text)?.copy(sourcePage = page) ?: return
         showDockDuringAskSwiffle = false
-        closeAskSwiffleRequested = false
+        askSwiffleMinimized = false
         askSwiffleCloudSession += 1
         askSwiffleCloudRequest = request
         selectionController.clearSelection()
@@ -1150,7 +1151,7 @@ fun PdfCanvasScreen(
 
     fun dismissAskSwiffleCloud() {
         askSwiffleCloudRequest = null
-        closeAskSwiffleRequested = false
+        askSwiffleMinimized = false
         showDockDuringAskSwiffle = true
     }
 
@@ -1774,8 +1775,8 @@ fun PdfCanvasScreen(
 
             showAskSwiffleSheet = false
 
-        } else if (askSwiffleCloudRequest != null) {
-            closeAskSwiffleRequested = true
+        } else if (askSwiffleCloudRequest != null && !askSwiffleMinimized) {
+            askSwiffleMinimized = true
 
         } else if (currentSelection != null) {
             selectionController.clearSelection()
@@ -1870,7 +1871,7 @@ fun PdfCanvasScreen(
     var isDockZooming by remember(pdfUri) { mutableStateOf(false) }
     // Only the overflow and Ask Swiffle request a sampled PDF backdrop.
     val askSwiffleBackdrop = rememberPdfPillBackdrop(
-        askSwiffleCloudRequest != null || headerOverflowVisible
+        (askSwiffleCloudRequest != null && !askSwiffleMinimized) || headerOverflowVisible
     )
 
     val renderMutex = remember { kotlinx.coroutines.sync.Mutex() }
@@ -6018,7 +6019,7 @@ fun PdfCanvasScreen(
             visible = showUiBars && !isClosing && allowReaderScrub && !isDockZooming &&
                 !isSearchExpanded && !isEditModeActive && !navigatorOpen &&
                 !showGoToPageDialog && !showDetailsDialog && !showRadialToolkit && !showReadingMode &&
-                !headerOverflowVisible && !showAskSwiffleSheet && askSwiffleCloudRequest == null &&
+                !headerOverflowVisible && !showAskSwiffleSheet && (askSwiffleCloudRequest == null || askSwiffleMinimized) &&
                 currentSelection == null && godVoiceState != 2,
             isDark = isDark,
             onJumpToPage = { scrollToPage(it - 1) },
@@ -6272,8 +6273,10 @@ fun PdfCanvasScreen(
                     PdfAskSwiffleCloud(
                         request = request,
                         backdrop = askSwiffleBackdrop,
-                        dismissRequested = closeAskSwiffleRequested,
-                        onDismiss = { dismissAskSwiffleCloud() },
+                        minimized = askSwiffleMinimized,
+                        onMinimize = { askSwiffleMinimized = true },
+                        onRestore = { askSwiffleMinimized = false },
+                        history = askSwiffleHistory,
                         onDockVisibilityChange = { visible ->
                             if (askSwiffleCloudRequest != null && askSwiffleCloudSession == session) {
                                 showDockDuringAskSwiffle = visible
