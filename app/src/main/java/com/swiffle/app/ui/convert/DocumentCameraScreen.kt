@@ -33,8 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -47,6 +45,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnLayout
 import coil.compose.AsyncImage
 import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
@@ -65,7 +64,8 @@ import androidx.compose.ui.semantics.semantics
 import java.util.concurrent.atomic.AtomicBoolean
 
 
-private data class PendingScan(val uri: Uri, val file: File)
+private data class PendingScan(val uri: Uri, val file: File, val shutterCorners: List<Offset>?)
+private data class ObservedPage(val quad: DetectedQuad, val atMs: Long)
 
 enum class ScannerMode {
     DOCS,
@@ -262,7 +262,7 @@ fun FluentCameraScannerSheet(
 
     // Dynamic Document Detection & Tracking
     var detectedQuad by remember { mutableStateOf(DetectedQuad()) }
-    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val lastSeenPage = remember { arrayOfNulls<ObservedPage>(1) }
     val scanGate = remember { ScanAutoCaptureGate() }
     var isDocStable by remember { mutableStateOf(false) }
 
@@ -337,8 +337,11 @@ fun FluentCameraScannerSheet(
         val ic = imageCapture ?: return
         if (automatic && (sharpFrame == null || sharpFrame.edgeSharpness < .60f)) return
         if (isCapturingNow || pendingScan != null || launchingAutoCrop || !active.get()) return
-        val captureQuad = sharpFrame ?: detectedQuad.takeIf { it.isDetected }
-        scanGate.captured(captureQuad, android.os.SystemClock.elapsedRealtime())
+        val now = android.os.SystemClock.elapsedRealtime()
+        val captureQuad = sharpFrame ?: lastSeenPage[0]?.takeIf { now - it.atMs in 0..220L }?.quad
+        val shutterCorners = captureQuad?.points()?.takeIf(ScanPerspective::valid)
+        lastSeenPage[0] = null
+        scanGate.captured(captureQuad, now)
         waitingForDifferentPage = captureQuad != null
         isCapturingNow = true
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -371,7 +374,7 @@ fun FluentCameraScannerSheet(
                 }
                 // A shutter event is provisional. Only the user's review action adds it to the PDF.
                 scanUnderReview.set(true)
-                pendingScan = PendingScan(uri, photoFile)
+                pendingScan = PendingScan(uri, photoFile, shutterCorners)
                 isCapturingNow = false
             }
             override fun onError(exc: ImageCaptureException) {
@@ -394,32 +397,22 @@ fun FluentCameraScannerSheet(
         hasTorch = false
         isTorchOn = false
         detectedQuad = DetectedQuad()
+        lastSeenPage[0] = null
         waitingForDifferentPage = false
         scanGate.retake(android.os.SystemClock.elapsedRealtime())
         cameraGeneration++
     }
 
-    fun onAnalysisFrame(raw: DetectedQuad?, frameWidth: Int, frameHeight: Int, timestamp: Long) {
+    fun onAnalysisFrame(raw: DetectedQuad?, timestamp: Long) {
         if (isCapturingNow || pendingScan != null || launchingAutoCrop) {
             scanGate.resetHold()
             return
         }
-        val width = previewSize.width.toFloat()
-        val height = previewSize.height.toFloat()
-        // Project the rotated analysis image into the center-cropped preview.
-        val frame = if (raw?.isDetected == true && width > 0f && height > 0f && frameWidth > 0 && frameHeight > 0) {
-            val scale = maxOf(width / frameWidth, height / frameHeight)
-            val scaledWidth = frameWidth * scale
-            val scaledHeight = frameHeight * scale
-            fun project(p: Offset) = Offset(
-                (p.x * scaledWidth - (scaledWidth - width) / 2f) / width,
-                (p.y * scaledHeight - (scaledHeight - height) / 2f) / height
-            )
-            raw.copy(pTL = project(raw.pTL), pTR = project(raw.pTR),
-                pBR = project(raw.pBR), pBL = project(raw.pBL))
-        } else null
         val age = android.os.SystemClock.elapsedRealtime() - timestamp
         if (age !in 0..220L) return
+        // CameraX crops the saved JPEG and analysis to the same sensor region.
+        val frame = raw?.takeIf { it.isDetected && ScanPerspective.valid(it.points()) }
+        if (frame != null) lastSeenPage[0] = ObservedPage(frame, timestamp)
         val readiness = scanGate.observe(frame, timestamp, autoEnabled = isAutoCapture && imageCapture != null)
         detectedQuad = scanGate.displayedQuad ?: DetectedQuad()
         waitingForDifferentPage = readiness == ScanReadiness.CHANGE_PAGE
@@ -503,7 +496,7 @@ fun FluentCameraScannerSheet(
                 .weight(1f)
                 .fillMaxWidth()
                 .clipToBounds()
-                .onSizeChanged { previewSize = it }
+
                 .background(Color.Black)
         ) {
 
@@ -518,19 +511,27 @@ fun FluentCameraScannerSheet(
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                     }
                     val camFuture = ProcessCameraProvider.getInstance(ctx)
+                    previewView.doOnLayout {
                     camFuture.addListener({
                         if (!active.get() || generation != cameraGeneration) return@addListener
                         val provider = runCatching { camFuture.get() }.getOrElse {
                             cameraError = true
                             return@addListener
                         }
-                        val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                        val sharedViewPort = previewView.viewPort ?: run {
+                            cameraError = true
+                            return@addListener
+                        }
+                        val rotation = previewView.display.rotation
+                        val preview = Preview.Builder().setTargetRotation(rotation).build().also { it.surfaceProvider = previewView.surfaceProvider }
                         val ic = ImageCapture.Builder()
+                            .setTargetRotation(rotation)
                             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                             .setJpegQuality(100)
                             .build()
 
                         val analysis = ImageAnalysis.Builder()
+                            .setTargetRotation(rotation)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                             .build()
@@ -542,25 +543,27 @@ fun FluentCameraScannerSheet(
                                 if (scanUnderReview.get() || !active.get()) return@setAnalyzer
                                 val plane = imageProxy.planes.firstOrNull() ?: return@setAnalyzer
                                 val rotation = imageProxy.imageInfo.rotationDegrees
-                                val rotated = rotation == 90 || rotation == 270
-                                val frameWidth = if (rotated) imageProxy.height else imageProxy.width
-                                val frameHeight = if (rotated) imageProxy.width else imageProxy.height
+                                val crop = imageProxy.cropRect
+                                val yBuffer = plane.buffer.duplicate()
+                                val origin = yBuffer.position() + crop.top * plane.rowStride + crop.left * plane.pixelStride
+                                if (origin !in yBuffer.position() until yBuffer.limit()) return@setAnalyzer
+                                yBuffer.position(origin)
                                 val whenMs = android.os.SystemClock.elapsedRealtime()
                                 if (whenMs - lastAnalyzedAt < 60) return@setAnalyzer
                                 lastAnalyzedAt = whenMs
                                 val observation = analyzeFrameForDocument(
-                                    plane.buffer, imageProxy.width, imageProxy.height,
+                                    yBuffer, crop.width(), crop.height(),
                                     plane.rowStride, plane.pixelStride, rotation
                                 )
                                 mainExecutor.execute {
                                     if (active.get() && generation == cameraGeneration && !scanUnderReview.get()) {
-                                        onAnalysisFrame(observation, frameWidth, frameHeight, whenMs)
+                                        onAnalysisFrame(observation, whenMs)
                                     }
                                 }
                             } catch (_: Exception) {
                                 mainExecutor.execute {
                                     if (active.get() && generation == cameraGeneration && !scanUnderReview.get()) {
-                                        onAnalysisFrame(null, 0, 0, android.os.SystemClock.elapsedRealtime())
+                                        onAnalysisFrame(null, android.os.SystemClock.elapsedRealtime())
                                     }
                                 }
                             } finally {
@@ -572,9 +575,8 @@ fun FluentCameraScannerSheet(
                             val camera = provider.bindToLifecycle(
                                 lifecycleOwner,
                                 CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview,
-                                ic,
-                                analysis
+                                UseCaseGroup.Builder().setViewPort(sharedViewPort)
+                                    .addUseCase(preview).addUseCase(ic).addUseCase(analysis).build()
                             )
                             cameraControl = camera.cameraControl
                             hasTorch = camera.cameraInfo.hasFlashUnit()
@@ -584,6 +586,7 @@ fun FluentCameraScannerSheet(
                             cameraError = true
                         }
                     }, ContextCompat.getMainExecutor(ctx))
+                    }
                     previewView
                 },
                 modifier = Modifier.fillMaxSize()
@@ -730,6 +733,8 @@ fun FluentCameraScannerSheet(
         }
         ScanPageReview(
             uri = candidate.uri,
+            shutterCorners = candidate.shutterCorners,
+            startWithPreview = true,
             replacing = replaceSinglePage,
             onRetake = ::retake,
             onAddPage = { pageUri ->

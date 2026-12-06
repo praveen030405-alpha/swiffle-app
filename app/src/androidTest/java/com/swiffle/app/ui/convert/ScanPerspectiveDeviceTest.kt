@@ -25,6 +25,21 @@ class ScanPerspectiveDeviceTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun savedStillSupersedesShiftedShutterCorners() = runBlocking {
+        val photo = Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888)
+        photo.eraseColor(Color.DKGRAY)
+        try {
+            Canvas(photo).drawRect(128f, 154f, 618f, 812f, Paint().apply { color = Color.WHITE })
+            val shutter = listOf(Offset(.12f, .12f), Offset(.8f, .12f), Offset(.8f, .8f), Offset(.12f, .8f))
+            val still = requireNotNull(ScanPerspective.captureCorners(photo, shutter))
+            assertTrue(ScanPerspective.valid(still))
+            assertEquals(128f / 720f, still.first().x, .025f)
+            assertEquals(154f / 960f, still.first().y, .025f)
+            assertEquals(618f / 720f, still[2].x, .025f)
+            assertEquals(812f / 960f, still[2].y, .025f)
+        } finally { photo.recycle() }
+    }
+
     @Test fun flattensOffAxisPageAtSourceResolutionAndKeepsOriginal() = runBlocking {
         val corners = listOf(Offset(.19f, .12f), Offset(.84f, .18f), Offset(.90f, .86f), Offset(.08f, .79f))
         val bitmap = Bitmap.createBitmap(2040, 1500, Bitmap.Config.ARGB_8888)

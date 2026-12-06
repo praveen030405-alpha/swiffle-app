@@ -74,6 +74,45 @@ class ScanPageReviewTest {
     }
 
     @Test
+    fun cameraOpensWithCroppedPreviewAndStillAllowsExpansionAndResize() {
+        val photo = File.createTempFile("scan_review_tracked", ".jpg", compose.activity.cacheDir)
+        val source = Uri.fromFile(photo)
+        val image = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.WHITE) // Weak edges: retain the shutter observation.
+        photo.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        image.recycle()
+        val accepted = java.util.concurrent.atomic.AtomicReference<Uri?>()
+        try {
+            compose.setContent {
+                OrigamiPDFTheme {
+                    ScanPageReview(source, onRetake = {}, onAddPage = { accepted.set(it) },
+                        shutterCorners = listOf(Offset(.2f, .2f), Offset(.8f, .2f),
+                            Offset(.8f, .8f), Offset(.2f, .8f)), startWithPreview = true)
+                }
+            }
+            compose.waitUntil(5_000) {
+                runCatching { compose.onNodeWithTag("scan_edited_preview").assertIsDisplayed() }.isSuccess
+            }
+            compose.onNodeWithTag("scan_tool_crop").performClick()
+            compose.onNodeWithTag("scan_crop_full_page").assertIsEnabled()
+            compose.onNodeWithTag("scan_tool_size").performClick()
+            compose.onNodeWithTag("scan_size_compact").performScrollTo().performClick()
+            compose.onNodeWithTag("scan_review_add").performClick()
+            compose.waitUntil(8_000) { accepted.get() != null }
+            val output = requireNotNull(accepted.get())
+            assertTrue(output != source)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            compose.activity.contentResolver.openInputStream(output).use { BitmapFactory.decodeStream(it, null, bounds) }
+            assertTrue(bounds.outWidth in 718..722)
+            assertTrue(bounds.outHeight in 958..962)
+            assertTrue(photo.exists())
+        } finally {
+            accepted.get()?.takeIf { it != source }?.let { compose.activity.contentResolver.delete(it, null, null) }
+            photo.delete()
+        }
+    }
+
+    @Test
     fun fullPageExpandsBeyondTheSuggestionAndKeepsTheOriginalImage() {
         val photo = File.createTempFile("scan_review_full", ".jpg", compose.activity.cacheDir)
         val image = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)

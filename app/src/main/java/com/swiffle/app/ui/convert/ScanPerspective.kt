@@ -65,6 +65,34 @@ internal object ScanPerspective {
         }
     }
 
+    /**
+     * Recheck the actual still, not the older preview frame. When the still's edge
+     * evidence is weak (e.g. mild motion), keep a recent valid shutter observation.
+     */
+    suspend fun captureCorners(photo: Bitmap, shutter: List<Offset>?): List<Offset>? =
+        withContext(Dispatchers.Default) {
+            val (w, h) = boundedSize(photo.width, photo.height, 480, 230_400)
+            val sample = Bitmap.createScaledBitmap(photo, w, h, true)
+            val detected = try {
+                val pixels = IntArray(w * h)
+                sample.getPixels(pixels, 0, w, 0, 0, w, h)
+                val luma = ByteArray(pixels.size) { i ->
+                    val rgb = pixels[i]
+                    ((77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) shr 8).toByte()
+                }
+                analyzeFrameForDocument(java.nio.ByteBuffer.wrap(luma), w, h, w, 1, 0)
+            } finally {
+                if (sample !== photo) sample.recycle()
+            }
+            val tracked = shutter?.takeIf(::valid)
+            val still = detected.takeIf { it.isDetected }?.points()?.takeIf(::valid)
+            when {
+                still != null && (tracked == null || detected.edgeSharpness >= .60f) -> still
+                tracked != null -> tracked
+                else -> suggestCorners(photo)?.takeIf(::valid)
+            }
+        }
+
     suspend fun previewEdits(source: Bitmap, corners: List<Offset>, filter: ScanFilter, size: ScanSize): Bitmap =
         withContext(Dispatchers.Default) {
             val cancel = { coroutineContext.ensureActive() }

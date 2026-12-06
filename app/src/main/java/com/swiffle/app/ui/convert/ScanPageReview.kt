@@ -57,7 +57,7 @@ import kotlinx.coroutines.delay
 private val CropHandleInk = Color(0xFFF6F2F3)
 private val CropOverlayAccent = Color(0xFFFFACC4)
 private val ReviewFill = Color(0xFFA71946)
-private enum class ScanReviewTool(val label: String) { CROP("Crop"), FILTERS("Filters"), SIZE("Size") }
+private enum class ScanReviewTool(val label: String) { PREVIEW("Preview"), CROP("Crop"), FILTERS("Filters"), SIZE("Size") }
 private val CornerLabels = listOf("Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner")
 
 @Composable
@@ -66,7 +66,9 @@ internal fun ScanPageReview(
     onRetake: () -> Unit,
     onAddPage: (Uri) -> Unit,
     initialCorners: List<Offset>? = null,
-    replacing: Boolean = false
+    replacing: Boolean = false,
+    shutterCorners: List<Offset>? = null,
+    startWithPreview: Boolean = false,
 ) {
     val brand = LocalSwiffleColors.current
     val context = LocalContext.current
@@ -75,7 +77,7 @@ internal fun ScanPageReview(
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
     var startingCorners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
     var corners by remember(uri) { mutableStateOf(ScanPerspective.fullFrame) }
-    var tool by remember(uri) { mutableStateOf(ScanReviewTool.CROP) }
+    var tool by remember(uri) { mutableStateOf(if (startWithPreview) ScanReviewTool.PREVIEW else ScanReviewTool.CROP) }
     var filter by remember(uri) { mutableStateOf(ScanFilter.ORIGINAL) }
     var outputSize by remember(uri) { mutableStateOf(ScanSize.DETAIL) }
     var renderedPreview by remember(uri) { mutableStateOf<Bitmap?>(null) }
@@ -88,7 +90,8 @@ internal fun ScanPageReview(
         try {
             val photo = ScanPerspective.preview(context, uri)
             val suggested = initialCorners?.takeIf(ScanPerspective::valid) ?: try {
-                ScanPerspective.suggestCorners(photo)?.takeIf(ScanPerspective::valid)
+                if (startWithPreview) ScanPerspective.captureCorners(photo, shutterCorners)
+                else ScanPerspective.suggestCorners(photo)?.takeIf(ScanPerspective::valid)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -184,13 +187,13 @@ internal fun ScanPageReview(
                 )
                 TextButton(onClick = {
                     when (tool) {
-                        ScanReviewTool.CROP -> corners = startingCorners
+                        ScanReviewTool.PREVIEW, ScanReviewTool.CROP -> corners = startingCorners
                         ScanReviewTool.FILTERS -> filter = ScanFilter.ORIGINAL
                         ScanReviewTool.SIZE -> outputSize = ScanSize.DETAIL
                     }
                     error = null
                 }, enabled = bitmap != null && !busy && when (tool) {
-                    ScanReviewTool.CROP -> corners != startingCorners
+                    ScanReviewTool.PREVIEW, ScanReviewTool.CROP -> corners != startingCorners
                     ScanReviewTool.FILTERS -> filter != ScanFilter.ORIGINAL
                     ScanReviewTool.SIZE -> outputSize != ScanSize.DETAIL
                 },
@@ -200,14 +203,16 @@ internal fun ScanPageReview(
                 }
             }
             HorizontalDivider(color = brand.borderDefault)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            val scrollTools = startWithPreview && LocalDensity.current.fontScale > 1.2f
+            Row(Modifier.fillMaxWidth().let { if (scrollTools) it.horizontalScroll(rememberScrollState()) else it }
+                .padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ScanReviewTool.entries.forEach { item ->
+                ScanReviewTool.entries.filter { startWithPreview || it != ScanReviewTool.PREVIEW }.forEach { item ->
                     FilterChip(
                         selected = item == tool, enabled = bitmap != null && !busy,
                         onClick = { tool = item; error = null },
                         label = { Text(item.label) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = (if (scrollTools) Modifier else Modifier.weight(1f)).heightIn(min = 48.dp)
                             .testTag("scan_tool_${item.name.lowercase()}"),
                     )
                 }
