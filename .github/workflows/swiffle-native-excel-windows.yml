@@ -36,7 +36,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $r = Join-Path $env:RUNNER_TEMP 'swiffle-native-release'
           foreach ($n in 32,64) {
-            $p = Join-Path $r "Swiffle-Excel-Pro-v7.13-Native-$n.xll"
+            $p = Join-Path $r "Swiffle-Excel-Pro-v7.14-Native-$n.xll"
             $f = [System.IO.File]::OpenRead($p)
             try {
               $b = [System.IO.BinaryReader]::new($f)
@@ -59,19 +59,19 @@ jobs:
       - name: Run themed native smoke tests and capture screenshots
         shell: pwsh
         run: |
-          $p = (Resolve-Path excel/native-winui/validation/native-dialogs/bin/Release/net8.0-windows/NativeDialogProbe.exe).Path
+          $p = (Resolve-Path excel/native-winui/validation/native-dialogs/bin/Release/net8.0-windows10.0.19041.0/NativeDialogProbe.exe).Path
           pwsh -STA -NoProfile -File excel/native-winui/validation/Test-Classic.ps1 -Probe $p -Pictures (Join-Path $env:RUNNER_TEMP 'swiffle-native-captures')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload real native dialog screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.13-Themed-Screens
+          name: Swiffle-Excel-v7.14-Themed-Screens
           path: ${{ runner.temp }}/swiffle-native-captures
           if-no-files-found: error
       - name: Upload verified Excel XLL package
         uses: actions/upload-artifact@v4
         with:
-          name: Swiffle-Excel-v7.13-Themed-Windows
+          name: Swiffle-Excel-v7.14-Themed-Windows
           path: ${{ runner.temp }}/swiffle-native-release
           if-no-files-found: error
           retention-days: 7
